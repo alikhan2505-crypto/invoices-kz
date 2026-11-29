@@ -3,6 +3,10 @@ import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 import { hookSecretOk, throttled } from '@/lib/hooksGuard'
 import { STEPS, INSTANT_STEP, instantWindow, isEmailConfirmed, sendDrip } from '@/lib/welcomeDrip'
+import { loginConfig } from '@/lib/whatsappLogin/helpers'
+import { sendWhatsAppFollowups } from '@/lib/whatsappLogin/followup'
+import { loadWhatsAppConnection } from '@/lib/aiAgent/whatsappWebhookHandler'
+import { sendWhatsAppMessage } from '@/lib/whatsapp'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -73,5 +77,20 @@ export async function POST(req: NextRequest) {
       console.error('hooks/welcome-instant: send failed for', p.id, ':', e instanceof Error ? e.message : e)
     }
   }
-  return NextResponse.json({ ok: true, sent, skipped })
+  // Вошедшим через WhatsApp (почты нет) — одно сообщение в WhatsApp в пределах 24 часов,
+  // см. src/lib/whatsappLogin/followup.ts. Сбой здесь не мешает письмам выше.
+  let whatsapp: { sent: number; skipped: number; error?: string } | null = null
+  try {
+    const cfg = loginConfig()
+    const conn = cfg ? await loadWhatsAppConnection(cfg.phoneNumberId) : null
+    if (conn) {
+      whatsapp = await sendWhatsAppFollowups({
+        db: supabase,
+        send: (to, text) => sendWhatsAppMessage(conn.phoneNumberId, to, text, { accessToken: conn.accessToken }),
+      })
+    }
+  } catch (e) {
+    console.error('hooks/welcome-instant: whatsapp followups failed:', e instanceof Error ? e.message : e)
+  }
+  return NextResponse.json({ ok: true, sent, skipped, whatsapp })
 }

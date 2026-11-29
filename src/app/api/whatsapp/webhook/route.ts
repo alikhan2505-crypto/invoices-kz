@@ -12,6 +12,7 @@ import { createClient } from '@supabase/supabase-js'
 import { handleLoginMessage } from '@/lib/whatsappLogin/webhook'
 import { alertSendFailure } from '@/lib/whatsappLogin/alerts'
 import { LINK_REPLY_MARKER, LOGIN_LINK_MARKER } from '@/lib/whatsappLogin/helpers'
+import { FOLLOWUP_MARKER } from '@/lib/whatsappLogin/followup'
 
 // Вход через WhatsApp (whatsapp_login.sql): сообщения «Вход <код>» забираются до агента.
 const loginDb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -135,7 +136,7 @@ export async function POST(req: NextRequest) {
           // make the thread read as if they sent nothing.
           if (!msg?.id || !msg?.to || typeof text !== 'string' || !text) continue
           // Наш автоответ со ссылкой входа: не переписка клиента, диалога и паузы агента из него не делаем.
-          if (text.includes(LOGIN_LINK_MARKER) || text.includes(LINK_REPLY_MARKER)) continue
+          if (text.includes(LOGIN_LINK_MARKER) || text.includes(LINK_REPLY_MARKER) || text.includes(FOLLOWUP_MARKER)) continue
           await handleWhatsAppEcho(conn, { externalId: msg.id, to: String(msg.to), text })
         }
         continue
