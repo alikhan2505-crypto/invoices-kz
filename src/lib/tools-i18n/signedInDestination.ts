@@ -69,3 +69,17 @@ export type DocUpgradeTool = 'kp' | 'avr' | 'nakladnaya'
 export function upgradeForDocsHref(source: DocUpgradeTool): string {
   return `/upgrade?for=docs&${utm(source, 'upgrade')}`
 }
+
+// Невошедший у того же лимита (29.11.2026, пункт 2): честно «войти и подключить Про»,
+// после входа /login сам ведёт на /upgrade (next=/upgrade есть в белом списке
+// postLoginRedirect). Метку «пришёл ради документов» кладём в sessionStorage: при входе
+// по коду вкладка та же, и /upgrade покажет Про первым. Ключ читает /upgrade.
+export const UPGRADE_DOCS_FOCUS_KEY = 'upgrade_for_docs'
+
+export function anonymousUpgradeForDocsHref(source: DocUpgradeTool): string {
+  return `/login?next=${encodeURIComponent('/upgrade')}&${utm(source, 'limit')}`
+}
+
+export function markUpgradeDocsFocus(): void {
+  try { window.sessionStorage.setItem(UPGRADE_DOCS_FOCUS_KEY, '1') } catch { /* приватный режим: просто без фокуса */ }
+}

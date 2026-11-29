@@ -4,9 +4,11 @@ import path from 'path'
 import {
   STEPS, DAILY_STEPS, INSTANT_STEP, LAUNCH, SETUP_LAUNCH, MIN_GAP_HOURS,
   pickDailyStep, dailyWindow, instantWindow, trialUntil, trackedUrl, needsSetupReminder,
+  trialEndsSoon, TRIAL_ENDING_WINDOW_HOURS,
   isEmailConfirmed, getAuthIdentity, makeRecipientResolver, sendDrip, dripIdempotencyKey,
   type DripProfile,
 } from './welcomeDrip'
+import { PLAN_PRICES } from '@/lib/plans/pricing'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -28,7 +30,7 @@ describe('welcome drip schedule', () => {
   it('keeps step numbers unique and the sequence 10 min → 1 → 3 → 7 days', () => {
     expect(new Set(STEPS.map(s => s.n)).size).toBe(STEPS.length)
     expect(step(INSTANT_STEP).afterDays).toBeUndefined()
-    expect(DAILY_STEPS.map(s => s.afterDays)).toEqual([1, 1, 3, 7])
+    expect(DAILY_STEPS.map(s => s.afterDays)).toEqual([1, 1, 3, 5, 7])
     // Старые номера не меняют смысла: 2 — 3-й день, 3 — 7-й день, 4 — сутки, 5 — сутки без реквизитов.
     expect(step(2).afterDays).toBe(3)
     expect(step(3).afterDays).toBe(7)
@@ -92,6 +94,41 @@ describe('welcome drip schedule', () => {
   it('never writes to accounts created before LAUNCH', () => {
     const old = new Date(new Date(LAUNCH).getTime() - DAY).toISOString()
     expect(pickDailyStep(old, [], new Date(old).getTime() + 1.5 * DAY)).toBeNull()
+  })
+})
+
+describe('trial-ending mail (step 6, 29.11.2026)', () => {
+  const trialEnd = createdMs + 7 * DAY
+  const onTrial = { trialEndsMs: trialEnd }
+  const tips = { step: 2, sent_at: new Date(at(3.1)).toISOString() }
+
+  it('goes on day 5–6 while the trial is running and ends within 52 hours', () => {
+    expect(TRIAL_ENDING_WINDOW_HOURS).toBe(52)
+    expect(pickDailyStep(created, [tips], at(5.2), undefined, onTrial)?.n).toBe(6)
+    expect(trialEndsSoon(onTrial, at(5.2))).toBe(true)
+  })
+
+  it('is skipped for paid, bonus or expired accounts (no trial context) and when the trial is far off', () => {
+    expect(pickDailyStep(created, [tips], at(5.2), undefined, { trialEndsMs: null })).toBeNull()
+    expect(pickDailyStep(created, [tips], at(5.2))).toBeNull()
+    // Пробный продлён (например, +7 дней за друга): до конца ещё больше 52 ч.
+    expect(pickDailyStep(created, [tips], at(5.2), undefined, { trialEndsMs: trialEnd + 7 * DAY })).toBeNull()
+    expect(trialEndsSoon({ trialEndsMs: at(5) }, at(5.2))).toBe(false)
+  })
+
+  it('is sent once and the day-7 feedback mail still follows', () => {
+    const sent = [tips, { step: 6, sent_at: new Date(at(5.2)).toISOString() }]
+    expect(pickDailyStep(created, sent, at(6.3), undefined, onTrial)).toBeNull()
+    expect(pickDailyStep(created, sent, at(7.1), undefined, onTrial)?.n).toBe(3)
+  })
+
+  it('names the end date, both paid plans with current prices, and leads to /upgrade through /login', () => {
+    const h = html(6, at(5.2))
+    const text = stripTags(h)
+    expect(text).toContain(trialUntil(profile.trial_expires_at, at(5.2)))
+    expect(text).toContain(PLAN_PRICES.basic.monthly.toLocaleString('ru-RU'))
+    expect(text).toContain(PLAN_PRICES.pro.monthly.toLocaleString('ru-RU'))
+    expect(h).toContain('/login?next=%2Fupgrade')
   })
 
   describe('day-1 mail depends on the cabinet (step 5 replaces step 4)', () => {

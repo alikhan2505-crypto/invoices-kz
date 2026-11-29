@@ -266,8 +266,8 @@ export const TOOL_CHROME: Record<ToolLang, ToolChromeCopy> = {
     ctaSignedInTitle: 'Сіз invoices.kz жүйесіне кіріп тұрсыз',
     ctaSignedInBody: 'Жұмысты кабинетте жалғастырыңыз: Kaspi арқылы төленетін шоттар, клиенттер және құжаттар тарихы.',
     ctaSignedInButton: 'Кабинетті ашу',
-    // 29.11.2026, на вычитку основателю: собрано из уже вычитанных «… ₸/ай — қосылу» (тарифы).
-    limitUpgradeButton: amount => `Про, ${amount} ₸/ай — қосылу`,
+    // Вычитано основателем 29.11.2026 (L1).
+    limitUpgradeButton: amount => `Проға қосылу — ${amount} ₸/ай`,
     ctaSignedInKaspiBody: 'Kaspi Bot-та тауарларға ең төмен бағаны белгілеңіз — бот сізді Kaspi-де ұсыныстар тізімінің басында ұстап тұрады және шектен төмен түспейді.',
     ctaSignedInKaspiButton: 'Kaspi Bot-ты ашу',
     ctaSignedInKaspiLandingBody: 'Kaspi Bot бағаларыңызды Kaspi-де ұсыныстар тізімінің басында ұстап тұрады және сіз белгілеген шектен төмен түсірмейді. Ол Про тарифіне кіреді.',

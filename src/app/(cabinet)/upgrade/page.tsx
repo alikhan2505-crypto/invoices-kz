@@ -17,6 +17,7 @@ import { consumePendingUpgrade } from '@/lib/pendingUpgrade'
 import { useAppDialog } from '@/components/AppDialog'
 import { homeFor } from '@/lib/products'
 import { parseHandoff } from '@/lib/crossProduct'
+import { UPGRADE_DOCS_FOCUS_KEY } from '@/lib/tools-i18n/signedInDestination'
 import { formatDateNumeric } from '@/lib/date'
 import { profileBonusDict } from '@/lib/i18n/profileBonus'
 import WalletAmountChooser from '@/components/WalletAmountChooser'
@@ -45,21 +46,20 @@ function readKaspiBack(): string | null {
 // Человек пришёл из блока «лимит исчерпан» КП/АВР/накладной (/upgrade?for=docs, 29.11.2026):
 // эти документы в кабинете только на Про, а «Популярный» стоял на Базовом, куда они не входят.
 // Адрес может потеряться по дороге (вход, редирект), поэтому метка дублируется в sessionStorage.
-const DOCS_FOCUS_KEY = 'upgrade_for_docs'
 function readDocsFocus(): boolean {
   try {
     if (new URLSearchParams(window.location.search).get('for') === 'docs') {
-      sessionStorage.setItem(DOCS_FOCUS_KEY, '1')
+      sessionStorage.setItem(UPGRADE_DOCS_FOCUS_KEY, '1')
       return true
     }
-    return sessionStorage.getItem(DOCS_FOCUS_KEY) === '1'
+    return sessionStorage.getItem(UPGRADE_DOCS_FOCUS_KEY) === '1'
   } catch {
     return false
   }
 }
 
 // kk собраны из уже вычитанных строк: «КҰ, ОЖА және жүкқұжаттар» (список Про) и
-// «… бұл тарифке кірмейді» / «… үшін» (строки Kaspi Bot ниже). На вычитку основателю.
+// «… бұл тарифке кірмейді» / «… үшін» (строки Kaspi Bot ниже). Вычитано основателем 29.11.2026 (L2, L3).
 const DOCS_TEXT = {
   ru: { basicNoDocs: 'КП, АВР и накладные в этот тариф не входят', proForDocs: 'Для КП, АВР и накладных' },
   kk: { basicNoDocs: 'КҰ, ОЖА және жүкқұжаттар бұл тарифке кірмейді', proForDocs: 'КҰ, ОЖА және жүкқұжаттар үшін' },

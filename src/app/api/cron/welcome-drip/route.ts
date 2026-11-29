@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
-import { LAUNCH, getAuthIdentity, pickDailyStep, sendDrip, type SentDrip, type SetupState } from '@/lib/welcomeDrip'
+import { LAUNCH, getAuthIdentity, pickDailyStep, sendDrip, type DripPlanContext, type SentDrip, type SetupState } from '@/lib/welcomeDrip'
+import { getActivePlan, parseDbTimestamp } from '@/lib/plan'
 import { isCronAuthorized } from '@/lib/cronAuth'
 
 const supabase = createClient(
@@ -10,7 +11,7 @@ const supabase = createClient(
 )
 const resend = new Resend(process.env.RESEND_API_KEY!)
 
-// Welcome-цепочка, дневная часть: письма через сутки, на 3-й и на 7-й день
+// Welcome-цепочка, дневная часть: письма через сутки, на 3-й, на 5–6-й (конец пробного) и на 7-й день
 // (расписание и номера шагов — в src/lib/welcomeDrip.ts). Письмо «через сутки»
 // зависит от кабинета: нет реквизитов или банка — шаг 5 (мастер на дашборде),
 // иначе шаг 4 (что ещё умеет invoices.kz). Письмо 1 уходит
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
   const since = new Date(Math.max(new Date(LAUNCH).getTime(), Date.now() - 10 * 86_400_000)).toISOString()
   const { data: profiles, error } = await supabase
     .from('profiles')
-    .select('id, email, created_at, trial_expires_at, company_name, bin_iin')
+    .select('id, email, created_at, trial_expires_at, company_name, bin_iin, plan, plan_expires_at, bonus_expires_at')
     .gte('created_at', since)
     .eq('email_optout', false)
     .is('deleted_at', null)
@@ -73,7 +74,11 @@ export async function GET(request: Request) {
   let sent = 0, skipped = 0
   for (const p of profiles ?? []) {
     const setup = setupOf(p)
-    const step = pickDailyStep(p.created_at, sentBy.get(p.id) ?? [], Date.now(), setup)
+    // Шаг 6 (конец пробного периода) — только тем, кто сейчас именно на пробном:
+    // платный тариф и бонусные дни getActivePlan ставит выше пробного.
+    const active = getActivePlan({ ...p, is_admin: false })
+    const plan: DripPlanContext = { trialEndsMs: active.isTrial ? parseDbTimestamp(p.trial_expires_at)?.getTime() ?? null : null }
+    const step = pickDailyStep(p.created_at, sentBy.get(p.id) ?? [], Date.now(), setup, plan)
     if (!step) continue
     // Получатель — адрес из auth.users (profiles.email пользователь пишет сам),
     // запасной profiles.email — только если у подтверждённого аккаунта auth

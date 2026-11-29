@@ -1,4 +1,5 @@
 import { isPlaceholderEmail } from '@/lib/whatsappLogin/placeholderEmail'
+import { PLAN_PRICES } from '@/lib/plans/pricing'
 import { createHmac } from 'crypto'
 import type { Resend } from 'resend'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -22,6 +23,8 @@ export function unsubToken(userId: string): string {
 //          (эндпоинт /api/hooks/welcome-instant, его дёргает pg_cron раз в 5 минут);
 //  шаг 4 — через сутки: какие у нас есть сервисы;
 //  шаг 2 — на 3-й день: три приёма, которые экономят время;
+//  шаг 6 — на 5–6-й день, только пока идёт пробный период и до его конца не больше
+//          52 часов: «Пробный период скоро закончится» (29.11.2026, решение основателя);
 //  шаг 3 — на 7-й день: «Чего вам не хватило?».
 // Шаги 2–4 шлёт дневной крон /api/cron/welcome-drip.
 //
@@ -65,6 +68,12 @@ export type DripProfile = {
   setup?: SetupState
 }
 
+/** Тариф аккаунта на момент прогона, для шагов, которые зависят не только от возраста. */
+export type DripPlanContext = {
+  /** Конец пробного периода (мс), если человек сейчас на пробном; иначе null. */
+  trialEndsMs: number | null
+}
+
 export type Step = {
   n: number
   // Только для дневных шагов; у мгновенного шага не задан.
@@ -72,7 +81,7 @@ export type Step = {
   subject: string
   html: (unsub: string, p: DripProfile, now?: number) => string
   // Шаг уходит, только если условие верно (createdMs — регистрация, мс).
-  when?: (setup: SetupState | undefined, createdMs: number) => boolean
+  when?: (setup: SetupState | undefined, createdMs: number, now: number, plan?: DripPlanContext) => boolean
   // Шаги-альтернативы: если любой из них уже отправлен, этот не шлём.
   excludes?: number[]
 }
@@ -250,8 +259,43 @@ const feedback: Step = {
   `, unsub, 'Одно предложение в ответ — и я починю то, что мешает.'),
 }
 
+// Письмо уходит, только если до конца пробного периода осталось не больше этого.
+// Крон дневной: 52 ч дают одну попытку за 1–2 дня до конца, а не в последний час.
+export const TRIAL_ENDING_WINDOW_HOURS = 52
+
+/** Шаг 6: идёт пробный период (не платный и не бонус) и он кончается в ближайшие 52 ч. */
+export function trialEndsSoon(plan: DripPlanContext | undefined, now: number): boolean {
+  const end = plan?.trialEndsMs
+  if (!end || end <= now) return false
+  return end - now <= TRIAL_ENDING_WINDOW_HOURS * 3_600_000
+}
+
+const trialEnding: Step = {
+  n: 6,
+  afterDays: 5,
+  when: (_setup, _created, now, plan) => trialEndsSoon(plan, now),
+  subject: 'Пробный период скоро закончится',
+  html: (unsub, profile, now) => {
+    const c = 'd5t'
+    const until = trialUntil(profile.trial_expires_at, now)
+    const basic = PLAN_PRICES.basic.monthly.toLocaleString('ru-RU')
+    const pro = PLAN_PRICES.pro.monthly.toLocaleString('ru-RU')
+    return wrap(`
+      ${p(`Здравствуйте! Это Алихан, основатель invoices.kz. Пробный период тарифа «Базовый» закончится ${until ? `<b>${until}</b>` : 'в ближайшие дни'}.`)}
+      ${p('После этого аккаунт перейдёт на бесплатный тариф: 3 счёта в месяц и PDF без подписи и печати. Всё, что вы уже сделали, останется: счета, клиенты, реквизиты.', 12)}
+      ${p('Чтобы ничего не потерять:', 8)}
+      ${item(`<b>«Базовый» за ${basic} ₸ в месяц</b>: 30 счетов в месяц, подпись и печать в PDF, отправка счёта на почту.`)}
+      ${item(`<b>«Про» за ${pro} ₸ в месяц</b>: счета без ограничений, КП, АВР и накладные, ЭЦП и договоры, Kaspi Bot и ИИ-агент.`, 12)}
+      ${p('Оплата через Kaspi, тариф включается сразу после оплаты.', 16)}
+      ${p(button(trackedUrl(`${SITE}/login?next=/upgrade`, c), 'Выбрать тариф'), 20)}
+      ${p('Если за эти дни что-то не получилось, ответьте на это письмо, я читаю ответы сам.')}
+      ${p('— Алихан, invoices.kz', 0)}
+    `, unsub, `Потом бесплатный тариф: 3 счёта в месяц. «Базовый» от ${basic} ₸ в месяц.`)
+  },
+}
+
 // В порядке отправки (setupReminder и services — альтернативы одного дня).
-export const STEPS: Step[] = [welcome, setupReminder, services, tips, feedback]
+export const STEPS: Step[] = [welcome, setupReminder, services, tips, trialEnding, feedback]
 
 export const DAILY_STEPS: Step[] = STEPS
   .filter(s => s.afterDays !== undefined)
@@ -279,7 +323,7 @@ export function dailyWindow(step: Step): { from: number; to: number } {
  * ушло меньше MIN_GAP_HOURS назад (в том числе приветствие).
  * setup — готовность кабинета к счёту; без него выбирается прежний шаг 4.
  */
-export function pickDailyStep(createdAt: string, sent: SentDrip[], now = Date.now(), setup?: SetupState): Step | null {
+export function pickDailyStep(createdAt: string, sent: SentDrip[], now = Date.now(), setup?: SetupState, plan?: DripPlanContext): Step | null {
   // profiles.created_at — timestamp WITHOUT time zone (UTC), приходит без
   // смещения; parseDbTimestamp читает такую строку как UTC, а не как местное
   // время сервера.
@@ -293,7 +337,7 @@ export function pickDailyStep(createdAt: string, sent: SentDrip[], now = Date.no
     const { from, to } = dailyWindow(step)
     if (ageDays < from || ageDays >= to || done.has(step.n)) continue
     if (step.excludes?.some(n => done.has(n))) continue
-    if (step.when && !step.when(setup, created)) continue
+    if (step.when && !step.when(setup, created, now, plan)) continue
     return step
   }
   return null

@@ -153,8 +153,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitTitle: limit => `Все ${limit} бесплатных КП в этом квартале уже созданы`,
     limitReset: iso => `Новые бесплатные КП откроются ${quarterStartLabel('ru', iso)}.`,
     limitBody:
-      'В кабинете invoices.kz КП превращается в счёт одним кликом, когда клиент согласился: реквизиты сохранены, номера считаются сами, а оплату можно принять через Kaspi. Регистрация бесплатная.',
-    limitButton: 'Зарегистрироваться бесплатно',
+      'В кабинете invoices.kz на тарифе Про КП без ограничений и превращаются в счёт одним кликом, когда клиент согласился: реквизиты сохранены, номера считаются сами. Бесплатный лимит считается по подключению к интернету, регистрация его не увеличивает.',
+    limitButton: 'Войти и подключить Про',
     limitBodySignedIn:
       'В кабинете invoices.kz на тарифе Про КП превращается в счёт одним кликом, когда клиент согласился: реквизиты сохранены, номера считаются сами, а оплату можно принять через Kaspi. Продолжите в кабинете invoices.kz.',
     limitBodyUpgrade:
@@ -181,7 +181,7 @@ export const kpDict: Record<ToolLang, KpDict> = {
       },
       {
         q: 'Сколько КП можно создать бесплатно?',
-        a: 'Три КП в квартал с одного подключения (IP-адреса), без регистрации. Счётчик обнуляется 1 января, 1 апреля, 1 июля и 1 октября. Название своей компании и клиента подставляется по БИН/ИИН кнопкой «Найти». Нужно чаще — зарегистрируйтесь: в кабинете КП сохраняются и превращаются в счёт одним кликом.',
+        a: 'Три КП в квартал с одного подключения (IP-адреса), без регистрации. Счётчик обнуляется 1 января, 1 апреля, 1 июля и 1 октября. Название своей компании и клиента подставляется по БИН/ИИН кнопкой «Найти». Нужно чаще: в кабинете invoices.kz на тарифе Про КП без ограничений, сохраняются и превращаются в счёт одним кликом. Регистрация сама лимит не увеличивает.',
       },
     ],
   },
@@ -253,8 +253,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitTitle: limit => `Осы тоқсандағы ${limit} тегін КҰ-ның бәрі жасалып қойды`,
     limitReset: iso => `Жаңа тегін КҰ ${quarterStartLabel('kk', iso)} ашылады.`,
     limitBody:
-      'invoices.kz кабинетінде клиент келіскен соң КҰ бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады. Тіркелу тегін.',
-    limitButton: 'Тегін тіркелу',
+      'invoices.kz кабинетінде Про тарифінде клиент келіскен соң КҰ бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады. Тегін шектеу интернетке қосылу бойынша есептеледі, тіркелу оны көбейтпейді.',
+    limitButton: 'Кіріп, Проға қосылу',
     limitBodySignedIn:
       'invoices.kz кабинетінде Про тарифінде клиент келіскен соң КҰ бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады. Жұмысты invoices.kz кабинетінде жалғастырыңыз.',
     // kk: уже вычитанный текст выше без последнего предложения «продолжите в кабинете».
@@ -282,7 +282,7 @@ export const kpDict: Record<ToolLang, KpDict> = {
       },
       {
         q: 'Қанша КҰ тегін жасауға болады?',
-        a: 'Бір қосылымнан (IP-мекенжайдан) тоқсанына үш КҰ, тіркелусіз. Есептегіш 1 қаңтарда, 1 сәуірде, 1 шілдеде және 1 қазанда нөлденеді. Өз компанияңыздың және клиенттің атауы БСН/ЖСН бойынша «Табу» түймесімен қойылады. Жиірек керек болса — тіркеліңіз: кабинетте КҰ сақталады және бір басумен шотқа айналады.',
+        a: 'Бір қосылымнан (IP-мекенжайдан) тоқсанына үш КҰ, тіркелусіз. Есептегіш 1 қаңтарда, 1 сәуірде, 1 шілдеде және 1 қазанда нөлденеді. Өз компанияңыздың және клиенттің атауы БСН/ЖСН бойынша «Табу» түймесімен қойылады. Жиірек керек болса: invoices.kz кабинетінде Про тарифінде КҰ шектеусіз, сақталады және бір басумен шотқа айналады. Тіркелудің өзі шектеуді көбейтпейді.',
       },
     ],
   },
@@ -354,8 +354,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitTitle: limit => `You've used all ${limit} free proposals for this quarter`,
     limitReset: iso => `New free proposals unlock on ${quarterStartLabel('en', iso)}.`,
     limitBody:
-      'In an invoices.kz account a proposal becomes an invoice in one click once the client agrees: your details are saved, numbering is automatic, and you can accept payment via Kaspi. Sign-up is free.',
-    limitButton: 'Sign up for free',
+      'On the Pro plan in an invoices.kz account proposals are unlimited and become an invoice in one click once the client agrees: your details are saved and numbering is automatic. The free limit is counted per internet connection, and signing up does not raise it.',
+    limitButton: 'Sign in and get Pro',
     limitBodySignedIn:
       'On the Pro plan in your invoices.kz account a proposal becomes an invoice in one click once the client agrees: your details are saved, numbering is automatic, and you can accept payment via Kaspi. Continue in your invoices.kz account.',
     limitBodyUpgrade:
@@ -382,7 +382,7 @@ export const kpDict: Record<ToolLang, KpDict> = {
       },
       {
         q: 'How many proposals can I create for free?',
-        a: 'Three per quarter from one connection (IP address), no sign-up. The counter resets on 1 January, 1 April, 1 July and 1 October. Your company name and the client name are filled in from the BIN/IIN with the Find button. Need more? Sign up: in your account proposals are saved and turn into an invoice in one click.',
+        a: 'Three per quarter from one connection (IP address), no sign-up. The counter resets on 1 January, 1 April, 1 July and 1 October. Your company name and the client name are filled in from the BIN/IIN with the Find button. Need more? On the Pro plan in your invoices.kz account proposals are unlimited, saved and turn into an invoice in one click. Signing up alone does not raise the limit.',
       },
     ],
   },
