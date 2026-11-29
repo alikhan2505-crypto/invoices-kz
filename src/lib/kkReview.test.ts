@@ -51,17 +51,15 @@ describe('makeKkReviewChecker', () => {
 })
 
 describe('реестр kkReview', () => {
-  it('на проверке калькулятор маржи (новые строки 05.11.2026) и гайд ОЖА (29.11.2026), остальное вычитано', () => {
-    expect(KK_REVIEW_ENTRIES.map(e => e.id)).toEqual(['tool-margin', 'guide-avr'])
+  it('на проверке только калькулятор маржи (новые строки 05.11.2026), остальное вычитано (гайд ОЖА 29.11.2026)', () => {
+    expect(KK_REVIEW_ENTRIES.map(e => e.id)).toEqual(['tool-margin'])
     expect(KK_REVIEW_ENTRIES[0].scope).toBe('page')
     expect(KK_REVIEW_ENTRIES[0].paths).toEqual(['/tools/kk/margin'])
-    expect(KK_REVIEW_ENTRIES[1].scope).toBe('page')
-    expect(KK_REVIEW_ENTRIES[1].paths).toEqual(['/guides/kk/akt-vypolnennyh-rabot-obrazec'])
     expect(KK_DOC_UNDER_REVIEW).toBe(false)
     expect(isKkUnderReview('/tools/kk/margin')).toBe(true)
     expect(isKkUnderReview('/tools/kk/margin/')).toBe(true)
-    expect(isKkUnderReview('/guides/kk/akt-vypolnennyh-rabot-obrazec')).toBe(true)
-    expect(isKkUnderReview('/guides/akt-vypolnennyh-rabot-obrazec')).toBe(false)
+    expect(isKkUnderReview('/guides/kk/akt-vypolnennyh-rabot-obrazec')).toBe(false)
+    expect(KK_REVIEWED_PATHS).toContain('/guides/kk/akt-vypolnennyh-rabot-obrazec')
     // Русская и английская версии и соседние страницы плашки не получают.
     expect(isKkUnderReview('/tools/margin')).toBe(false)
     expect(isKkUnderReview('/tools/en/margin')).toBe(false)

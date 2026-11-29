@@ -151,9 +151,21 @@ describe('АВР: запись в реестре гайдов', () => {
     })
   }
 
-  it('казахская страница на проверке у основателя (плашка), русская нет', () => {
-    expect(isKkUnderReview(`/guides/kk/${AVR_SLUG}`)).toBe(true)
+  it('казахская страница вычитана основателем 29.11.2026: плашки нет', () => {
+    expect(isKkUnderReview(`/guides/kk/${AVR_SLUG}`)).toBe(false)
     expect(isKkUnderReview(`/guides/${AVR_SLUG}`)).toBe(false)
+  })
+
+  it('kk: термины по вычитке 29.11.2026 (консультациялық, ғылыми, үздіксіз нөмірлеу, жиынтық сома)', () => {
+    const fieldsKk = ALL_FIELDS.map(f => f.kk.how).join(' ')
+    const copyKk = [AVR_GUIDE.kk.description, AVR_GUIDE.kk.summary ?? '', ...(AVR_GUIDE.kk.faq ?? []).map(f => f.a)].join(' ')
+    for (const s of [fieldsKk, copyKk]) {
+      // «кеңестік» и «ғылымдық» остаются только в названиях граф из приказа (kk.label)
+      expect(s).not.toMatch(/кеңестік|ғылымдық|тұтас нөмірлеу/)
+    }
+    expect(fieldsKk).toContain('үздіксіз нөмірлеу')
+    expect(fieldsKk).toContain('консультациялық')
+    expect(fieldsKk).toContain('жиынтық соманың')
   })
 
   it('не обещает того, чего форма не требует: про строительно-монтажные работы сказано, что форма их исключает', () => {
