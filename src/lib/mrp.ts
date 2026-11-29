@@ -88,6 +88,11 @@ const VAT_TENGE = formatTenge(VAT_REGISTRATION_THRESHOLD_TENGE)
 const N100 = formatTenge(mrpToTenge(100))
 const N1000 = formatTenge(mrpToTenge(1000))
 const N10000 = formatTenge(mrpToTenge(10_000))
+// Для заголовка и описания в поиске (29.11.2026): частые запросы «10, 24, 60, 200 МРП в тенге».
+const N10 = formatTenge(mrpToTenge(10))
+const N24 = formatTenge(mrpToTenge(24))
+const N60 = formatTenge(mrpToTenge(60))
+const N200 = formatTenge(mrpToTenge(200))
 const CHECKED_RU = formatRuDate(MRP_CHECKED)
 const CHECKED_KK = formatKkDate(MRP_CHECKED)
 
@@ -98,8 +103,9 @@ export const MRP_GUIDE: Guide = {
   relatedGuides: ['nalogi-ip-uproshchenka-2026', 'kak-otkryt-ip-2026', 'esf-kazakhstan-2026'],
   ru: {
     shortTitle: 'МРП 2026 в тенге',
-    title: 'МРП 2026 в тенге: размер, таблица и лимиты для ИП',
-    description: `МРП на 2026 год: ${MRP} по закону о бюджете. Таблица пересчёта от 1 до 10 000 МРП в тенге и лимиты ИП на упрощёнке: ${LIMIT_MRP} МРП и порог НДС.`,
+    // Заголовок и описание с цифрой сразу (вариант А, основатель 29.11.2026): люди ищут само значение МРП.
+    title: `МРП 2026 = ${MRP}: таблица от 1 до ${formatNumber(10_000)} МРП в тенге`,
+    description: `1 МРП = ${MRP} с 1 января 2026. 10 МРП = ${N10}, 24 МРП = ${N24}, 60 МРП = ${N60}, 200 МРП = ${N200}. Таблица до ${formatNumber(10_000)} МРП и лимит упрощёнки.`,
     summary: `МРП в 2026 году равен ${MRP}: его установила статья 7 Закона о республиканском бюджете, он действует с 1 января 2026 года. Чтобы перевести МРП в тенге, умножьте число на ${formatNumber(MRP_2026)}: 100 МРП это ${N100}. Для ИП на упрощёнке главный порог ${LIMIT_MRP} МРП дохода в год, то есть ${LIMIT_TENGE}.`,
     faq: [
       {

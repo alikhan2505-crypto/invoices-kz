@@ -53,7 +53,7 @@ describe('zarplata dictionary', () => {
 
   it('pins the ru title and canonicalises each language to itself with hreflang to all three', () => {
     const ru = toolMetadata('zarplata', 'ru', zarplataDict.ru.seo, '/og/tool-nalogi.png')
-    expect(ru.title).toBe('Калькулятор зарплаты 2026 Казахстан: на руки и налоги')
+    expect(ru.title).toBe('Зарплата на руки 2026 РК: калькулятор ИПН, ОПВ, ВОСМС')
     for (const lang of TOOL_LANGS) {
       const m = toolMetadata('zarplata', lang, zarplataDict[lang].seo)
       expect(m.alternates?.canonical).toBe(toolUrl('zarplata', lang))
