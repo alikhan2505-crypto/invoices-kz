@@ -46,6 +46,14 @@ describe('parseToolEventPayload', () => {
     expect(parseToolEventPayload({ event: 'tool_watch_click', tool: 'kontragent' })?.tool).toBe('kontragent')
   })
 
+  it("accepts the tariffs-page funnel events with tool 'none' and the plan as medium", () => {
+    expect(parseToolEventPayload({ event: 'upgrade_view', tool: 'none' })?.event).toBe('upgrade_view')
+    const click = parseToolEventPayload({ event: 'upgrade_plan_click', tool: 'none', medium: 'plan_pro' })
+    expect(click?.medium).toBe('plan_pro')
+    expect(parseToolEventPayload({ event: 'upgrade_plan_click', tool: 'none', medium: 'plan_gold' })?.medium).toBeNull()
+    expect(parseToolEventPayload({ event: 'upgrade_unknown', tool: 'none' })).toBeNull()
+  })
+
   it('drops invalid optional fields instead of the whole event', () => {
     const row = parseToolEventPayload({
       ...base, lang: 'de', medium: 'banner', device: 'tablet', internal: 'yes',

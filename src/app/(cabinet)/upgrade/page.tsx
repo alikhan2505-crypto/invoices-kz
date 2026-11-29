@@ -18,6 +18,7 @@ import { useAppDialog } from '@/components/AppDialog'
 import { homeFor } from '@/lib/products'
 import { parseHandoff } from '@/lib/crossProduct'
 import { UPGRADE_DOCS_FOCUS_KEY } from '@/lib/tools-i18n/signedInDestination'
+import { logToolEvent } from '@/lib/tools-i18n/toolEvents'
 import { formatDateNumeric } from '@/lib/date'
 import { profileBonusDict } from '@/lib/i18n/profileBonus'
 import WalletAmountChooser from '@/components/WalletAmountChooser'
@@ -409,6 +410,8 @@ export default function Upgrade() {
     setInApp(/Instagram|FBAN|FBAV|FB_IAB/i.test(navigator.userAgent))
     setKaspiBack(readKaspiBack())
     setDocsFocus(readDocsFocus())
+    // Воронка тарифов (29.11.2026): открыл страницу. utm из адреса (tools / limit / kp) пишется сам.
+    logToolEvent('upgrade_view', 'none')
     return () => { if (statusInterval.current) clearInterval(statusInterval.current) }
   }, [])
 
@@ -842,6 +845,7 @@ export default function Upgrade() {
   // reopened: выбор открывается заново после wallet_changed. Тогда без кошелька
   // сразу на Kaspi не уходим: человек не просил платить всю сумму картой.
   async function startPurchase(planName: string, amount: number, planKey: string, billingPeriod: BillingPeriod, reopened = false) {
+    if (!reopened && (planKey === 'basic' || planKey === 'pro')) logToolEvent('upgrade_plan_click', 'none', { medium: planKey === 'pro' ? 'plan_pro' : 'plan_basic' })
     // Кошелёк недоступен (миграция не применена) или пуст — сразу Kaspi.
     if (!userId || !walletInfo?.available || walletInfo.balance < 1) { if (!reopened) openModal(planName, amount, planKey, billingPeriod); return }
     setWalletQuoteLoading(true)
