@@ -11,7 +11,7 @@ import { closeLabel } from '@/lib/a11yLabels'
 import { miscDict } from '@/lib/i18n/misc'
 import { supportDict } from '@/lib/i18n/support'
 import { getActivePlan } from '@/lib/plan'
-import { PLAN_PRICES, type BillingPeriod } from '@/lib/plans/pricing'
+import { DOC_PACK, PLAN_PRICES, type BillingPeriod } from '@/lib/plans/pricing'
 import { upgradeCreditDays } from '@/lib/plans/planActivation'
 import { consumePendingUpgrade } from '@/lib/pendingUpgrade'
 import { useAppDialog } from '@/components/AppDialog'
@@ -534,7 +534,7 @@ export default function Upgrade() {
     walletAmount = 0,
   ): Promise<{ link: string; settled: boolean; error?: string }> => {
     const { data: { session } } = await supabase.auth.getSession()
-    const res = await fetch('/api/payment/create', {
+    const post = () => fetch('/api/payment/create', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -544,7 +544,14 @@ export default function Upgrade() {
       // свежему балансу и вернёт wallet_changed, если она уже недопустима.
       body: JSON.stringify({ userId, plan: planKey, period: billingPeriod, ...(walletAmount > 0 ? { walletAmount } : {}) })
     })
-    const data = await res.json()
+    let res = await post()
+    let data = await res.json()
+    // already_paid про ДРУГУЮ покупку (29.11.2026): сервер засчитал висевший оплаченный пакет
+    // документов, а тариф ещё не куплен — просим QR тарифа ещё раз (строка пакета уже не висит).
+    if (data.error === 'already_paid' && data.plan === DOC_PACK.key) {
+      res = await post()
+      data = await res.json()
+    }
 
     if (!res.ok || data.error) {
       // already_paid means the server settled a QR the customer had in fact
@@ -788,7 +795,7 @@ export default function Upgrade() {
     setPhoneSubmitting(true)
     try {
       const { data: { session } } = await supabase.auth.getSession()
-      const res = await fetch('/api/payment/create-phone', {
+      const post = () => fetch('/api/payment/create-phone', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -801,7 +808,13 @@ export default function Upgrade() {
           period: selectedPlan?.period,
         })
       })
-      const data = await res.json()
+      let res = await post()
+      let data = await res.json()
+      // Засчитан висевший оплаченный пакет документов, а не тариф: просим ещё раз (29.11.2026).
+      if (data.error === 'already_paid' && data.plan === DOC_PACK.key) {
+        res = await post()
+        data = await res.json()
+      }
       if (!res.ok || data.error) {
         if (data.error === 'already_paid') {
           // The pending QR had already been paid by the time the server

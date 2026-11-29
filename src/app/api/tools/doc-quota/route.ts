@@ -4,10 +4,16 @@ import {
   almatyQuarter, claimCounterSlot, clientIp, docToolKey, DOC_TOOL_QUARTER_LIMIT,
   nextQuarterStart, parseDocQuotaTool, readCounter, remainingOf,
 } from '@/lib/toolQuota'
+import { settleUserDocPacks } from '@/lib/docPackSettle'
+import { consumeDocCredit, isDocCreditTool, readDocCredits, userIdFromRequest } from '@/lib/docCredits'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
+)
+const supabaseAuth = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
 // Лимит бесплатных документов /tools/schet, /tools/avr, /tools/nakladnaya
@@ -21,6 +27,10 @@ const supabase = createClient(
 // как в /api/tools/waybills: пачка параллельных кликов не проходит вся по одному
 // прочитанному used. Счётчик не читается/не пишется — отказ 503, как у КП:
 // лимит — продуктовое решение, раздавать без него нельзя.
+//
+// Пакет документов (29.11.2026, src/lib/docCredits.ts) — только АВР и накладная (счета
+// бесплатны в кабинете): с токеном вошедшего GET добавляет остаток пакета, а POST после
+// исчерпанных бесплатных тратит документ из пакета вместо отказа 429.
 const NO_STORE = { 'Cache-Control': 'no-store' }
 const LIMIT = DOC_TOOL_QUARTER_LIMIT
 
@@ -37,8 +47,15 @@ export async function GET(req: NextRequest) {
   if (!tool) return badTool()
   const counter = await readCounter(supabase, docToolKey(tool, clientIp(req.headers), almatyQuarter()))
   if (!counter.ok) return unavailable()
+  const userId = isDocCreditTool(tool) ? await userIdFromRequest(supabaseAuth, req.headers) : null
+  // Оплаченный, но ещё не начисленный пакет (окно закрыли раньше, чем увидели оплату) добираем здесь.
+  if (userId) await settleUserDocPacks(supabase, userId)
+  const pack = userId ? await readDocCredits(supabase, userId) : null
   return NextResponse.json(
-    { remaining: remainingOf(counter.used, LIMIT), limit: LIMIT, resetsAt: nextQuarterStart() },
+    {
+      remaining: remainingOf(counter.used, LIMIT), limit: LIMIT, resetsAt: nextQuarterStart(),
+      ...(pack ? { credits: pack.credits, creditsUntil: pack.until } : {}),
+    },
     { headers: NO_STORE },
   )
 }
@@ -51,10 +68,25 @@ export async function POST(req: NextRequest) {
 
   const key = docToolKey(tool, clientIp(req.headers), almatyQuarter())
   const resetsAt = nextQuarterStart()
-  const limitReached = () => NextResponse.json(
-    { error: 'limit', remaining: 0, limit: LIMIT, resetsAt },
-    { status: 429, headers: NO_STORE },
-  )
+  // Бесплатные кончились: вошедший с пакетом тратит документ из пакета (только АВР и накладная).
+  const limitReached = async () => {
+    const userId = isDocCreditTool(tool) ? await userIdFromRequest(supabaseAuth, req.headers) : null
+    let spent = userId ? await consumeDocCredit(supabase, userId) : null
+    if (userId && !spent) {
+      await settleUserDocPacks(supabase, userId)
+      spent = await consumeDocCredit(supabase, userId)
+    }
+    if (spent) {
+      return NextResponse.json(
+        { ok: true, remaining: 0, limit: LIMIT, resetsAt, credits: spent.credits, creditsUntil: spent.until },
+        { headers: NO_STORE },
+      )
+    }
+    return NextResponse.json(
+      { error: 'limit', remaining: 0, limit: LIMIT, resetsAt, ...(userId ? { credits: 0 } : {}) },
+      { status: 429, headers: NO_STORE },
+    )
+  }
 
   const counter = await readCounter(supabase, key)
   if (!counter.ok) return unavailable()

@@ -246,6 +246,30 @@ const topup = (over: Row = {}) => ({
   created_at: '2026-11-02T08:00:00+00:00', expires_at: '2026-11-02T08:05:00+00:00', ...over,
 })
 
+describe('пакет документов (docs10, 29.11.2026)', () => {
+  const pack = (over: Row = {}) => planRow({ id: 'pack1', plan: 'docs10', amount: 990, credits_granted_at: '2026-11-02 10:00:01', ...over })
+
+  it('начисленный пакет не считается «тариф не включён», даже если тарифа в профиле нет', async () => {
+    const r = await findUnappliedPayments(fakeDb({ payment_requests: [pack()], profiles: [profile({ plan: 'free', plan_expires_at: null })] }), NOW)
+    expect(r.findings).toEqual([])
+  })
+
+  it('оплаченный пакет без отметки о начислении - находка', async () => {
+    const r = await findUnappliedPayments(fakeDb({ payment_requests: [pack({ credits_granted_at: null })], profiles: [profile()] }), NOW)
+    expect(kinds(r)).toEqual(['plan'])
+    expect(r.findings[0]).toMatchObject({ id: 'pack1', amount: 990 })
+    expect(r.findings[0].detail).toContain('пакет документов')
+  })
+
+  it('пакет не прячет более раннюю неудачную оплату тарифа', async () => {
+    const r = await findUnappliedPayments(fakeDb({
+      payment_requests: [planRow(), pack({ created_at: '2026-11-02 11:00:00', activated_at: '2026-11-02 11:00:00' })],
+      profiles: [profile({ plan: 'free', plan_expires_at: null })],
+    }), NOW)
+    expect(r.findings.map(f => f.id)).toEqual(['pay1'])
+  })
+})
+
 describe('пополнение кошелька', () => {
   it('зачислено (есть строка topup в журнале) - тихо', async () => {
     const r = await findUnappliedPayments(fakeDb({
@@ -537,14 +561,16 @@ describe('сбои чтения', () => {
     const db = { from() { throw new Error('client exploded') } } as unknown as SupabaseClient
     const r = await findUnappliedPayments(db, NOW)
     expect(r.findings).toEqual([])
-    expect(r.errors).toHaveLength(3)
+    // тарифы, пакеты документов (29.11.2026), пополнения, платежи по счетам
+    expect(r.errors).toHaveLength(4)
     expect(r.errors[0]).toContain('client exploded')
   })
 
   it('длинный ответ шлюза (HTML-страница) режется до 200 знаков, без переводов строк', async () => {
     const html = `<html>\n<body>${'x'.repeat(5000)}</body>\n</html>`
     const r = await findUnappliedPayments(fakeDb({}, { payment_requests: html }), NOW)
-    expect(r.errors).toHaveLength(1)
+    // payment_requests читают две проверки: тарифы и пакеты документов
+    expect(r.errors).toHaveLength(2)
     expect(r.errors[0].length).toBeLessThanOrEqual(200)
     expect(r.errors[0]).not.toContain('\n')
   })

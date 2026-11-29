@@ -3,6 +3,8 @@ import { loadPlatformConnection } from './connection'
 import { checkStatus } from './client'
 import { computePlanActivation } from '@/lib/plans/planActivation'
 import { escapeHtml } from '@/lib/htmlEscape'
+import { DOC_PACK, isDocPackPlan } from '@/lib/plans/pricing'
+import { grantDocPack } from '@/lib/docCredits'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -125,7 +127,7 @@ export async function notifyPlanPaid(
 ): Promise<void> {
   try {
     const { data: prof } = await supabase.from('profiles').select('company_name').eq('id', row.user_id).single()
-    const planLabel = row.plan === 'pro' ? 'Pro' : row.plan === 'basic' ? 'Basic' : row.plan
+    const planLabel = row.plan === 'pro' ? 'Pro' : row.plan === 'basic' ? 'Basic' : isDocPackPlan(row.plan) ? `Пакет ${DOC_PACK.count} документов` : row.plan
     const periodLabel = row.billing_period === 'annual' ? ' (год)' : ''
     const walletPart = Number(row.wallet_amount || 0)
     const walletLabel = walletPart <= 0 ? ''
@@ -203,6 +205,25 @@ export async function checkAndSettlePlanPayment(
       .eq('id', row.id)
       .eq('wallet_status', 'held')
     if (applyError) console.error('Plan payment: could not mark wallet hold applied for', row.id, ':', applyError.message)
+  }
+
+  // Пакет документов (plan = 'docs10', 29.11.2026): не тариф, а остаток документов в
+  // профиле. Начисление привязано к этой строке и идемпотентно (grant_doc_pack помечает
+  // credits_granted_at): повтор после таймаута второй раз не начислит. Не вышло за три
+  // попытки — строка остаётся оплаченной без пометки, её доберут квота инструмента
+  // (для своего пользователя) и крон kaspi-poll, а сверка оплат покажет основателю.
+  if (isDocPackPlan(row.plan)) {
+    let granted: { credits: number; until: string | null } | null = null
+    for (let attempt = 0; attempt < 3 && !granted; attempt++) {
+      try {
+        granted = await grantDocPack(supabase, row.id, DOC_PACK.count, DOC_PACK.days)
+      } catch (e) {
+        console.error('Doc pack payment', row.id, 'for user', row.user_id, 'attempt', attempt + 1, 'failed:', e instanceof Error ? e.message : e)
+      }
+    }
+    if (!granted) console.error('CRITICAL: doc pack payment', row.id, 'for user', row.user_id, 'confirmed paid but credits were not granted yet — the quota check and kaspi-poll will retry')
+    await notifyPlanPaid({ ...row, wallet_amount: walletAmount }, granted?.until ? new Date(granted.until) : new Date())
+    return 'paid'
   }
 
   // Продление — общая чистая функция (src/lib/plans/planActivation.ts), та

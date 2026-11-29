@@ -171,7 +171,8 @@ async function planPayments(sb: SupabaseClient, windowStart: Date, settledBefore
   const part = emptyPart()
   const res = await selectRows<PlanPayRow>(
     sb, 'payment_requests', 'id, user_id, plan, billing_period, amount, status, created_at, activated_at',
-    q => q.in('status', ['paid', 'activated']).gte('created_at', iso(new Date(windowStart.getTime() - PLAN_CREATED_LOOKBACK_DAYS * DAY_MS))),
+    // Только тарифы: пакет документов (plan 'docs10', 29.11.2026) — не тариф, его проверяет docPacks ниже.
+    q => q.in('status', ['paid', 'activated']).in('plan', ['basic', 'pro']).gte('created_at', iso(new Date(windowStart.getTime() - PLAN_CREATED_LOOKBACK_DAYS * DAY_MS))),
   )
   if (res.error) part.errors.push(res.error)
 
@@ -210,6 +211,29 @@ async function planPayments(sb: SupabaseClient, windowStart: Date, settledBefore
       kind: 'plan', id: r.id, userId: r.user_id, amount: Number(r.amount) || 0, at: iso(at),
       detail: `оплачен тариф ${r.plan} (${r.billing_period === 'annual' ? 'год' : 'месяц'}); в профиле тариф «${profile.plan ?? 'нет'}», `
         + `окончание ${expiry ? fmtAlmaty(expiry) : 'не задано'}, ожидалось «${r.plan}» не раньше ${fmtAlmaty(minExpiry)}`,
+    })
+  }
+  return part
+}
+
+// 1б. Пакет документов (29.11.2026): у оплаченного пакета есть отметка о начислении
+// (credits_granted_at ставит grant_doc_pack той же транзакцией, что и документы).
+async function docPacks(sb: SupabaseClient, windowStart: Date, settledBefore: Date): Promise<Part> {
+  const part = emptyPart()
+  const res = await selectRows<{ id: string; user_id: string | null; amount: number | string; created_at: string; activated_at: string | null; credits_granted_at: string | null }>(
+    sb, 'payment_requests', 'id, user_id, amount, created_at, activated_at, credits_granted_at',
+    q => q.eq('plan', 'docs10').eq('status', 'paid').gte('created_at', iso(windowStart)),
+  )
+  if (res.error) part.errors.push(res.error)
+  const due = res.rows
+    .map(r => ({ r, at: parseDbTimestamp(r.activated_at) ?? parseDbTimestamp(r.created_at) }))
+    .filter((x): x is { r: typeof res.rows[number]; at: Date } => !!x.at && x.at <= settledBefore)
+  part.checked = due.length
+  for (const { r, at } of due) {
+    if (r.credits_granted_at) continue
+    part.findings.push({
+      kind: 'plan', id: r.id, userId: r.user_id, amount: Number(r.amount) || 0, at: iso(at),
+      detail: 'оплачен пакет документов, но документы не начислены (нет отметки credits_granted_at); крон kaspi-poll пробует добрать',
     })
   }
   return part
@@ -389,6 +413,7 @@ export async function findUnappliedPayments(sb: SupabaseClient, now: Date = new 
   const settledBefore = new Date(now.getTime() - RECONCILE_GRACE_MINUTES * 60_000)
   const finders: Array<[string, () => Promise<Part>]> = [
     ['payment_requests', () => planPayments(sb, windowStart, settledBefore)],
+    ['payment_requests:docs10', () => docPacks(sb, windowStart, settledBefore)],
     ['kaspi_wallet_topups', () => walletTopups(sb, windowStart, settledBefore)],
     ['kaspi_payment_requests', () => kaspiRequests(sb, windowStart, settledBefore)],
   ]

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { retryUngrantedDocPacks } from '@/lib/docPackSettle'
 import { createClient } from '@supabase/supabase-js'
 import { KaspiConnectionSecretsError } from '@/lib/kaspiPay/connection'
 import { KaspiAuthError } from '@/lib/kaspiPay/client'
@@ -133,6 +134,9 @@ export async function GET(request: Request) {
     }
   }
 
+  // Пакеты документов, оплаченные, но не начисленные (сбой начисления) — добрать (29.11.2026).
+  const docPacksGranted = await retryUngrantedDocPacks(supabase)
+
   // Удержания с кошелька у несостоявшихся оплат тарифа (вызов возврата не
   // дошёл или админ отклонил платёж) — вернуть. До миграции — тихий ноль.
   const walletHoldsRefunded = await refundOrphanPlanWalletHolds()
@@ -169,5 +173,5 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.json({ ok: true, paid, expired, plansPaid, plansExpired, walletHoldsRefunded, topupsPaid, topupsExpired, historySynced, historyAutoConfirmed })
+  return NextResponse.json({ ok: true, paid, expired, plansPaid, plansExpired, docPacksGranted, walletHoldsRefunded, topupsPaid, topupsExpired, historySynced, historyAutoConfirmed })
 }

@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
           if (result === 'paid') {
             // The plan just activated from the pending QR -- treat this as a
             // successful outcome for the caller, not a failure to retry.
-            return NextResponse.json({ error: 'already_paid' }, { status: 409 })
+            return NextResponse.json({ error: 'already_paid', plan: row.plan }, { status: 409 })
           }
         } catch (e: any) {
           // Same as the cron's per-row handling -- a throwing settle check

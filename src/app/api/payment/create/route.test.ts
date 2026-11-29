@@ -106,6 +106,34 @@ describe('POST /api/payment/create: Basic over an active Pro', () => {
   })
 })
 
+describe('POST /api/payment/create: doc pack (docs10, 29.11.2026)', () => {
+  it('charges exactly the pack price, stores plan docs10 (billing_period keeps the NOT NULL default), no wallet, no downgrade check', async () => {
+    h.downgradeBlocked = true // для пакета не важно: это не тариф
+    const res = await POST(req({ plan: 'docs10', period: undefined }))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ kaspi_amount: 990, wallet_amount: 0, ext_tran_id: 'op-1' })
+    expect(vi.mocked(createPayment).mock.calls[0][1]).toMatchObject({ amount: 990 })
+    expect(h.inserts).toEqual([expect.objectContaining({ plan: 'docs10', amount: 990, billing_period: 'monthly', status: 'pending' })])
+    expect(vi.mocked(quoteWalletPlanPayment)).not.toHaveBeenCalled()
+    expect(vi.mocked(startPlanPaymentWithWalletHold)).not.toHaveBeenCalled()
+  })
+
+  it('refuses the wallet for a pack before touching Kaspi', async () => {
+    for (const extra of [{ useWallet: true }, { walletAmount: 300 }]) {
+      const res = await POST(req({ plan: 'docs10', ...extra }))
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'wallet_not_for_pack' })
+    }
+    expect(vi.mocked(createPayment)).not.toHaveBeenCalled()
+  })
+
+  it('a client cannot pick its own amount: an unknown plan is refused', async () => {
+    const res = await POST(req({ plan: 'docs1', amount: 1 }))
+    expect(res.status).toBe(400)
+    expect(vi.mocked(createPayment)).not.toHaveBeenCalled()
+  })
+})
+
 describe('POST /api/payment/create: chosen wallet amount', () => {
   it('splits the price exactly as the user chose: wallet part held, Kaspi asked for the rest', async () => {
     const res = await POST(req({ walletAmount: 500 }))

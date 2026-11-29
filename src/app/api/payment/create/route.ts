@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { loadPlatformConnection } from '@/lib/kaspiPay/connection'
 import { createPayment } from '@/lib/kaspiPay/client'
-import { getPlanAmount, type BillingPeriod } from '@/lib/plans/pricing'
+import { DOC_PACK, getPlanAmount, isDocPackPlan, type BillingPeriod } from '@/lib/plans/pricing'
 import { checkAndSettlePlanPayment, refundDeadPlanWalletHolds, type PlanPaymentRow } from '@/lib/kaspiPay/settlePlanPayment'
 import { quoteWalletPlanPayment, startPlanPaymentWithWalletHold } from '@/lib/plans/walletPlanPayment'
 import { resolveWalletPart } from '@/lib/plans/planActivation'
@@ -44,8 +44,14 @@ export async function POST(req: NextRequest) {
 async function createPlanPayment(req: NextRequest, deferred: { userId: string | null; moved: boolean }) {
   try {
     const { userId, plan, period, useWallet, walletAmount } = await req.json()
-    if (!userId || !plan || (plan !== 'pro' && plan !== 'basic')) {
+    // Пакет документов (29.11.2026) — тот же QR и та же строка payment_requests, но без
+    // периода и без кошелька: кошелёк тратится только на тарифы (так сказано и на /upgrade).
+    const docPack = isDocPackPlan(plan)
+    if (!userId || !plan || (plan !== 'pro' && plan !== 'basic' && !docPack)) {
       return NextResponse.json({ error: 'Missing params' }, { status: 400 })
+    }
+    if (docPack && (useWallet === true || (walletAmount !== undefined && walletAmount !== null && walletAmount !== 0))) {
+      return NextResponse.json({ error: 'wallet_not_for_pack' }, { status: 400 })
     }
     if (period !== undefined && period !== null && period !== 'monthly' && period !== 'annual') {
       return NextResponse.json({ error: 'Invalid period' }, { status: 400 })
@@ -71,7 +77,7 @@ async function createPlanPayment(req: NextRequest, deferred: { userId: string | 
     }
 
     // Базовый поверх действующего Про заменил бы Про и сжёг его оплаченные дни.
-    if (await isPlanDowngradeBlockedFor(userId, plan)) {
+    if (!docPack && await isPlanDowngradeBlockedFor(userId, plan)) {
       return NextResponse.json({ error: 'downgrade_blocked' }, { status: 409 })
     }
 
@@ -125,7 +131,8 @@ async function createPlanPayment(req: NextRequest, deferred: { userId: string | 
             // already paid. Same as create-phone: report it as a successful
             // outcome instead of minting a second operation they'd be
             // charged for.
-            return NextResponse.json({ error: 'already_paid' }, { status: 409 })
+            // plan — ЧТО оказалось оплачено: клиент покупает, может быть, другое (пакет/тариф).
+            return NextResponse.json({ error: 'already_paid', plan: row.plan }, { status: 409 })
           }
         } catch (e: any) {
           // Kaspi unreachable: leave the row for the cron and carry on. The
@@ -139,7 +146,7 @@ async function createPlanPayment(req: NextRequest, deferred: { userId: string | 
     const connection = await loadPlatformConnection()
     if (!connection) return NextResponse.json({ error: 'Platform Kaspi connection not set up' }, { status: 500 })
 
-    const amount = getPlanAmount(plan, billingPeriod)
+    const amount = docPack ? DOC_PACK.price : getPlanAmount(plan, billingPeriod)
 
     // «Списать часть с кошелька, остальное через Kaspi». Считается ПОСЛЕ
     // закрытия старых pending-строк выше; их удержания входят в баланс
@@ -197,6 +204,8 @@ async function createPlanPayment(req: NextRequest, deferred: { userId: string | 
       email: user.email,
       plan,
       amount,
+      // У пакета периода нет; колонка NOT NULL с умолчанием 'monthly', и ни расчёт, ни
+      // начисление пакета её не читают (ветка по plan в settlePlanPayment).
       billing_period: billingPeriod,
       status: 'pending',
       order_id: payment.operationId,

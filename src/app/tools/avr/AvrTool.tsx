@@ -24,7 +24,8 @@ import RequisitesNote from '@/lib/tools-i18n/RequisitesNote'
 import { hasAnyValue, moreHint } from '@/lib/tools-i18n/moreFields'
 import { applyRequisites, loadRequisites, pickRequisites, type RequisiteKey } from '@/lib/tools-i18n/requisites'
 import { useRequisites } from '@/lib/tools-i18n/useRequisites'
-import { claimDocSlot, DOC_QUOTA_DEFAULT_LIMIT, useDocQuota } from '@/lib/tools-i18n/docQuota'
+import { claimDocSlot, DOC_QUOTA_DEFAULT_LIMIT, mergeQuota, quotaExhausted, useDocQuota } from '@/lib/tools-i18n/docQuota'
+import { DocPackButton, packLeftText } from '@/lib/tools-i18n/DocPackOffer'
 import { avrDict } from './dict'
 import {
   digits, documentRows, documentTotal, localToday, ruDate, validateForm, vatIncluded, VAT_TYPES,
@@ -77,7 +78,7 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
   const { setLang } = useLanguage()
   const [f, setF] = useState<Form>(EMPTY)
   // Остаток на квартал — с сервера (/api/tools/doc-quota); null — ещё не пришёл.
-  const [quota, setQuota] = useDocQuota('avr')
+  const [quota, setQuota, reloadQuota] = useDocQuota('avr')
   const [error, setError] = useState('')
   // Черновик пишем только после того, как прочитали сохранённый, — иначе
   // первый же эффект сохранения затёр бы его пустой формой (в dev React
@@ -151,7 +152,7 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
   })
   const resetSupplier = () => setF(prev => ({ ...prev, binIin: '', companyName: '', address: '', director: '', phone: '', email: '' }))
 
-  const limitReached = quota !== null && quota.remaining <= 0
+  const limitReached = quotaExhausted(quota)
   useToolView('avr', lang)
   useToolLimitEvent('avr', lang, limitReached)
 
@@ -192,7 +193,7 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
       }
       return
     }
-    setQuota(claim.quota)
+    setQuota(prev => mergeQuota(prev, claim.quota))
     track('tool_avr_generate', { lang })
     try {
       await generateAVR({
@@ -420,10 +421,11 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
             <p className="text-sm mb-4" style={{ color: 'var(--nav-text-secondary)' }}>
               {quota?.resetsAt ? `${t.limitReset(quota.resetsAt)} ` : ''}{limitUpgrade ? t.limitBodyUpgrade : signedIn ? t.limitBodySignedIn : t.limitBody}
             </p>
+            {limitUpgrade && <DocPackButton tool="avr" lang={lang} onPaid={reloadQuota} />}
             <a href={limitUpgrade ? upgradeForDocsHref('avr') : signedIn ? signedInToolHref('avr', 'limit') : anonymousDocsTrialHref('avr')}
               onClick={limitUpgrade ? () => { setLang(lang); logToolEvent('cta', 'avr', { lang, medium: 'upgrade' }) } : () => { if (!signedIn) markDocsTrialIntent(); signupClick() }}
               className="inline-block rounded-xl px-5 py-2.5 text-sm font-semibold transition-transform hover:-translate-y-0.5"
-              style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
+              style={limitUpgrade ? { border: '1.5px solid var(--nav-accent)', color: 'var(--nav-accent)' } : { background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
               {limitUpgrade ? chrome.limitUpgradeButton(PLAN_PRICES.pro.monthly.toLocaleString('ru-KZ')) : signedIn ? chrome.ctaSignedInButton : t.limitButton}
             </a>
           </div>
@@ -436,7 +438,7 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
             </button>
             {quota && (
               <div className="text-[11px] mt-2" style={{ color: 'var(--nav-text-muted)' }}>
-                {t.remaining(quota.remaining, quota.limit)}
+                {packLeftText(lang, quota) ?? t.remaining(quota.remaining, quota.limit)}
               </div>
             )}
           </div>

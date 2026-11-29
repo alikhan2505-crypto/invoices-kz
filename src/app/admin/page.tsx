@@ -167,6 +167,9 @@ export default function Admin() {
   }
 
   async function activatePayment(payment: any) {
+    // Пакет документов (plan 'docs10') — не тариф: ручная «активация» записала бы в профиль
+    // plan = 'docs10'. Пакет начисляется сам при оплате (settlePlanPayment).
+    if (payment.plan === 'docs10') { alert('Это пакет документов, а не тариф: он начисляется автоматически после оплаты. Если оплата прошла, а документов нет, проверьте логи (CRITICAL: doc pack).'); return }
     // Annual plan payments (29 900 ₸ basic / 59 900 ₸ pro) must activate
     // the plan for 365 days, not 30 -- mirrors the day-count logic in
     // settlePlanPayment.ts's checkAndSettlePlanPayment. Rows without

@@ -19,6 +19,8 @@ import { useToolLimitEvent, useToolView } from '@/lib/tools-i18n/useToolEvents'
 import { anonymousDocsTrialHref, signedInToolHref, upgradeForDocsHref } from '@/lib/tools-i18n/signedInDestination'
 import { markDocsTrialIntent } from '@/lib/plans/docsTrial'
 import { PLAN_PRICES } from '@/lib/plans/pricing'
+import { claimQuota, mergeQuota, quotaExhausted, useQuota } from '@/lib/tools-i18n/docQuota'
+import { DocPackButton, packLeftText } from '@/lib/tools-i18n/DocPackOffer'
 import BinNameField from '@/lib/tools-i18n/BinNameField'
 import { MorePanel, MoreToggle, useMoreFields } from '@/lib/tools-i18n/ToolMoreFields'
 import RequisitesNote from '@/lib/tools-i18n/RequisitesNote'
@@ -52,8 +54,6 @@ const GUIDE_SLUG = 'dokumenty-ip-kazakhstan'
 const DEFAULT_LIMIT = 3
 const DRAFT_KEY = 'tool-kp-draft'
 
-type Quota = { remaining: number; limit: number; resetsAt: string }
-
 type Form = {
   companyName: string; binIin: string; address: string; director: string; phone: string; email: string
   clientName: string
@@ -78,12 +78,6 @@ const EMPTY: Form = {
   rows: [{ name: '', qty: '1', unit: KP_DEFAULT_UNIT, price: '' }],
 }
 
-function parseQuota(data: unknown): Quota | null {
-  const d = data as Partial<Quota> | null
-  if (!d || typeof d.remaining !== 'number' || typeof d.resetsAt !== 'string') return null
-  return { remaining: d.remaining, limit: typeof d.limit === 'number' ? d.limit : DEFAULT_LIMIT, resetsAt: d.resetsAt }
-}
-
 const digits = (s: string) => s.replace(/\D/g, '')
 
 // children — серверный блок «Образец» (KpSample): его рендерит page.tsx, а
@@ -103,7 +97,8 @@ export default function KpTool({ lang, children }: { lang: ToolLang; children?: 
   })
   // null — квота ещё не пришла (или сервер не ответил): подсказку не рисуем,
   // а кнопка всё равно спросит сервер при нажатии.
-  const [quota, setQuota] = useState<Quota | null>(null)
+  // С 29.11.2026 у вошедшего в квоте ещё и остаток пакета документов (docQuota.ts).
+  const [quota, setQuota, reloadQuota] = useQuota('/api/tools/kp/quota')
   const [generating, setGenerating] = useState(false)
   // Документ уже создан в этой вкладке: после него показываем приглашение в кабинет (ToolAfterDocCard).
   const [docMade, setDocMade] = useState(false)
@@ -111,15 +106,6 @@ export default function KpTool({ lang, children }: { lang: ToolLang; children?: 
   // иначе русская страница наследовала бы выбор, сделанный на английской.
   const [docLang, setDocLang] = useState<KpLang>(lang)
   const [error, setError] = useState('')
-
-  useEffect(() => {
-    let cancelled = false
-    fetch('/api/tools/kp/quota', { cache: 'no-store' })
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => { if (!cancelled) setQuota(parseQuota(data)) })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [])
 
   useEffect(() => {
     const today = localIsoDate()
@@ -169,7 +155,7 @@ export default function KpTool({ lang, children }: { lang: ToolLang; children?: 
   })
   const resetSupplier = () => setF(prev => ({ ...prev, binIin: '', companyName: '', address: '', director: '', phone: '', email: '' }))
 
-  const limitReached = quota !== null && quota.remaining <= 0
+  const limitReached = quotaExhausted(quota)
   useToolView('kp', lang)
   useToolLimitEvent('kp', lang, limitReached)
 
@@ -211,26 +197,20 @@ export default function KpTool({ lang, children }: { lang: ToolLang; children?: 
     } catch {}
     // Списываем КП на сервере ДО генерации: лимит 3 в квартал на IP держит
     // только сервер. Отказ — закрываем пустое окно и показываем карточку лимита.
-    let claimed: Quota | null = null
-    let status = 0
-    try {
-      const res = await fetch('/api/tools/kp/quota', { method: 'POST', cache: 'no-store' })
-      status = res.status
-      const data = await res.json().catch(() => null)
-      if (res.ok) claimed = parseQuota(data)
-      else if (res.status === 429) setQuota(parseQuota(data) ?? { remaining: 0, limit: DEFAULT_LIMIT, resetsAt: quota?.resetsAt ?? '' })
-    } catch {}
+    const claim = await claimQuota('/api/tools/kp/quota')
+    const claimed = claim.kind === 'ok' ? claim.quota : null
+    if (claim.kind === 'limit') setQuota(claim.quota ?? { remaining: 0, limit: DEFAULT_LIMIT, resetsAt: quota?.resetsAt ?? '' })
     if (!claimed) {
       try { win.close() } catch {}
       setGenerating(false)
-      if (status === 429) {
+      if (claim.kind === 'limit') {
         track('tool_kp_limit', { lang })
       } else {
         setError(t.errUnavailable)
       }
       return
     }
-    setQuota(claimed)
+    setQuota(prev => mergeQuota(prev, claimed))
     track('tool_kp_generate', { lang, vat: f.vatType, doc: docLang })
     try {
       await generateKP({
@@ -463,10 +443,11 @@ export default function KpTool({ lang, children }: { lang: ToolLang; children?: 
             <p className="text-sm mb-4" style={{ color: 'var(--nav-text-secondary)' }}>
               {quota?.resetsAt ? `${t.limitReset(quota.resetsAt)} ` : ''}{limitUpgrade ? t.limitBodyUpgrade : signedIn ? t.limitBodySignedIn : t.limitBody}
             </p>
+            {limitUpgrade && <DocPackButton tool="kp" lang={lang} onPaid={reloadQuota} />}
             <a href={limitUpgrade ? upgradeForDocsHref('kp') : signedIn ? signedInToolHref('kp', 'limit') : anonymousDocsTrialHref('kp')}
               onClick={limitUpgrade ? () => { setLang(lang); logToolEvent('cta', 'kp', { lang, medium: 'upgrade' }) } : () => { if (!signedIn) markDocsTrialIntent(); setLang(lang); track('tool_kp_signup_click', { lang, signedIn }); logToolEvent('cta', 'kp', { lang, medium: 'limit' }) }}
               className="inline-block rounded-xl px-5 py-2.5 text-sm font-semibold transition-transform hover:-translate-y-0.5"
-              style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
+              style={limitUpgrade ? { border: '1.5px solid var(--nav-accent)', color: 'var(--nav-accent)' } : { background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
               {limitUpgrade ? chrome.limitUpgradeButton(PLAN_PRICES.pro.monthly.toLocaleString('ru-KZ')) : signedIn ? chrome.ctaSignedInButton : t.limitButton}
             </a>
           </div>
@@ -479,7 +460,7 @@ export default function KpTool({ lang, children }: { lang: ToolLang; children?: 
             </button>
             {quota && (
               <div className="text-[11px] mt-2" style={hintStyle}>
-                {t.remaining(quota.remaining, quota.limit)}
+                {packLeftText(lang, quota) ?? t.remaining(quota.remaining, quota.limit)}
               </div>
             )}
           </div>
