@@ -70,16 +70,12 @@ export function upgradeForDocsHref(source: DocUpgradeTool): string {
   return `/upgrade?for=docs&${utm(source, 'upgrade')}`
 }
 
-// Невошедший у того же лимита (29.11.2026, пункт 2): честно «войти и подключить Про»,
-// после входа /login сам ведёт на /upgrade (next=/upgrade есть в белом списке
-// postLoginRedirect). Метку «пришёл ради документов» кладём в sessionStorage: при входе
-// по коду вкладка та же, и /upgrade покажет Про первым. Ключ читает /upgrade.
+// Невошедший у того же лимита (29.11.2026): «Попробовать 7 дней бесплатно» — после входа
+// /login ведёт на /create (next=/create в белом списке postLoginRedirect), пробный с КП,
+// АВР и накладными даёт /auth/callback по метке markDocsTrialIntent (src/lib/plans/docsTrial.ts).
+// Ключ UPGRADE_DOCS_FOCUS_KEY читает /upgrade: пришедший туда ради документов видит Про первым.
 export const UPGRADE_DOCS_FOCUS_KEY = 'upgrade_for_docs'
 
-export function anonymousUpgradeForDocsHref(source: DocUpgradeTool): string {
-  return `/login?next=${encodeURIComponent('/upgrade')}&${utm(source, 'limit')}`
-}
-
-export function markUpgradeDocsFocus(): void {
-  try { window.sessionStorage.setItem(UPGRADE_DOCS_FOCUS_KEY, '1') } catch { /* приватный режим: просто без фокуса */ }
+export function anonymousDocsTrialHref(source: DocUpgradeTool): string {
+  return `/login?next=${encodeURIComponent('/create')}&${utm(source, 'limit')}`
 }

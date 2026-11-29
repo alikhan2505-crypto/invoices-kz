@@ -16,7 +16,8 @@ import { consumeHandoff, mergeHandoff } from '@/lib/tools-i18n/docHandoff'
 import { useToolSession } from '@/lib/tools-i18n/useToolSession'
 import { logToolEvent } from '@/lib/tools-i18n/toolEvents'
 import { useToolLimitEvent, useToolView } from '@/lib/tools-i18n/useToolEvents'
-import { anonymousUpgradeForDocsHref, markUpgradeDocsFocus, signedInToolHref, upgradeForDocsHref } from '@/lib/tools-i18n/signedInDestination'
+import { anonymousDocsTrialHref, signedInToolHref, upgradeForDocsHref } from '@/lib/tools-i18n/signedInDestination'
+import { markDocsTrialIntent } from '@/lib/plans/docsTrial'
 import { PLAN_PRICES } from '@/lib/plans/pricing'
 import BinNameField from '@/lib/tools-i18n/BinNameField'
 import { MorePanel, MoreToggle, useMoreFields } from '@/lib/tools-i18n/ToolMoreFields'
@@ -462,8 +463,8 @@ export default function KpTool({ lang, children }: { lang: ToolLang; children?: 
             <p className="text-sm mb-4" style={{ color: 'var(--nav-text-secondary)' }}>
               {quota?.resetsAt ? `${t.limitReset(quota.resetsAt)} ` : ''}{limitUpgrade ? t.limitBodyUpgrade : signedIn ? t.limitBodySignedIn : t.limitBody}
             </p>
-            <a href={limitUpgrade ? upgradeForDocsHref('kp') : signedIn ? signedInToolHref('kp', 'limit') : anonymousUpgradeForDocsHref('kp')}
-              onClick={limitUpgrade ? () => { setLang(lang); logToolEvent('cta', 'kp', { lang, medium: 'upgrade' }) } : () => { if (!signedIn) markUpgradeDocsFocus(); setLang(lang); track('tool_kp_signup_click', { lang, signedIn }); logToolEvent('cta', 'kp', { lang, medium: 'limit' }) }}
+            <a href={limitUpgrade ? upgradeForDocsHref('kp') : signedIn ? signedInToolHref('kp', 'limit') : anonymousDocsTrialHref('kp')}
+              onClick={limitUpgrade ? () => { setLang(lang); logToolEvent('cta', 'kp', { lang, medium: 'upgrade' }) } : () => { if (!signedIn) markDocsTrialIntent(); setLang(lang); track('tool_kp_signup_click', { lang, signedIn }); logToolEvent('cta', 'kp', { lang, medium: 'limit' }) }}
               className="inline-block rounded-xl px-5 py-2.5 text-sm font-semibold transition-transform hover:-translate-y-0.5"
               style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
               {limitUpgrade ? chrome.limitUpgradeButton(PLAN_PRICES.pro.monthly.toLocaleString('ru-KZ')) : signedIn ? chrome.ctaSignedInButton : t.limitButton}

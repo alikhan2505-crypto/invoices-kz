@@ -92,6 +92,29 @@ describe('POST /api/onboarding/grant', () => {
     expect(await res.json()).toEqual({ trialExpiresAt: '2026-11-10T00:00:00.000Z' })
   })
 
+  it('docsTrial: вместе с первым пробным ставит trial_docs (пришёл из инструмента КП/АВР/накладной)', async () => {
+    const res = await POST(new Request('http://localhost/api/onboarding/grant', {
+      method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ docsTrial: true }),
+    }) as never)
+    const { trialExpiresAt } = await res.json()
+    expect(h.updateCalls).toEqual([{ trial_expires_at: trialExpiresAt, trial_docs: true }])
+  })
+
+  it('docsTrial при уже выданном пробном ничего не меняет (флаг не добавить задним числом)', async () => {
+    h.read = { data: { trial_expires_at: '2026-11-05T00:00:00.000Z' }, error: null }
+    await POST(new Request('http://localhost/api/onboarding/grant', {
+      method: 'POST', headers: { authorization: 'Bearer tok' }, body: JSON.stringify({ docsTrial: true }),
+    }) as never)
+    expect(h.updateCalls).toEqual([])
+  })
+
+  it('docsTrial не true (строка, мусор) — обычный пробный без документов', async () => {
+    await POST(new Request('http://localhost/api/onboarding/grant', {
+      method: 'POST', headers: { authorization: 'Bearer tok' }, body: '{"docsTrial":"yes"}',
+    }) as never)
+    expect(h.updateCalls).toEqual([{ trial_expires_at: expect.any(String) }])
+  })
+
   it('update не задел строк и срока в базе так и нет - 500', async () => {
     h.update = { data: [], error: null }
     h.reread = { data: null }

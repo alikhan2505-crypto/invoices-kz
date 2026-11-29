@@ -149,8 +149,8 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     limitTitle: n => `Все ${n} бесплатных акта в этом квартале уже созданы`,
     limitReset: iso => `Новые бесплатные акты откроются ${quarterStartLabel('ru', iso)}.`,
     limitBody:
-      'В кабинете invoices.kz на тарифе Про АВР без ограничений и создаются из счёта в один клик: реквизиты и работы уже заполнены, номера считаются сами, подпись и печать внутри PDF, подписание ЭЦП. Бесплатный лимит считается по подключению к интернету, регистрация его не увеличивает.',
-    limitButton: 'Войти и подключить Про',
+      'В кабинете invoices.kz на тарифе Про АВР без ограничений и создаются из счёта в один клик: реквизиты и работы уже заполнены, номера считаются сами, подпись и печать внутри PDF, подписание ЭЦП. Бесплатный лимит здесь считается по подключению к интернету. После регистрации 7 дней КП, АВР и накладные в кабинете бесплатно.',
+    limitButton: 'Попробовать 7 дней бесплатно',
     limitBodySignedIn:
       'В кабинете invoices.kz на тарифе Про АВР создаётся из счёта в один клик: реквизиты и работы уже заполнены, номера считаются сами, подпись и печать — внутри PDF, подписание ЭЦП. Продолжите в кабинете invoices.kz.',
     limitBodyUpgrade:
@@ -248,8 +248,8 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     limitTitle: n => `Осы тоқсандағы ${n} тегін актінің бәрі жасалып қойды`,
     limitReset: iso => `Жаңа тегін актілер ${quarterStartLabel('kk', iso)} ашылады.`,
     limitBody:
-      'invoices.kz кабинетінде Про тарифінде акт шоттан бір басумен жасалады: деректемелер мен жұмыстар толтырылып тұрады, нөмірлер өздігінен қойылады, қолтаңба мен мөр PDF ішінде, ЭЦҚ-мен қол қоюға болады. Тегін шектеу интернетке қосылу бойынша есептеледі, тіркелу оны көбейтпейді.',
-    limitButton: 'Кіріп, Проға қосылу',
+      'invoices.kz кабинетінде Про тарифінде акт шоттан бір басумен жасалады: деректемелер мен жұмыстар толтырылып тұрады, нөмірлер өздігінен қойылады, қолтаңба мен мөр PDF ішінде, ЭЦҚ-мен қол қоюға болады. Мұндағы тегін шектеу интернетке қосылу бойынша есептеледі. Тіркелгеннен кейін 7 күн бойы кабинетте КҰ, ОЖА және жүкқұжаттар тегін.',
+    limitButton: '7 күн тегін байқап көру',
     limitBodySignedIn:
       'invoices.kz кабинетінде Про тарифінде акт шоттан бір басумен жасалады: деректемелер мен жұмыстар толтырылып тұрады, нөмірлер өздігінен қойылады, қолтаңба мен мөр PDF ішінде, ЭЦҚ-мен қол қоюға болады. Жұмысты invoices.kz кабинетінде жалғастырыңыз.',
     // kk: уже вычитанный текст выше без последнего предложения «продолжите в кабинете».
@@ -348,8 +348,8 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     limitTitle: n => `You've used all ${n} free certificates for this quarter`,
     limitReset: iso => `New free certificates unlock on ${quarterStartLabel('en', iso)}.`,
     limitBody:
-      'On the Pro plan in an invoices.kz account AVRs are unlimited and created from an invoice in one click: your details and services are already filled in, numbering is automatic, the signature and stamp are inside the PDF, and they can be signed with a digital signature (EDS). The free limit is counted per internet connection, and signing up does not raise it.',
-    limitButton: 'Sign in and get Pro',
+      'On the Pro plan in an invoices.kz account AVRs are unlimited and created from an invoice in one click: your details and services are already filled in, numbering is automatic, the signature and stamp are inside the PDF, and they can be signed with a digital signature (EDS). The free limit here is counted per internet connection. After signing up you get 7 days of quotes, acts and delivery notes in your account for free.',
+    limitButton: 'Try 7 days free',
     limitBodySignedIn:
       'On the Pro plan in your invoices.kz account an AVR is created from an invoice in one click: your details and services are already filled in, numbering is automatic, the signature and stamp are inside the PDF, and it can be signed with a digital signature (EDS). Continue in your invoices.kz account.',
     limitBodyUpgrade:

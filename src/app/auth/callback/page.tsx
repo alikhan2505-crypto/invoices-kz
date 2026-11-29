@@ -9,6 +9,7 @@ import { choosePostLoginDestination, readPostLoginIntents } from '@/lib/postLogi
 import { normalizePostLoginRedirect } from '@/lib/postLoginRedirect'
 import { selectablePersonaProducts, parsePersonaKeys, PENDING_PERSONA_KEY } from '@/lib/products'
 import { logToolEvent, readFirstTouch } from '@/lib/tools-i18n/toolEvents'
+import { consumeDocsTrialIntent, isDocsTrialTool } from '@/lib/plans/docsTrial'
 import { readSignupSource } from '@/lib/visits/client'
 import { addPendingBinWatchInBackground } from '@/lib/binWatch/applyPending'
 import { BIN_WATCH_PAGE_PATH } from '@/lib/binWatch/pendingIntent'
@@ -202,12 +203,15 @@ export default function AuthCallback() {
           }
 
           const promoCode = localStorage.getItem('promo_code') || ''
+          // Пришёл из инструмента КП, АВР или накладной: пробный с этими документами (29.11.2026).
+          const docsTrial = consumeDocsTrialIntent() || isDocsTrialTool(readFirstTouch()?.tool)
           const requestGrant = () => fetch('/api/onboarding/grant', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${session.access_token}`,
             },
+            body: JSON.stringify({ docsTrial }),
           })
           // One retry, then give up quietly: unlike the old wizard there is no
           // form to hold the user on, and blocking the very first screen on a

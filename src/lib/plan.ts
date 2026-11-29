@@ -144,7 +144,9 @@ function computeActivePlan(profile: any, now: Date): PlanInfo {
         label: `Пробный (${daysLeft} дн.)`,
         invoiceLimit: 10,
         canEmail: true, canSign: true,
-        canKpAvrNakl: false, canTemplates: false, canRecurring: false, canEcp: false, canAcquiring: false, canCfoPro: false, canEsf: false, canAiAgent: false, canKaspiShop: false,
+        // 29.11.2026: пришедшим из инструментов КП/АВР/накладной пробный включает и эти
+        // документы (profiles.trial_docs, ставит только сервер). ИИ-агент и Kaspi Bot — нет.
+        canKpAvrNakl: profile.trial_docs === true, canTemplates: false, canRecurring: false, canEcp: false, canAcquiring: false, canCfoPro: false, canEsf: false, canAiAgent: false, canKaspiShop: false,
       }
     }
   }

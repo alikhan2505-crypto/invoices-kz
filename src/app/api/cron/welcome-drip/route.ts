@@ -42,7 +42,7 @@ export async function GET(request: Request) {
   const since = new Date(Math.max(new Date(LAUNCH).getTime(), Date.now() - 10 * 86_400_000)).toISOString()
   const { data: profiles, error } = await supabase
     .from('profiles')
-    .select('id, email, created_at, trial_expires_at, company_name, bin_iin, plan, plan_expires_at, bonus_expires_at')
+    .select('id, email, created_at, trial_expires_at, trial_docs, company_name, bin_iin, plan, plan_expires_at, bonus_expires_at')
     .gte('created_at', since)
     .eq('email_optout', false)
     .is('deleted_at', null)
@@ -85,7 +85,7 @@ export async function GET(request: Request) {
     // не вернул адрес.
     const identity = await getAuthIdentity(supabase, p.id)
     if (!identity.confirmed) { skipped++; continue }
-    const recipient = { id: p.id, created_at: p.created_at, trial_expires_at: p.trial_expires_at, email: identity.email ?? p.email, setup }
+    const recipient = { id: p.id, created_at: p.created_at, trial_expires_at: p.trial_expires_at, trial_docs: p.trial_docs === true, email: identity.email ?? p.email, setup }
 
     const { error: claimError } = await supabase
       .from('email_drips')

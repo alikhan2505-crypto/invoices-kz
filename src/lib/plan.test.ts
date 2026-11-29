@@ -78,6 +78,20 @@ describe('getActivePlan', () => {
     expect(getActivePlan(null).canAiAgent).toBe(false)
   })
 
+  it('docs trial (trial_docs) adds КП/АВР/накладные to the trial only, never AI agent or Kaspi Bot', () => {
+    const future = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString()
+    const past = new Date(Date.now() - 1000).toISOString()
+    const docs = getActivePlan({ trial_expires_at: future, trial_docs: true })
+    expect(docs.isTrial).toBe(true)
+    expect(docs.canKpAvrNakl).toBe(true)
+    expect(docs.canAiAgent).toBe(false)
+    expect(docs.canKaspiShop).toBe(false)
+    expect(getActivePlan({ trial_expires_at: future }).canKpAvrNakl).toBe(false)
+    expect(getActivePlan({ trial_expires_at: past, trial_docs: true }).canKpAvrNakl).toBe(false)
+    // Бонусные дни выше пробного: флаг пробного там ничего не даёт.
+    expect(getActivePlan({ bonus_expires_at: future, trial_expires_at: future, trial_docs: true }).canKpAvrNakl).toBe(false)
+  })
+
   it('grants canKaspiShop only to an active Pro plan, not Basic/trial/bonus', () => {
     expect(getActivePlan({ plan: 'pro' }).canKaspiShop).toBe(true)
     expect(getActivePlan({ plan: 'basic' }).canKaspiShop).toBe(false)

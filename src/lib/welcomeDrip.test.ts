@@ -122,6 +122,14 @@ describe('trial-ending mail (step 6, 29.11.2026)', () => {
     expect(pickDailyStep(created, sent, at(7.1), undefined, onTrial)?.n).toBe(3)
   })
 
+  it('mentions КП, АВР и накладные only for a docs trial', () => {
+    const plain = stripTags(step(6).html(UNSUB, profile, at(5.2)))
+    const docs = stripTags(step(6).html(UNSUB, { ...profile, trial_docs: true }, at(5.2)))
+    expect(plain).not.toContain('вместе с КП')
+    expect(docs).toContain('вместе с КП, АВР и накладными')
+    expect(docs).toContain('КП, АВР и накладные останутся только на «Про»')
+  })
+
   it('names the end date, both paid plans with current prices, and leads to /upgrade through /login', () => {
     const h = html(6, at(5.2))
     const text = stripTags(h)

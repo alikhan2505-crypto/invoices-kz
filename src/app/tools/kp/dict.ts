@@ -153,8 +153,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitTitle: limit => `Все ${limit} бесплатных КП в этом квартале уже созданы`,
     limitReset: iso => `Новые бесплатные КП откроются ${quarterStartLabel('ru', iso)}.`,
     limitBody:
-      'В кабинете invoices.kz на тарифе Про КП без ограничений и превращаются в счёт одним кликом, когда клиент согласился: реквизиты сохранены, номера считаются сами. Бесплатный лимит считается по подключению к интернету, регистрация его не увеличивает.',
-    limitButton: 'Войти и подключить Про',
+      'В кабинете invoices.kz на тарифе Про КП без ограничений и превращаются в счёт одним кликом, когда клиент согласился: реквизиты сохранены, номера считаются сами. Бесплатный лимит здесь считается по подключению к интернету. После регистрации 7 дней КП, АВР и накладные в кабинете бесплатно.',
+    limitButton: 'Попробовать 7 дней бесплатно',
     limitBodySignedIn:
       'В кабинете invoices.kz на тарифе Про КП превращается в счёт одним кликом, когда клиент согласился: реквизиты сохранены, номера считаются сами, а оплату можно принять через Kaspi. Продолжите в кабинете invoices.kz.',
     limitBodyUpgrade:
@@ -253,8 +253,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitTitle: limit => `Осы тоқсандағы ${limit} тегін КҰ-ның бәрі жасалып қойды`,
     limitReset: iso => `Жаңа тегін КҰ ${quarterStartLabel('kk', iso)} ашылады.`,
     limitBody:
-      'invoices.kz кабинетінде Про тарифінде КҰ шектеусіз, клиент келіскен соң бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады. Тегін шектеу интернетке қосылу бойынша есептеледі, тіркелу оны көбейтпейді.',
-    limitButton: 'Кіріп, Проға қосылу',
+      'invoices.kz кабинетінде Про тарифінде КҰ шектеусіз, клиент келіскен соң бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады. Мұндағы тегін шектеу интернетке қосылу бойынша есептеледі. Тіркелгеннен кейін 7 күн бойы кабинетте КҰ, ОЖА және жүкқұжаттар тегін.',
+    limitButton: '7 күн тегін байқап көру',
     limitBodySignedIn:
       'invoices.kz кабинетінде Про тарифінде клиент келіскен соң КҰ бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады. Жұмысты invoices.kz кабинетінде жалғастырыңыз.',
     // kk: уже вычитанный текст выше без последнего предложения «продолжите в кабинете».
@@ -354,8 +354,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitTitle: limit => `You've used all ${limit} free proposals for this quarter`,
     limitReset: iso => `New free proposals unlock on ${quarterStartLabel('en', iso)}.`,
     limitBody:
-      'On the Pro plan in an invoices.kz account proposals are unlimited and become an invoice in one click once the client agrees: your details are saved and numbering is automatic. The free limit is counted per internet connection, and signing up does not raise it.',
-    limitButton: 'Sign in and get Pro',
+      'On the Pro plan in an invoices.kz account proposals are unlimited and become an invoice in one click once the client agrees: your details are saved and numbering is automatic. The free limit here is counted per internet connection. After signing up you get 7 days of quotes, acts and delivery notes in your account for free.',
+    limitButton: 'Try 7 days free',
     limitBodySignedIn:
       'On the Pro plan in your invoices.kz account a proposal becomes an invoice in one click once the client agrees: your details are saved, numbering is automatic, and you can accept payment via Kaspi. Continue in your invoices.kz account.',
     limitBodyUpgrade:

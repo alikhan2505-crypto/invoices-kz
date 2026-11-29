@@ -55,6 +55,12 @@ export async function POST(req: NextRequest) {
   // никуда не записан, нельзя - вызывающий повторит запрос.
   if (!existing) return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
 
+  // 29.11.2026: человек пришёл из инструмента КП, АВР или накладной (первое касание этого
+  // браузера, его передаёт /auth/callback) — в пробный добавляются эти документы. Подсказка
+  // от клиента, но выдаётся только вместе с самым первым пробным и даёт лишь 7 дней документов.
+  const body = await req.json().catch(() => null) as { docsTrial?: unknown } | null
+  const docsTrial = body?.docsTrial === true
+
   let trialExpiresAt: string | null = existing.trial_expires_at ?? null
   if (!trialExpiresAt) {
     const trialExpires = new Date()
@@ -63,7 +69,7 @@ export async function POST(req: NextRequest) {
     // PostgREST считает успехом и update, не задевший ни одной строки, и update
     // с ошибкой базы: срок возвращаем только если он действительно записан.
     const { data: updated, error: updateError } = await supabase.from('profiles')
-      .update({ trial_expires_at: granted })
+      .update(docsTrial ? { trial_expires_at: granted, trial_docs: true } : { trial_expires_at: granted })
       .eq('id', user.id)
       .is('trial_expires_at', null)
       .select('id')
