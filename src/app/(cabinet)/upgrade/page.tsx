@@ -42,6 +42,30 @@ function readKaspiBack(): string | null {
   }
 }
 
+// Человек пришёл из блока «лимит исчерпан» КП/АВР/накладной (/upgrade?for=docs, 29.11.2026):
+// эти документы в кабинете только на Про, а «Популярный» стоял на Базовом, куда они не входят.
+// Адрес может потеряться по дороге (вход, редирект), поэтому метка дублируется в sessionStorage.
+const DOCS_FOCUS_KEY = 'upgrade_for_docs'
+function readDocsFocus(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get('for') === 'docs') {
+      sessionStorage.setItem(DOCS_FOCUS_KEY, '1')
+      return true
+    }
+    return sessionStorage.getItem(DOCS_FOCUS_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+// kk собраны из уже вычитанных строк: «КҰ, ОЖА және жүкқұжаттар» (список Про) и
+// «… бұл тарифке кірмейді» / «… үшін» (строки Kaspi Bot ниже). На вычитку основателю.
+const DOCS_TEXT = {
+  ru: { basicNoDocs: 'КП, АВР и накладные в этот тариф не входят', proForDocs: 'Для КП, АВР и накладных' },
+  kk: { basicNoDocs: 'КҰ, ОЖА және жүкқұжаттар бұл тарифке кірмейді', proForDocs: 'КҰ, ОЖА және жүкқұжаттар үшін' },
+  en: { basicNoDocs: 'Quotes, acts & delivery notes are not included in this plan', proForDocs: 'For quotes, acts & delivery notes' },
+} as const
+
 const KASPI_TEXT = {
   ru: {
     goToKaspi: 'Подключить магазин Kaspi',
@@ -371,6 +395,7 @@ export default function Upgrade() {
   const baselineExpiresRef = useRef<number>(0)
 
   const [kaspiBack, setKaspiBack] = useState<string | null>(null)
+  const [docsFocus, setDocsFocus] = useState(false)
   // D9 (16.11.2026): у пришедшего из Kaspi Bot промокод свёрнут в ссылку, а список Про короче, чтобы кнопка оплаты была на первом экране.
   const [promoOpen, setPromoOpen] = useState(false)
   const [proFeaturesOpen, setProFeaturesOpen] = useState(false)
@@ -383,6 +408,7 @@ export default function Upgrade() {
     setIsMobile(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent))
     setInApp(/Instagram|FBAN|FBAV|FB_IAB/i.test(navigator.userAgent))
     setKaspiBack(readKaspiBack())
+    setDocsFocus(readDocsFocus())
     return () => { if (statusInterval.current) clearInterval(statusInterval.current) }
   }, [])
 
@@ -1020,6 +1046,9 @@ export default function Upgrade() {
     : t.proFeatures
   const proFeaturesShown = kaspiBack && !proFeaturesOpen ? proFeaturesOrdered.slice(0, 5) : proFeaturesOrdered
 
+  // Про первым и без «Популярного» на Базовом: пришёл ради Kaspi Bot или ради КП/АВР/накладных.
+  const focusPro = !!kaspiBack || docsFocus
+
   const suffixFor = (p: BillingPeriod | undefined) => p === 'annual' ? t.perYearSuffix : t.perMonthSuffix
   const priceSuffix = suffixFor(period)
 
@@ -1142,7 +1171,7 @@ export default function Upgrade() {
           {/* Plans: stacked on a phone, one equal-height row from lg up. */}
           <div className="grid gap-4 lg:grid-cols-3 lg:gap-5 items-stretch mb-6 lg:max-w-[1400px] lg:mx-auto">
             {/* Free */}
-            <PlanCard tone="free" current={shownPlan === 'free'} index={0} reduceMotion={!!reduceMotion} className={kaspiBack ? 'order-3 lg:order-none' : ''}>
+            <PlanCard tone="free" current={shownPlan === 'free'} index={0} reduceMotion={!!reduceMotion} className={focusPro ? 'order-3 lg:order-none' : ''}>
               <div className="flex items-center justify-between gap-2 min-h-[28px] mb-3">
                 <h3 className="font-bold text-lg" style={{ color: 'var(--nav-text-primary)' }}>{t.freePlanName}</h3>
                 {shownPlan === 'free' && <PlanBadge solid>{t.currentBadge}</PlanBadge>}
@@ -1152,19 +1181,19 @@ export default function Upgrade() {
             </PlanCard>
 
             {/* Basic */}
-            <PlanCard id="plan-basic" tone="basic" current={shownPlan === 'basic'} index={1} reduceMotion={!!reduceMotion} className={kaspiBack ? 'order-2 lg:order-none' : ''}>
+            <PlanCard id="plan-basic" tone="basic" current={shownPlan === 'basic'} index={1} reduceMotion={!!reduceMotion} className={focusPro ? 'order-2 lg:order-none' : ''}>
               <div className="flex items-center justify-between gap-2 min-h-[28px] mb-3">
                 <h3 className="font-bold text-lg" style={{ color: 'var(--nav-text-primary)' }}>{t.basicPlanName}</h3>
                 {shownPlan === 'basic'
                   ? <PlanBadge solid>{t.currentBadge}</PlanBadge>
-                  : kaspiBack ? null : <PlanBadge>{t.popularBadge}</PlanBadge>}
+                  : focusPro ? null : <PlanBadge>{t.popularBadge}</PlanBadge>}
               </div>
               <div className="text-3xl font-bold tabular-nums whitespace-nowrap mb-5" style={{ color: 'var(--nav-text-primary)' }}>
                 {PLAN_PRICES.basic[period].toLocaleString('ru-KZ')} ₸<span className="text-sm font-normal" style={{ color: 'var(--nav-text-muted)' }}>{priceSuffix}</span>
               </div>
               <FeatureList items={t.basicFeatures} />
-              {kaspiBack && (
-                <p className="mt-4 text-xs font-medium" style={{ color: 'var(--nav-critical)' }}>{KASPI_TEXT[lang].basicNoKaspi}</p>
+              {(kaspiBack || docsFocus) && (
+                <p className="mt-4 text-xs font-medium" style={{ color: 'var(--nav-critical)' }}>{kaspiBack ? KASPI_TEXT[lang].basicNoKaspi : DOCS_TEXT[lang].basicNoDocs}</p>
               )}
               <div className="mt-6">
                 {plan !== 'basic' && plan !== 'pro' && <ConnectButton planName={t.basicPlanName} amount={PLAN_PRICES.basic[period]} planKey="basic" />}
@@ -1179,12 +1208,12 @@ export default function Upgrade() {
             </PlanCard>
 
             {/* Pro */}
-            <PlanCard id="plan-pro" tone="pro" current={shownPlan === 'pro'} index={2} reduceMotion={!!reduceMotion} className={kaspiBack ? 'order-first lg:order-none' : ''}>
+            <PlanCard id="plan-pro" tone="pro" current={shownPlan === 'pro'} index={2} reduceMotion={!!reduceMotion} className={focusPro ? 'order-first lg:order-none' : ''}>
               <div className="flex items-center justify-between gap-2 min-h-[28px] mb-3">
                 <h3 className="font-bold text-lg" style={{ color: 'var(--nav-text-primary)' }}>{t.proPlanName}</h3>
                 {shownPlan === 'pro'
                   ? <PlanBadge solid>{t.currentBadge}</PlanBadge>
-                  : <PlanBadge>{kaspiBack ? KASPI_TEXT[lang].proForKaspi : t.maxBadge}</PlanBadge>}
+                  : <PlanBadge>{kaspiBack ? KASPI_TEXT[lang].proForKaspi : docsFocus ? DOCS_TEXT[lang].proForDocs : t.maxBadge}</PlanBadge>}
               </div>
               <div className="text-3xl font-bold tabular-nums whitespace-nowrap mb-5" style={{ color: 'var(--nav-text-primary)' }}>
                 {PLAN_PRICES.pro[period].toLocaleString('ru-KZ')} ₸<span className="text-sm font-normal" style={{ color: 'var(--nav-text-muted)' }}>{priceSuffix}</span>

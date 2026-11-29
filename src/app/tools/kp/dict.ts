@@ -76,6 +76,8 @@ export interface KpDict {
   limitButton: string
   /** Тот же блок для вошедшего (с 15.10.2026): вместо фразы о регистрации — «продолжите в кабинете». */
   limitBodySignedIn: string
+  /** Тот же блок для вошедшего без Про (29.11.2026): рядом кнопка оплаты Про, без «продолжите в кабинете». */
+  limitBodyUpgrade: string
   nextStep: string
   /** Ссылка на гайд dokumenty-ip-kazakhstan (en — русский гайд, подпись это говорит). */
   guideLink: string
@@ -155,6 +157,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitButton: 'Зарегистрироваться бесплатно',
     limitBodySignedIn:
       'В кабинете invoices.kz на тарифе Про КП превращается в счёт одним кликом, когда клиент согласился: реквизиты сохранены, номера считаются сами, а оплату можно принять через Kaspi. Продолжите в кабинете invoices.kz.',
+    limitBodyUpgrade:
+      'На тарифе Про КП, АВР и накладные в кабинете без ограничений: КП становится счётом одним кликом, когда клиент согласился, реквизиты сохранены, номера считаются сами. Оплата тарифа через Kaspi.',
     nextStep: 'Клиент согласился? Выставить счёт →',
     guideLink: 'Счёт, АВР, накладная и КП: когда что нужно →',
     faqTitle: 'Коротко о КП',
@@ -253,6 +257,9 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitButton: 'Тегін тіркелу',
     limitBodySignedIn:
       'invoices.kz кабинетінде Про тарифінде клиент келіскен соң КҰ бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады. Жұмысты invoices.kz кабинетінде жалғастырыңыз.',
+    // kk: уже вычитанный текст выше без последнего предложения «продолжите в кабинете».
+    limitBodyUpgrade:
+      'invoices.kz кабинетінде Про тарифінде клиент келіскен соң КҰ бір басумен шотқа айналады: деректемелер сақталады, нөмірлер өзі қойылады, ал төлемді Kaspi арқылы қабылдауға болады.',
     nextStep: 'Клиент келісті ме? Шот жазу →',
     guideLink: 'Шот, ОЖА, жүкқұжат және КҰ: қашан қайсысы қажет →',
     faqTitle: 'КҰ туралы қысқаша',
@@ -351,6 +358,8 @@ export const kpDict: Record<ToolLang, KpDict> = {
     limitButton: 'Sign up for free',
     limitBodySignedIn:
       'On the Pro plan in your invoices.kz account a proposal becomes an invoice in one click once the client agrees: your details are saved, numbering is automatic, and you can accept payment via Kaspi. Continue in your invoices.kz account.',
+    limitBodyUpgrade:
+      'On the Pro plan, proposals, acts and delivery notes are unlimited in your account: a proposal becomes an invoice in one click once the client agrees, your details are saved and numbering is automatic. You pay for the plan via Kaspi.',
     nextStep: 'Client agreed? Issue an invoice →',
     guideLink: 'Invoice, AVR, delivery note and proposal: which one when (in Russian) →',
     faqTitle: 'Commercial proposals in Kazakhstan: the basics',

@@ -1,10 +1,12 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { mightHaveStoredSession } from '@/lib/hasStoredSession'
+import { getActivePlan } from '@/lib/plan'
 import { hasKaspiShopAccess, KASPI_SHOP_PROFILE_COLUMNS } from '@/lib/kaspiShop/access'
 
 // Is the visitor of a free tool signed in (and, for the margin tool, do they
-// have Kaspi Bot)? Starts as "anonymous" on the server AND on the first
+// have Kaspi Bot; for КП/АВР/накладная, do they have КП/АВР/накладные in the
+// cabinet, i.e. Pro)? Starts as "anonymous" on the server AND on the first
 // client render -- the tools are statically rendered for search engines, so
 // anything else would be a hydration mismatch -- and switches after mount.
 // Reads only the locally stored session (supabase.auth.getSession(), no
@@ -15,10 +17,12 @@ import { hasKaspiShopAccess, KASPI_SHOP_PROFILE_COLUMNS } from '@/lib/kaspiShop/
 export interface ToolSession {
   signedIn: boolean
   kaspiShopAccess: boolean
+  /** КП, АВР и накладные в кабинете (Про или админ). false, пока не спросили. */
+  docAccess: boolean
 }
 
-export function useToolSession({ withKaspiAccess = false }: { withKaspiAccess?: boolean } = {}): ToolSession {
-  const [state, setState] = useState<ToolSession>({ signedIn: false, kaspiShopAccess: false })
+export function useToolSession({ withKaspiAccess = false, withDocAccess = false }: { withKaspiAccess?: boolean; withDocAccess?: boolean } = {}): ToolSession {
+  const [state, setState] = useState<ToolSession>({ signedIn: false, kaspiShopAccess: false, docAccess: false })
 
   useEffect(() => {
     let cancelled = false
@@ -28,30 +32,38 @@ export function useToolSession({ withKaspiAccess = false }: { withKaspiAccess?: 
         const { supabase } = await import('@/lib/supabase')
         const { data: { session } } = await supabase.auth.getSession()
         if (cancelled || !session) return
-        if (!withKaspiAccess) { setState({ signedIn: true, kaspiShopAccess: false }); return }
+        if (!withKaspiAccess && !withDocAccess) { setState({ signedIn: true, kaspiShopAccess: false, docAccess: false }); return }
         // The signed-in state is published only once access is known, so the
         // margin card never shows a Kaspi Bot link that is about to change
-        // (an early click of a Pro user would have gone to the landing).
+        // (an early click of a Pro user would have gone to the landing), and
+        // the limit block of КП/АВР/накладной never flashes «Подключить Про»
+        // at someone who already has it.
         // Own row only -- RLS allows it. Any failure means access=false, i.e.
-        // the Kaspi Bot landing rather than a cabinet that would bounce them.
-        let access = false
+        // the Kaspi Bot landing / the upgrade page rather than a cabinet that
+        // would bounce them (a Pro user who lands on /upgrade sees «Текущий»).
+        let kaspi = false
+        let docs = false
         try {
           const { data, error } = await supabase
             .from('profiles')
             .select(KASPI_SHOP_PROFILE_COLUMNS)
             .eq('id', session.user.id)
             .maybeSingle()
-          access = !error && !!data && hasKaspiShopAccess(data)
+          if (!error && data) {
+            kaspi = hasKaspiShopAccess(data)
+            docs = getActivePlan(data).canKpAvrNakl
+          }
         } catch {
-          access = false
+          kaspi = false
+          docs = false
         }
-        if (!cancelled) setState({ signedIn: true, kaspiShopAccess: access })
+        if (!cancelled) setState({ signedIn: true, kaspiShopAccess: withKaspiAccess && kaspi, docAccess: withDocAccess && docs })
       } catch {
         // stay anonymous
       }
     })()
     return () => { cancelled = true }
-  }, [withKaspiAccess])
+  }, [withKaspiAccess, withDocAccess])
 
   return state
 }

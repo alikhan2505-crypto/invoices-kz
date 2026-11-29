@@ -73,6 +73,8 @@ export interface AvrDict {
   limitButton: string
   /** Тот же блок для вошедшего (с 15.10.2026): вместо фразы о регистрации — «продолжите в кабинете». */
   limitBodySignedIn: string
+  /** Тот же блок для вошедшего без Про (29.11.2026): рядом кнопка оплаты Про, без «продолжите в кабинете». */
+  limitBodyUpgrade: string
   generate: string
   remaining: (left: number, limit: number) => string
   /** Ссылка на гайд «документы ИП»; на en гайд русский — это помечено в тексте. */
@@ -151,6 +153,8 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     limitButton: 'Зарегистрироваться бесплатно',
     limitBodySignedIn:
       'В кабинете invoices.kz на тарифе Про АВР создаётся из счёта в один клик: реквизиты и работы уже заполнены, номера считаются сами, подпись и печать — внутри PDF, подписание ЭЦП. Продолжите в кабинете invoices.kz.',
+    limitBodyUpgrade:
+      'На тарифе Про КП, АВР и накладные в кабинете без ограничений: АВР создаётся из счёта в один клик, реквизиты и работы уже заполнены, номера считаются сами, подпись и печать внутри PDF, подписание ЭЦП. Оплата тарифа через Kaspi.',
     generate: 'Создать АВР — откроется для печати и скачивания',
     remaining: (left, n) => `Осталось ${left} из ${n} бесплатных актов в этом квартале`,
     guideLink: 'Чем АВР отличается от счёта и накладной →',
@@ -248,6 +252,9 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     limitButton: 'Тегін тіркелу',
     limitBodySignedIn:
       'invoices.kz кабинетінде Про тарифінде акт шоттан бір басумен жасалады: деректемелер мен жұмыстар толтырылып тұрады, нөмірлер өздігінен қойылады, қолтаңба мен мөр PDF ішінде, ЭЦҚ-мен қол қоюға болады. Жұмысты invoices.kz кабинетінде жалғастырыңыз.',
+    // kk: уже вычитанный текст выше без последнего предложения «продолжите в кабинете».
+    limitBodyUpgrade:
+      'invoices.kz кабинетінде Про тарифінде акт шоттан бір басумен жасалады: деректемелер мен жұмыстар толтырылып тұрады, нөмірлер өздігінен қойылады, қолтаңба мен мөр PDF ішінде, ЭЦҚ-мен қол қоюға болады.',
     generate: 'Акт жасау — басып шығаруға және жүктеуге ашылады',
     remaining: (left, n) => `Осы тоқсанда қалған тегін акт: ${left} / ${n}`,
     guideLink: 'ОЖА төлем шоты мен жүкқұжаттан немен ерекшеленеді →',
@@ -345,6 +352,8 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     limitButton: 'Sign up for free',
     limitBodySignedIn:
       'On the Pro plan in your invoices.kz account an AVR is created from an invoice in one click: your details and services are already filled in, numbering is automatic, the signature and stamp are inside the PDF, and it can be signed with a digital signature (EDS). Continue in your invoices.kz account.',
+    limitBodyUpgrade:
+      'On the Pro plan, proposals, acts and delivery notes are unlimited in your account: an AVR is created from an invoice in one click, your details and services are already filled in, numbering is automatic, the signature and stamp are inside the PDF, and it can be signed with a digital signature (EDS). You pay for the plan via Kaspi.',
     generate: 'Create the AVR — opens for printing and download',
     remaining: (left, n) => `${left} of ${n} free certificates left this quarter`,
     guideLink: 'AVR vs invoice vs delivery note (in Russian) →',

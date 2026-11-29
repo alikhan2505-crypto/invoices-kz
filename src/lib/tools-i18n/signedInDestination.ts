@@ -23,7 +23,7 @@ import { PRODUCTS } from '@/lib/products'
 // utm params ride along like on the anonymous links, so analytics can still
 // tell which tool and which block sent the click.
 
-export type ToolCtaMedium = 'cta' | 'limit' | 'fullcard' | 'after_doc'
+export type ToolCtaMedium = 'cta' | 'limit' | 'fullcard' | 'after_doc' | 'upgrade'
 
 export const KASPI_BOT_LANDING_ORIGIN =
   PRODUCTS.find(p => p.key === 'kaspiShop')?.landing ?? 'https://kaspi.invoices.kz'
@@ -57,4 +57,15 @@ export function signedInToolHref(
 /** The anonymous link, unchanged: through /login with the same utm. */
 export function anonymousToolHref(source: string, medium: ToolCtaMedium): string {
   return `/login?${utm(source, medium)}`
+}
+
+// Вошедший без Про упёрся в лимит КП, АВР или накладной (29.11.2026): в кабинете эти
+// документы только на Про, поэтому «Открыть кабинет» вёл его на форму счёта, где
+// нужного документа нет, и он уходил. Теперь кнопка ведёт сразу на оплату Про;
+// for=docs просит /upgrade поставить Про первым и пометить, что в Базовый эти
+// документы не входят.
+export type DocUpgradeTool = 'kp' | 'avr' | 'nakladnaya'
+
+export function upgradeForDocsHref(source: DocUpgradeTool): string {
+  return `/upgrade?for=docs&${utm(source, 'upgrade')}`
 }

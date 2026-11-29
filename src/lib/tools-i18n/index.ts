@@ -212,6 +212,8 @@ export interface ToolChromeCopy {
   ctaSignedInBody: string
   /** Кнопка вошедшего — и в карточке, и в блоках «лимит исчерпан». */
   ctaSignedInButton: string
+  /** Кнопка в блоке «лимит исчерпан» КП/АВР/накладной у вошедшего без Про (29.11.2026): сразу на оплату. amount — уже отформатированная цена Про в месяц. */
+  limitUpgradeButton: (amount: string) => string
   /** Карточка маржи для вошедшего — про Kaspi Bot, а не про счета: с доступом к боту (Про/админ)… */
   ctaSignedInKaspiBody: string
   ctaSignedInKaspiButton: string
@@ -240,6 +242,7 @@ export const TOOL_CHROME: Record<ToolLang, ToolChromeCopy> = {
     ctaSignedInTitle: 'Вы уже в invoices.kz',
     ctaSignedInBody: 'Продолжите в кабинете: счета с оплатой Kaspi, клиенты и история документов.',
     ctaSignedInButton: 'Открыть кабинет',
+    limitUpgradeButton: amount => `Подключить Про за ${amount} ₸/мес`,
     ctaSignedInKaspiBody: 'Задайте товарам минимальную цену в Kaspi Bot — бот будет держать вас в топе Kaspi и не опустится ниже порога.',
     ctaSignedInKaspiButton: 'Открыть Kaspi Bot',
     ctaSignedInKaspiLandingBody: 'Kaspi Bot держит ваши цены в топе Kaspi и не опускает их ниже заданного вами порога. Он входит в тариф Про.',
@@ -263,6 +266,8 @@ export const TOOL_CHROME: Record<ToolLang, ToolChromeCopy> = {
     ctaSignedInTitle: 'Сіз invoices.kz жүйесіне кіріп тұрсыз',
     ctaSignedInBody: 'Жұмысты кабинетте жалғастырыңыз: Kaspi арқылы төленетін шоттар, клиенттер және құжаттар тарихы.',
     ctaSignedInButton: 'Кабинетті ашу',
+    // 29.11.2026, на вычитку основателю: собрано из уже вычитанных «… ₸/ай — қосылу» (тарифы).
+    limitUpgradeButton: amount => `Про, ${amount} ₸/ай — қосылу`,
     ctaSignedInKaspiBody: 'Kaspi Bot-та тауарларға ең төмен бағаны белгілеңіз — бот сізді Kaspi-де ұсыныстар тізімінің басында ұстап тұрады және шектен төмен түспейді.',
     ctaSignedInKaspiButton: 'Kaspi Bot-ты ашу',
     ctaSignedInKaspiLandingBody: 'Kaspi Bot бағаларыңызды Kaspi-де ұсыныстар тізімінің басында ұстап тұрады және сіз белгілеген шектен төмен түсірмейді. Ол Про тарифіне кіреді.',
@@ -285,6 +290,7 @@ export const TOOL_CHROME: Record<ToolLang, ToolChromeCopy> = {
     ctaSignedInTitle: 'You are already signed in to invoices.kz',
     ctaSignedInBody: 'Carry on in your account: invoices with Kaspi payment, clients and your document history.',
     ctaSignedInButton: 'Open my account',
+    limitUpgradeButton: amount => `Subscribe to Pro for ${amount} ₸/mo`,
     ctaSignedInKaspiBody: 'Set a floor price for your products in Kaspi Bot — it keeps you at the top of the Kaspi offer list and never goes below that floor.',
     ctaSignedInKaspiButton: 'Open Kaspi Bot',
     ctaSignedInKaspiLandingBody: 'Kaspi Bot keeps your prices at the top of the Kaspi offer list and never drops below the floor you set. It comes with the Pro plan.',

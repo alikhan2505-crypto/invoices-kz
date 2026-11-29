@@ -15,7 +15,8 @@ import { consumeHandoff, mergeHandoff } from '@/lib/tools-i18n/docHandoff'
 import { useToolSession } from '@/lib/tools-i18n/useToolSession'
 import { logToolEvent } from '@/lib/tools-i18n/toolEvents'
 import { useToolLimitEvent, useToolView } from '@/lib/tools-i18n/useToolEvents'
-import { anonymousToolHref, signedInToolHref } from '@/lib/tools-i18n/signedInDestination'
+import { anonymousToolHref, signedInToolHref, upgradeForDocsHref } from '@/lib/tools-i18n/signedInDestination'
+import { PLAN_PRICES } from '@/lib/plans/pricing'
 import BinNameField from '@/lib/tools-i18n/BinNameField'
 import { MorePanel, MoreToggle, useMoreFields } from '@/lib/tools-i18n/ToolMoreFields'
 import RequisitesNote from '@/lib/tools-i18n/RequisitesNote'
@@ -69,7 +70,9 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
   const t = avrDict[lang]
   const chrome = TOOL_CHROME[lang]
   // Вошедшему блок лимита ведёт в кабинет, а не на /login (15.10.2026).
-  const { signedIn } = useToolSession()
+  const { signedIn, docAccess } = useToolSession({ withDocAccess: true })
+  // Вошедший без Про: в кабинете этого документа у него нет, поэтому в блоке лимита сразу оплата Про (29.11.2026).
+  const limitUpgrade = signedIn && !docAccess
   const { setLang } = useLanguage()
   const [f, setF] = useState<Form>(EMPTY)
   // Остаток на квартал — с сервера (/api/tools/doc-quota); null — ещё не пришёл.
@@ -414,13 +417,13 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
               {t.limitTitle(quota?.limit ?? DOC_QUOTA_DEFAULT_LIMIT)}
             </div>
             <p className="text-sm mb-4" style={{ color: 'var(--nav-text-secondary)' }}>
-              {quota?.resetsAt ? `${t.limitReset(quota.resetsAt)} ` : ''}{signedIn ? t.limitBodySignedIn : t.limitBody}
+              {quota?.resetsAt ? `${t.limitReset(quota.resetsAt)} ` : ''}{limitUpgrade ? t.limitBodyUpgrade : signedIn ? t.limitBodySignedIn : t.limitBody}
             </p>
-            <a href={signedIn ? signedInToolHref('avr', 'limit') : anonymousToolHref('avr', 'limit')}
-              onClick={signupClick}
+            <a href={limitUpgrade ? upgradeForDocsHref('avr') : signedIn ? signedInToolHref('avr', 'limit') : anonymousToolHref('avr', 'limit')}
+              onClick={limitUpgrade ? () => { setLang(lang); logToolEvent('cta', 'avr', { lang, medium: 'upgrade' }) } : signupClick}
               className="inline-block rounded-xl px-5 py-2.5 text-sm font-semibold transition-transform hover:-translate-y-0.5"
               style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
-              {signedIn ? chrome.ctaSignedInButton : t.limitButton}
+              {limitUpgrade ? chrome.limitUpgradeButton(PLAN_PRICES.pro.monthly.toLocaleString('ru-KZ')) : signedIn ? chrome.ctaSignedInButton : t.limitButton}
             </a>
           </div>
         ) : (

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { anonymousToolHref, signedInToolHref } from './signedInDestination'
+import { anonymousToolHref, signedInToolHref, upgradeForDocsHref } from './signedInDestination'
 
 describe('signedInToolHref (free tools -> cabinet for a signed-in visitor)', () => {
   it('document tools and the counterparty check open the invoice form', () => {
@@ -27,5 +27,10 @@ describe('signedInToolHref (free tools -> cabinet for a signed-in visitor)', () 
     expect(anonymousToolHref('kp', 'limit')).toBe('/login?utm_source=tools&utm_medium=limit&utm_campaign=kp')
     expect(anonymousToolHref('kontragent', 'fullcard')).toBe('/login?utm_source=tools&utm_medium=fullcard&utm_campaign=kontragent')
     expect(anonymousToolHref('margin', 'cta')).toBe('/login?utm_source=tools&utm_medium=cta&utm_campaign=margin')
+  })
+  it('upgrade link for КП/АВР/накладной goes straight to /upgrade with the docs focus', () => {
+    for (const tool of ['kp', 'avr', 'nakladnaya'] as const) {
+      expect(upgradeForDocsHref(tool)).toBe(`/upgrade?for=docs&utm_source=tools&utm_medium=upgrade&utm_campaign=${tool}`)
+    }
   })
 })

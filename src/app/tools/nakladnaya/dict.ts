@@ -69,6 +69,8 @@ export interface NakladnayaDict {
   limitButton: string
   /** Тот же блок для вошедшего (с 15.10.2026): вместо фразы о регистрации — «продолжите в кабинете». */
   limitBodySignedIn: string
+  /** Тот же блок для вошедшего без Про (29.11.2026): рядом кнопка оплаты Про, без «продолжите в кабинете». */
+  limitBodyUpgrade: string
   generate: string
   remaining: (left: number, limit: number) => string
   waybillsLink: string
@@ -144,6 +146,8 @@ export const nakladnayaDict: Record<ToolLang, NakladnayaDict> = {
     limitButton: 'Зарегистрироваться бесплатно',
     limitBodySignedIn:
       'В кабинете invoices.kz на тарифе Про накладная создаётся из счёта в один клик: реквизиты и товары уже заполнены, номера считаются сами, подпись и печать — внутри PDF. Продолжите в кабинете invoices.kz.',
+    limitBodyUpgrade:
+      'На тарифе Про КП, АВР и накладные в кабинете без ограничений: накладная создаётся из счёта в один клик, реквизиты и товары уже заполнены, номера считаются сами, подпись и печать внутри PDF. Оплата тарифа через Kaspi.',
     generate: 'Создать накладную — откроется для печати и скачивания',
     remaining: (left, n) => `Осталось ${left} из ${n} бесплатных накладных в этом квартале`,
     waybillsLink: 'Накладные Kaspi одним PDF →',
@@ -234,6 +238,9 @@ export const nakladnayaDict: Record<ToolLang, NakladnayaDict> = {
     limitButton: 'Тегін тіркелу',
     limitBodySignedIn:
       'invoices.kz кабинетінде Про тарифінде жүкқұжат шоттан бір басумен жасалады: деректемелер мен тауарлар толтырылып тұрады, нөмірлер өздігінен қойылады, қолтаңба мен мөр PDF ішінде. Жұмысты invoices.kz кабинетінде жалғастырыңыз.',
+    // kk: уже вычитанный текст выше без последнего предложения «продолжите в кабинете».
+    limitBodyUpgrade:
+      'invoices.kz кабинетінде Про тарифінде жүкқұжат шоттан бір басумен жасалады: деректемелер мен тауарлар толтырылып тұрады, нөмірлер өздігінен қойылады, қолтаңба мен мөр PDF ішінде.',
     generate: 'Жүкқұжат жасау — басып шығаруға және жүктеуге ашылады',
     remaining: (left, n) => `Осы тоқсанда қалған тегін жүкқұжат: ${left} / ${n}`,
     waybillsLink: 'Kaspi жүкқұжаттары бір PDF-те →',
@@ -324,6 +331,8 @@ export const nakladnayaDict: Record<ToolLang, NakladnayaDict> = {
     limitButton: 'Sign up for free',
     limitBodySignedIn:
       'On the Pro plan in your invoices.kz account a delivery note is created from an invoice in one click: requisites and goods are already filled in, numbering is automatic, and the signature and stamp are inside the PDF. Continue in your invoices.kz account.',
+    limitBodyUpgrade:
+      'On the Pro plan, proposals, acts and delivery notes are unlimited in your account: a delivery note is created from an invoice in one click, requisites and goods are already filled in, numbering is automatic, and the signature and stamp are inside the PDF. You pay for the plan via Kaspi.',
     generate: 'Create the delivery note — opens for printing and download',
     remaining: (left, n) => `${left} of ${n} free notes left this quarter`,
     waybillsLink: 'All Kaspi waybills in one PDF →',
