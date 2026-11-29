@@ -21,6 +21,7 @@ import { kaspiGuidesForRegistry } from './kaspiGuides'
 import { FORMA910_GUIDE } from './forma910'
 import { MRP_GUIDE } from './mrp'
 import { NAKLADNAYA_Z2_GUIDE } from './nakladnayaZ2'
+import { AVR_GUIDE } from './avrR1'
 import { BIN_CHECK_GUIDE } from './binCheck'
 
 export type GuideLang = 'ru' | 'kk'
@@ -206,7 +207,7 @@ export const GUIDES: Guide[] = [
     slug: 'dokumenty-ip-kazakhstan',
     updated: '2026-10-22',
     relatedTools: ['schet', 'avr', 'nakladnaya', 'kp'],
-    relatedGuides: ['kak-vystavit-schet-ip', 'esf-kazakhstan-2026', 'nakladnaya-na-otpusk-zapasov-obrazec'],
+    relatedGuides: ['kak-vystavit-schet-ip', 'akt-vypolnennyh-rabot-obrazec', 'nakladnaya-na-otpusk-zapasov-obrazec', 'esf-kazakhstan-2026'],
     ru: {
       shortTitle: 'Счёт, АВР, накладная и КП',
       title: 'Счёт, АВР, накладная и КП: чем отличаются и когда нужны',
@@ -274,6 +275,8 @@ export const GUIDES: Guide[] = [
   FORMA910_GUIDE,
   // Накладная на отпуск запасов (форма З-2): данные и тексты в nakladnayaZ2.ts, страница не за флагом.
   NAKLADNAYA_Z2_GUIDE,
+  // АВР (акт выполненных работ, форма Р-1): данные и тексты в avrR1.ts, страница не за флагом (29.11.2026).
+  AVR_GUIDE,
   // Проверка компании по БИН: данные и тексты в binCheck.ts, страница не за флагом.
   BIN_CHECK_GUIDE,
   {
