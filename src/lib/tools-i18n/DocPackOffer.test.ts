@@ -15,6 +15,6 @@ describe('doc pack texts', () => {
     expect(packLeftText('ru', { remaining: 0, limit: 3, resetsAt: '', credits: 7, creditsUntil: until })).toBe('Из пакета осталось: 7, до 27 февраля')
     expect(packLeftText('ru', { remaining: 1, limit: 3, resetsAt: '', credits: 7, creditsUntil: until })).toBeNull()
     expect(packLeftText('ru', { remaining: 0, limit: 3, resetsAt: '', credits: 0, creditsUntil: null })).toBeNull()
-    expect(packLeftText('kk', { remaining: 0, limit: 3, resetsAt: '', credits: 2, creditsUntil: until })).toBe('Пакетте қалды: 2, 27.02.2027 дейін')
+    expect(packLeftText('kk', { remaining: 0, limit: 3, resetsAt: '', credits: 2, creditsUntil: until })).toBe('Қалғаны: 2 құжат. 27.02.2027 дейін жарамды.')
   })
 })
