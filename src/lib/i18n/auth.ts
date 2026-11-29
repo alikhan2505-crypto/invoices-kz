@@ -29,6 +29,8 @@ export interface AuthContent {
   emailRequiredError: string
   invalidEmailError: string
   invalidEmailMessage: string
+  /** Supabase отказал: ссылку на эту почту запрашивали меньше N секунд назад. */
+  waitSecondsMessage: (seconds: number) => string
   captchaRequiredError: string
   errorPrefix: (message: string) => string
   sendingButton: string
@@ -128,6 +130,11 @@ export const authDict: Record<'ru' | 'kk' | 'en', AuthContent> = {
     emailRequiredError: 'Введите email адрес',
     invalidEmailError: 'Введите корректный email адрес',
     invalidEmailMessage: 'Некорректный email',
+    waitSecondsMessage: n => {
+      const d = n % 10, h = n % 100
+      const word = d === 1 && h !== 11 ? 'секунду' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'секунды' : 'секунд'
+      return `Подождите ${n} ${word} и нажмите ещё раз.`
+    },
     captchaRequiredError: 'Подождите секунду: идёт проверка, что вы не робот. Если внизу формы появилась галочка «Подтвердите, что вы человек», отметьте её. Если проверка не проходит, обновите страницу.',
     errorPrefix: (message: string) => `Ошибка: ${message}`,
     sendingButton: 'Отправка...',
@@ -221,6 +228,7 @@ export const authDict: Record<'ru' | 'kk' | 'en', AuthContent> = {
     emailRequiredError: 'Email мекенжайын енгізіңіз',
     invalidEmailError: 'Дұрыс email мекенжайын енгізіңіз',
     invalidEmailMessage: 'Email мекенжайы дұрыс емес',
+    waitSecondsMessage: n => `${n} секунд күтіп, қайта басыңыз.`,
     captchaRequiredError: 'Бір секунд күтіңіз: сіздің робот емес екеніңіз тексерілуде. Форманың астында «Адам екеніңізді растаңыз» құсбелгісі шықса, оны белгілеңіз. Өтпесе, бетті жаңартыңыз.',
     errorPrefix: (message: string) => `Қате: ${message}`,
     sendingButton: 'Жіберілуде...',
@@ -315,6 +323,7 @@ export const authDict: Record<'ru' | 'kk' | 'en', AuthContent> = {
     emailRequiredError: 'Enter your email address',
     invalidEmailError: 'Enter a valid email address',
     invalidEmailMessage: 'Invalid email',
+    waitSecondsMessage: n => `Please wait ${n} ${n === 1 ? 'second' : 'seconds'} and try again.`,
     captchaRequiredError: 'One second: checking that you are not a robot. If a checkbox appears at the bottom of the form, tick it. If the check does not pass, reload the page.',
     errorPrefix: (message: string) => `Error: ${message}`,
     sendingButton: 'Sending...',

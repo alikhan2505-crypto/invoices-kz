@@ -6,6 +6,7 @@ import { startAuthentication } from '@simplewebauthn/browser'
 import { supabase } from '@/lib/supabase'
 import { useLanguage, type Lang } from '@/components/LanguageProvider'
 import { authDict } from '@/lib/i18n/auth'
+import { authOtpErrorText } from '@/lib/authOtpError'
 import { pendingUpgradeFromSearch, setPendingUpgrade } from '@/lib/pendingUpgrade'
 import { postLoginRedirectFromSearch, setPostLoginRedirect } from '@/lib/postLoginRedirect'
 import { resolvePostLoginDestination } from '@/lib/postLoginDestination'
@@ -288,7 +289,7 @@ export default function Login() {
     if (TURNSTILE_SITE_KEY) captchaRef.current?.reset()
     if (error) {
       logToolEvent('login_send_error', 'none', { lang })
-      alert(t.errorPrefix(error.message === 'Invalid email' ? t.invalidEmailMessage : error.message))
+      alert(authOtpErrorText(error.message, t))
     } else {
       logToolEvent('login_link_sent', 'none', { lang })
       if (to) setEmail(address)

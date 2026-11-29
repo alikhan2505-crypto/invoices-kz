@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { mightHaveStoredSession } from '@/lib/hasStoredSession'
 import { binWatchDict, type BinWatchLang } from '@/lib/i18n/binWatch'
 import { authDict } from '@/lib/i18n/auth'
+import { authOtpErrorText } from '@/lib/authOtpError'
 import { canUseBinWatch } from '@/lib/binWatch/config'
 import { BIN_WATCH_PAGE_PATH, setPendingBinWatch } from '@/lib/binWatch/pendingIntent'
 import { setPostLoginRedirect } from '@/lib/postLoginRedirect'
@@ -168,7 +169,7 @@ export default function BinWatchButton({ bin, lang, onSignInClick, className }: 
       if (TURNSTILE_SITE_KEY) captchaRef.current?.reset()
       if (error) {
         logToolEvent('login_send_error', 'none', { lang })
-        setSignInError(a.errorPrefix(error.message === 'Invalid email' ? a.invalidEmailMessage : error.message))
+        setSignInError(authOtpErrorText(error.message, a))
         return
       }
       logToolEvent('login_link_sent', 'none', { lang })
