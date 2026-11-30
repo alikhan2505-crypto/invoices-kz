@@ -22,6 +22,7 @@ import { FORMA910_GUIDE } from './forma910'
 import { MRP_GUIDE } from './mrp'
 import { NAKLADNAYA_Z2_GUIDE } from './nakladnayaZ2'
 import { AVR_GUIDE } from './avrR1'
+import { SCHET_GUIDE } from './schetObrazec'
 import { BIN_CHECK_GUIDE } from './binCheck'
 
 export type GuideLang = 'ru' | 'kk'
@@ -149,7 +150,7 @@ export const GUIDES: Guide[] = [
     slug: 'kak-vystavit-schet-ip',
     updated: '2026-10-22',
     relatedTools: ['schet', 'kontragent', 'avr'],
-    relatedGuides: ['dokumenty-ip-kazakhstan', 'proverka-kontragenta', 'penya-za-prosrochku'],
+    relatedGuides: ['schet-na-oplatu-obrazec', 'dokumenty-ip-kazakhstan', 'proverka-kontragenta', 'penya-za-prosrochku'],
     ru: {
       shortTitle: 'Как выставить счёт',
       title: 'Как выставить счёт на оплату ИП: реквизиты и ошибки',
@@ -277,6 +278,8 @@ export const GUIDES: Guide[] = [
   NAKLADNAYA_Z2_GUIDE,
   // АВР (акт выполненных работ, форма Р-1): данные и тексты в avrR1.ts, страница не за флагом (29.11.2026).
   AVR_GUIDE,
+  // Счёт на оплату: образец, КБе и КНП по Правилам НБК № 203; данные в schetObrazec.ts (30.11.2026).
+  SCHET_GUIDE,
   // Проверка компании по БИН: данные и тексты в binCheck.ts, страница не за флагом.
   BIN_CHECK_GUIDE,
   {
