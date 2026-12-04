@@ -371,7 +371,7 @@ Expected, all three together:
 
 - [ ] **Step 4: Verify the live mobile layout with Playwright**
 
-The prod account for this is `alikhan2505+aitest@gmail.com` (magic-link login; the founder pastes the link — see `temp_admin_test_account_invoices_kz` in memory).
+The prod account for this is `<тестовый админ-аккаунт, см. память temp_admin_test_account>` (magic-link login; the founder pastes the link — see `temp_admin_test_account_invoices_kz` in memory).
 
 ```js
 // viewport first, then dashboard

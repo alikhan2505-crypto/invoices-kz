@@ -88,7 +88,7 @@ describe('POST /api/auth/whatsapp/exchange', () => {
     const startRes = await start(post('http://localhost/api/auth/whatsapp/start', {}, '9.9.9.4'))
     const { code } = await startRes.json()
     const { createClient } = await import('@supabase/supabase-js')
-    const claim = await claimLoginCode(createClient('x', 'y') as any, code, '77776970406')
+    const claim = await claimLoginCode(createClient('x', 'y') as any, code, '77770000406')
     expect(claim).not.toBeNull()
 
     const ok = await exchange(post('http://localhost/api/auth/whatsapp/exchange', { t: claim!.token }, '8.8.8.2'))

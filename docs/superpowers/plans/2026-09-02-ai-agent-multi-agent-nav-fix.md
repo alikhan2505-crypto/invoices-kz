@@ -161,7 +161,7 @@ Expected: no new errors from `analytics/page.tsx`.
 
 - [ ] **Step 4: Manual live verification**
 
-This is a link-target change with no automated coverage in this codebase's convention for page wiring — verify live using the temp admin test account (see memory `temp-admin-test-account-invoices-kz`: `alikhan2505+aitest@gmail.com`, magic-link login, ask the founder to relay the current link) and the two agents already created for the 2026-09-02 audit: «Агент А — Салон красоты» (`1fe3d610-d886-4863-964c-311af5bb9e5c`) and «Агент Б — Автосервис» (`67a05fd7-fb11-4c42-9d88-4d245f5a05f6`).
+This is a link-target change with no automated coverage in this codebase's convention for page wiring — verify live using the temp admin test account (see memory `temp-admin-test-account-invoices-kz`: `<тестовый админ-аккаунт, см. память temp_admin_test_account>`, magic-link login, ask the founder to relay the current link) and the two agents already created for the 2026-09-02 audit: «Агент А — Салон красоты» (`1fe3d610-d886-4863-964c-311af5bb9e5c`) and «Агент Б — Автосервис» (`67a05fd7-fb11-4c42-9d88-4d245f5a05f6`).
 
 1. Go to `https://www.invoices.kz/ai-agent/analytics`.
 2. In the «Выбор агента» dropdown, pick «Агент Б — Автосервис».

@@ -37,14 +37,14 @@ describe('генераторы', () => {
 
 describe('номер, служебный адрес, настройки', () => {
   it('normalizeWaId берёт цифры и отсекает мусор', () => {
-    expect(normalizeWaId('77776970406')).toBe('77776970406')
-    expect(normalizeWaId('+7 (777) 697-04-06')).toBe('77776970406')
+    expect(normalizeWaId('77770000406')).toBe('77770000406')
+    expect(normalizeWaId('+7 (777) 000-04-06')).toBe('77770000406')
     expect(normalizeWaId('123')).toBeNull()
     expect(normalizeWaId(undefined)).toBeNull()
   })
   it('служебный адрес распознаётся и не выдаётся за настоящий', () => {
-    const e = placeholderEmailFor('77776970406')
-    expect(e).toBe('wa77776970406@wa.invalid')
+    const e = placeholderEmailFor('77770000406')
+    expect(e).toBe('wa77770000406@wa.invalid')
     expect(isPlaceholderEmail(e)).toBe(true)
     expect(isPlaceholderEmail('WA1@WA.INVALID')).toBe(true)
     expect(isPlaceholderEmail('user@gmail.com')).toBe(false)

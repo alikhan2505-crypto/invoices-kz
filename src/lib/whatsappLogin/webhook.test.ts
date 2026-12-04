@@ -4,7 +4,7 @@ import { createLoginCode } from './service'
 import { EXPIRED_CODE_REPLY } from './helpers'
 import { makeLoginDb } from './fakeLoginDb.testkit'
 
-const CFG = { phoneNumberId: 'pn-login', displayNumber: '+7 777 697 04 06' }
+const CFG = { phoneNumberId: 'pn-login', displayNumber: '+7 777 000 04 06' }
 const NOW = Date.UTC(2026, 10, 15, 12, 0, 0)
 
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
@@ -13,7 +13,7 @@ function setup() {
   const { client, tables } = makeLoginDb()
   const sent: string[] = []
   const call = (text: string, over: Partial<Parameters<typeof handleLoginMessage>[0]> = {}) => handleLoginMessage({
-    db: client, phoneNumberId: 'pn-login', from: '77776970406', text, send: async (t) => { sent.push(t) }, cfg: CFG, now: NOW + 1000, ...over,
+    db: client, phoneNumberId: 'pn-login', from: '77770000406', text, send: async (t) => { sent.push(t) }, cfg: CFG, now: NOW + 1000, ...over,
   })
   return { db: client, tables, sent, call }
 }
@@ -84,7 +84,7 @@ describe('handleLoginMessage', () => {
     })).toBe(true)
     expect(tables.whatsapp_login_codes[0].status).toBe('pending')
     expect(tables.whatsapp_login_codes[0].token_hash).toBeNull()
-    expect(failures).toEqual([{ waId: '77776970406', kind: 'login', reason: 'graph 500', released: true }])
+    expect(failures).toEqual([{ waId: '77770000406', kind: 'login', reason: 'graph 500', released: true }])
 
     expect(await call(`Вход ${code}`)).toBe(true)
     expect(sent).toHaveLength(1)

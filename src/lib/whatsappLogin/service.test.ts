@@ -4,7 +4,7 @@ import { CODE_TTL_MS, TOKEN_TTL_MS, hashSecret, placeholderEmailFor } from './he
 import { makeFakeAdmin, makeLoginDb } from './fakeLoginDb.testkit'
 
 const NOW = Date.UTC(2026, 10, 15, 12, 0, 0)
-const WA = '77776970406'
+const WA = '77770000406'
 const REDIRECT = 'https://invoices.kz/auth/callback'
 
 function setup() {

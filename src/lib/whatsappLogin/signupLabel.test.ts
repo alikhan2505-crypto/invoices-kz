@@ -12,14 +12,14 @@ describe('signupLabel', () => {
 
   it('служебный адрес или пустая почта и номер привязан: «через WhatsApp +7•••0406»', async () => {
     const { client, tables } = makeLoginDb()
-    ;(tables.whatsapp_identities ||= []).push({ wa_id: '77776970406', user_id: 'u1' })
+    ;(tables.whatsapp_identities ||= []).push({ wa_id: '77770000406', user_id: 'u1' })
     expect(await signupLabel(client, 'u1', null)).toBe('через WhatsApp +7•••0406')
-    expect(await signupLabel(client, 'u1', 'wa77776970406@wa.invalid')).toBe('через WhatsApp +7•••0406')
+    expect(await signupLabel(client, 'u1', 'wa77770000406@wa.invalid')).toBe('через WhatsApp +7•••0406')
   })
 
   it('привязка появилась не сразу: перечитывает и находит', async () => {
     const { client, tables } = makeLoginDb()
-    const sleep = vi.fn(async () => { (tables.whatsapp_identities ||= []).push({ wa_id: '77776970406', user_id: 'u1' }) })
+    const sleep = vi.fn(async () => { (tables.whatsapp_identities ||= []).push({ wa_id: '77770000406', user_id: 'u1' }) })
     expect(await signupLabel(client, 'u1', null, { sleep })).toBe('через WhatsApp +7•••0406')
     expect(sleep).toHaveBeenCalledTimes(1)
   })

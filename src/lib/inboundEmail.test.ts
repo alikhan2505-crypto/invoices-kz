@@ -28,14 +28,14 @@ describe('extractInboundEmail', () => {
       created_at: '2026-09-10T06:30:00.000Z',
       data: {
         email_id: 'abc-123',
-        from: 'Жасмин <askar7013@gmail.com>',
+        from: 'Жасмин <zhasmin@example.com>',
         to: ['otvet@zenesyon.resend.app'],
         subject: 'Re: Вы остановились на банковских реквизитах',
         text: 'Не нашла где вводить БИК',
       },
     })
     expect(result.resendId).toBe('abc-123')
-    expect(result.from).toBe('Жасмин <askar7013@gmail.com>')
+    expect(result.from).toBe('Жасмин <zhasmin@example.com>')
     expect(result.to).toBe('otvet@zenesyon.resend.app')
     expect(result.subject).toBe('Re: Вы остановились на банковских реквизитах')
     expect(result.text).toBe('Не нашла где вводить БИК')

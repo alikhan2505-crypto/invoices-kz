@@ -4139,7 +4139,7 @@ Expected: всё зелёное; в выводе сборки есть марш�
 
 - [ ] **Step 2: Вход под тестовым админом**
 
-Аккаунт `alikhan2505+aitest@gmail.com` (`is_admin = true`, см. память «Temp admin test account»). Ссылку входа получить через service-role `supabase.auth.admin.generateLink({ type: 'magiclink', email })` одноразовым скриптом внутри проекта (env из `.env.local`), открыть `action_link` в Playwright на `http://localhost:3000` (запущенный `npm run dev`). Скрипт удалить после использования.
+Аккаунт `<тестовый админ-аккаунт, см. память temp_admin_test_account>` (`is_admin = true`, см. память «Temp admin test account»). Ссылку входа получить через service-role `supabase.auth.admin.generateLink({ type: 'magiclink', email })` одноразовым скриптом внутри проекта (env из `.env.local`), открыть `action_link` в Playwright на `http://localhost:3000` (запущенный `npm run dev`). Скрипт удалить после использования.
 
 - [ ] **Step 3: Сквозной сценарий в браузере**
 

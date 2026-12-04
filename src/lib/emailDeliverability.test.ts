@@ -3,7 +3,7 @@ import { normalizeEmail, looksLikeEmail, verdictFromStatus } from './emailDelive
 
 describe('normalizeEmail', () => {
   it('trims and lower-cases', () => {
-    expect(normalizeEmail('  Alikhan.Abilbayev@JDC.kz ')).toBe('alikhan.abilbayev@jdc.kz')
+    expect(normalizeEmail('  Ivan.Petrov@Company.KZ ')).toBe('ivan.petrov@company.kz')
   })
   it('survives empty input', () => {
     expect(normalizeEmail(null)).toBe('')
@@ -13,12 +13,12 @@ describe('normalizeEmail', () => {
 
 describe('looksLikeEmail', () => {
   it('accepts ordinary addresses', () => {
-    expect(looksLikeEmail('alikhan2505@gmail.com')).toBe(true)
-    expect(looksLikeEmail('alikhan2505+aitest@gmail.com')).toBe(true)
+    expect(looksLikeEmail('ivan.petrov@gmail.com')).toBe(true)
+    expect(looksLikeEmail('ivan.petrov+test@gmail.com')).toBe(true)
     expect(looksLikeEmail('  ЖК@почта.рф  ')).toBe(true)
   })
   it('rejects what is plainly not an address', () => {
-    expect(looksLikeEmail('alikhan2505')).toBe(false)
+    expect(looksLikeEmail('ivan.petrov')).toBe(false)
     expect(looksLikeEmail('a@b')).toBe(false)
     expect(looksLikeEmail('two addresses@a.kz b@c.kz')).toBe(false)
     expect(looksLikeEmail('')).toBe(false)

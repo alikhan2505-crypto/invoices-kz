@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - **Full spec:** `docs/superpowers/specs/2026-08-01-kaspi-pay-monetization-phase1-design.md` — read it if anything below is ambiguous.
-- **The admin's connection is an ordinary `kaspi_connections` row, not a new concept.** Locate it at runtime via `profiles.is_admin = true` (exactly one such row exists today — `alikhan2505@gmail.com`) — never hardcode a user id or email in source.
+- **The admin's connection is an ordinary `kaspi_connections` row, not a new concept.** Locate it at runtime via `profiles.is_admin = true` (exactly one such row exists today — `<почта основателя>`) — never hardcode a user id or email in source.
 - **Commission is 5% of the settled amount, rounded to the nearest tenge** (`Math.round(amount * 0.05)`), debited **only** when a payment actually reaches `paid` — never at link-creation time, never for expired/failed payments.
 - **Balance is gated at mint time, debited at settlement time.** Before creating any NEW Kaspi payment link (invoice auto-mint, or the external `POST /api/kaspi/pay`), the caller's `kaspi_wallet_balance` must be `>= computeCommission(amount)` or the request is refused with `402 { error: 'insufficient_balance', required, balance }`. An already-existing pending link is never affected by a balance change.
 - **Balance mutations are never read-then-write in application code.** Both directions go through the single Postgres function `debit_wallet_balance` (a credit is just a call with a negative amount) so no concurrent pair of settlements can ever race against each other.

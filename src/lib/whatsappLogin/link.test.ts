@@ -108,7 +108,7 @@ describe('confirmLink', () => {
 })
 
 describe('вебхук: сообщение «Привязать <код>»', () => {
-  const CFG = { phoneNumberId: 'pn-login', displayNumber: '+7 777 697 04 06' }
+  const CFG = { phoneNumberId: 'pn-login', displayNumber: '+7 777 000 04 06' }
 
   it('верный код: в ответ уходит 6-значный код с предупреждением, агенту сообщение не отдаётся', async () => {
     const s = setup()
