@@ -94,7 +94,36 @@ describe('personaProducts', () => {
 describe('every product is reachable by some answer', () => {
   it('no product is left without a persona (the gap the founder spotted 13.10)', () => {
     const reachable = new Set(PERSONAS.flatMap((p) => p.products))
-    for (const p of PRODUCTS) expect(reachable.has(p.key)).toBe(true)
+    // Админские продукты без тизера в анкету не попадают: гость их не видит вовсе,
+    // а ответ анкеты записал бы такой продукт в enabled_products админа (CRM, 29.11).
+    for (const p of PRODUCTS.filter((x) => !(x.adminOnly && !x.teaser))) expect(reachable.has(p.key), p.key).toBe(true)
+  })
+})
+
+describe('crm (stage 1a, admin-only until the founder reviews it)', () => {
+  const crm = PRODUCTS.find((p) => p.key === 'crm')
+  it('is registered as an admin-only cabinet without a teaser or a landing', () => {
+    expect(crm).toBeTruthy()
+    expect(crm!.adminOnly).toBe(true)
+    expect(crm!.teaser).not.toBe(true)
+    expect(crm!.locked).not.toBe(true)
+    expect(crm!.href).toBe('/crm/desk')
+    expect(crm!.landing).toBeUndefined()
+    expect(crm!.bg).toBe('#366ACE')
+    expect(crm!.ink).toBe('#FFFFFF')
+    expect(crm!.inNav).toBe(true)
+  })
+  it('sits right after cfo in the hub order', () => {
+    const keys = PRODUCTS.map((p) => p.key)
+    expect(keys.indexOf('crm')).toBe(keys.indexOf('cfo') + 1)
+  })
+  it('is never selectable and never comes from a persona answer', () => {
+    expect(SELECTABLE_KEYS).not.toContain('crm')
+    expect(PERSONAS.some((p) => p.products.includes('crm'))).toBe(false)
+    expect(isInMyProducts(null, 'crm')).toBe(false)
+  })
+  it('homeFor a lone crm goes straight to the desk', () => {
+    expect(homeFor(['crm'])).toBe('/crm/desk')
   })
 })
 

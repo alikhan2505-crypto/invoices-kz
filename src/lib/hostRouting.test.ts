@@ -83,6 +83,19 @@ describe('cfo host', () => {
   })
 })
 
+describe('crm host', () => {
+  it('is a product host whose root and cabinet paths pass through (root is a next.config redirect)', () => {
+    expect(isProductHost('crm.invoices.kz', 'invoices.kz')).toBe(true)
+    expect(productHostRewrite('crm.invoices.kz', '/', 'invoices.kz')).toBeNull()
+    expect(productHostRewrite('crm.invoices.kz', '/crm/desk', 'invoices.kz')).toBeNull()
+  })
+  it('has no apex redirect while the domain is not attached', async () => {
+    const { redirectsCrossHost } = await import('./hostRouting')
+    expect(redirectsCrossHost('/crm/desk', 'invoices.kz')).toBe(false)
+    expect(apexToCfoRedirect('invoices.kz', '/crm/desk', '', 'invoices.kz')).toBeNull()
+  })
+})
+
 describe('apexToCfoRedirect', () => {
   it('sends apex and www /cfo paths to the cfo subdomain, keeping path and query', () => {
     expect(apexToCfoRedirect('invoices.kz', '/cfo/operations', '?m=1', 'invoices.kz')).toBe('https://cfo.invoices.kz/cfo/operations?m=1')

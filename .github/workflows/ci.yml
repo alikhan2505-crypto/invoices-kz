@@ -1,0 +1,37 @@
+name: ci
+
+# Типы и все тесты на каждый push в main и на pull request. Секретов здесь нет и быть не должно.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Новый push отменяет проверку предыдущего: важен только последний.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # .env.local в CI нет, а часть модулей создаёт клиента Supabase при импорте и подписывает
+      # письма ключом. Это заглушки, а не значения с прода: с ними зелёные все тесты
+      # (проверено 30.11.2026 без .env.local, в часовом поясе UTC).
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci
+      SUPABASE_SERVICE_ROLE_KEY: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx next typegen
+      - run: npx tsc --noEmit --incremental false
+      - run: npx vitest run

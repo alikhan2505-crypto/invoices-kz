@@ -13,10 +13,10 @@ import { connectProduct, useMyProducts } from '@/lib/useMyProducts'
 import { ShellContext } from './shellContext'
 import { isSectionVisible } from '@/lib/products'
 
-const labels: Record<Lang, { home: string; invoices: string; kaspiShop: string; aiAgent: string; kaspiApi: string; wildberries: string; cfo: string; products: string; profile: string; menu: string; close: string }> = {
-  ru: { home: 'Дашборд', invoices: 'Счета', kaspiShop: 'Kaspi Bot', aiAgent: 'AI-агент', kaspiApi: 'Kaspi Cashier API', wildberries: 'WB Bot', cfo: 'CFO', products: 'Все продукты', profile: 'Профиль', menu: 'Меню', close: 'Закрыть' },
-  kk: { home: 'Дашборд', invoices: 'Шоттар', kaspiShop: 'Kaspi Bot', aiAgent: 'AI-агент', kaspiApi: 'Kaspi Cashier API', wildberries: 'WB Bot', cfo: 'CFO', products: 'Барлық өнімдер', profile: 'Профиль', menu: 'Мәзір', close: 'Жабу' },
-  en: { home: 'Dashboard', invoices: 'Invoices', kaspiShop: 'Kaspi Bot', aiAgent: 'AI Agent', kaspiApi: 'Kaspi Cashier API', wildberries: 'WB Bot', cfo: 'CFO', products: 'All products', profile: 'Profile', menu: 'Menu', close: 'Close' },
+const labels: Record<Lang, { home: string; invoices: string; kaspiShop: string; aiAgent: string; kaspiApi: string; wildberries: string; cfo: string; crm: string; products: string; profile: string; menu: string; close: string }> = {
+  ru: { home: 'Дашборд', invoices: 'Счета', kaspiShop: 'Kaspi Bot', aiAgent: 'AI-агент', kaspiApi: 'Kaspi Cashier API', wildberries: 'WB Bot', cfo: 'CFO', crm: 'CRM', products: 'Все продукты', profile: 'Профиль', menu: 'Меню', close: 'Закрыть' },
+  kk: { home: 'Дашборд', invoices: 'Шоттар', kaspiShop: 'Kaspi Bot', aiAgent: 'AI-агент', kaspiApi: 'Kaspi Cashier API', wildberries: 'WB Bot', cfo: 'CFO', crm: 'CRM', products: 'Барлық өнімдер', profile: 'Профиль', menu: 'Мәзір', close: 'Жабу' },
+  en: { home: 'Dashboard', invoices: 'Invoices', kaspiShop: 'Kaspi Bot', aiAgent: 'AI Agent', kaspiApi: 'Kaspi Cashier API', wildberries: 'WB Bot', cfo: 'CFO', crm: 'CRM', products: 'All products', profile: 'Profile', menu: 'Menu', close: 'Close' },
 }
 
 // Copy shown to non-admins when they interact with an admin-gated section
@@ -113,6 +113,17 @@ const cfoLinks: { href: string; label: LocalizedLabel; family?: LocalizedLabel }
   { href: '/cfo/settings', label: { ru: 'Настройки', kk: 'Баптаулар', en: 'Settings' } },
 ]
 
+// CRM, этап 1а (29.11.2026, только админы). Разделы-родители (/crm/refs, /crm/ledger,
+// /crm/accounting) отдают редирект на первую страницу, поэтому в меню сразу она.
+// Пункты добавляются на этапе 1б вместе со страницами и редиректами next.config.
+const crmLinks: { href: string; label: LocalizedLabel }[] = [
+  { href: '/crm/desk', label: { ru: 'Рабочий стол', kk: 'Жұмыс үстелі', en: 'Desk' } },
+  { href: '/crm/counterparties', label: { ru: 'Контрагенты', kk: 'Контрагенттер', en: 'Counterparties' } },
+  { href: '/crm/refs/items', label: { ru: 'Номенклатура', kk: 'Номенклатура', en: 'Items' } },
+  { href: '/crm/ledger/documents', label: { ru: 'Документы', kk: 'Құжаттар', en: 'Documents' } },
+  { href: '/crm/accounting/osv', label: { ru: 'ОСВ', kk: 'Айналым-сальдо ведомосі', en: 'Trial balance' } },
+]
+
 // Second-row sub-navigation (2026-08-20, founder: dropdowns were "тяжело
 // выбирать" -- replaced with a persistent second tab row that stays open on
 // every page of the active section, MoonAI/NestedTabs-style). Each section:
@@ -120,7 +131,7 @@ const cfoLinks: { href: string; label: LocalizedLabel; family?: LocalizedLabel }
 // rendered as pill tabs in a second bar whenever the current path belongs
 // to the section.
 export type Section = {
-  key: 'invoices' | 'kaspiApi' | 'kaspiShop' | 'aiAgent' | 'wildberries' | 'cfo'
+  key: 'invoices' | 'kaspiApi' | 'kaspiShop' | 'aiAgent' | 'wildberries' | 'cfo' | 'crm'
   links: { href: string; label: LocalizedLabel; family?: LocalizedLabel; soon?: boolean; more?: boolean }[]
   adminOnly: boolean
   // Unlocked for an active Pro plan too, not just admins (2026-09-02
@@ -142,6 +153,7 @@ export const SECTIONS: Section[] = [
   { key: 'kaspiShop', links: kaspiShopLinks, adminOnly: false, proOnly: true },
   { key: 'wildberries', links: wbLinks, adminOnly: false, soon: true },
   { key: 'cfo', links: cfoLinks, adminOnly: true },
+  { key: 'crm', links: crmLinks, adminOnly: true },
 ]
 
 // null means "we haven't loaded the profile yet", which is a real third state

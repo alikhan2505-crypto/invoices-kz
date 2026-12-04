@@ -1,5 +1,5 @@
 'use client'
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useLanguage, type Lang } from '@/components/LanguageProvider'
 import { SECTIONS } from '@/components/SiteNav'
@@ -111,6 +111,16 @@ export default function ProductShell({ product, children }: { product: ProductKe
     document.body.classList.add('product-shell-active')
     return () => document.body.classList.remove('product-shell-active')
   }, [])
+
+  // <html data-product="..."> for per-product themes (CRM, 29.11.2026). Layout effect,
+  // not a plain effect: after a soft navigation the attribute must be in place before
+  // the first paint, or one frame shows the default navy theme. Removed on unmount
+  // only while it is still ours (the next shell may already have set its own).
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.dataset.product = product
+    return () => { if (root.dataset.product === product) delete root.dataset.product }
+  }, [product])
 
   // Wallet balance for the sidebar (same source as the top pill's wallet).
   // Перечитывается по сигналу «кошелёк изменился», при смене маршрута и при

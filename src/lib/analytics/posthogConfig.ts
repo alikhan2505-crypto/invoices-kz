@@ -14,7 +14,7 @@ export const POSTHOG_UI_HOST = 'https://us.posthog.com'
 
 const BASE_DOMAIN = 'invoices.kz'
 // Хосты платформы. Сайты салонов на своих поддоменах, превью Vercel и localhost не считаем.
-const PLATFORM_SUBDOMAINS = ['www', 'kaspi', 'agent', 'salon', 'cfo', 'api', 'docs']
+const PLATFORM_SUBDOMAINS = ['www', 'kaspi', 'agent', 'salon', 'cfo', 'crm', 'api', 'docs']
 
 export function isTrackedHost(hostname: string): boolean {
   const host = hostname.toLowerCase()

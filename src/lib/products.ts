@@ -7,7 +7,7 @@
 // and safe to import from server code; the browser side lives in
 // useMyProducts.ts.
 
-export type ProductKey = 'invoices' | 'kaspiApi' | 'kaspiShop' | 'aiAgent' | 'wildberries' | 'salon' | 'cfo'
+export type ProductKey = 'invoices' | 'kaspiApi' | 'kaspiShop' | 'aiAgent' | 'wildberries' | 'salon' | 'cfo' | 'crm'
 
 export type ProductDef = {
   key: ProductKey
@@ -50,6 +50,11 @@ export const PRODUCTS: ProductDef[] = [
   { key: 'aiAgent', name: 'AI-агент', blurb: 'Отвечает клиентам в мессенджерах', audience: 'Бизнес, который живёт в переписке', href: '/ai-agent/overview', landing: 'https://agent.invoices.kz', bg: '#B7A6FF', ink: '#1D1140', proOnly: true, inNav: true },
   { key: 'salon', name: 'Салон', blurb: 'Записи, мастера, сайт салона', audience: 'Салоны красоты и барбершопы', href: '/admin/site-generator', landing: 'https://salon.invoices.kz', bg: '#F7C6D4', ink: '#3B1030', adminOnly: true, teaser: true, inNav: false },
   { key: 'cfo', name: 'CFO', blurb: 'БДР, БДДС и платёжный календарь', audience: 'Финдиректора и собственники бизнеса', href: '/cfo/overview', landing: 'https://cfo.invoices.kz', bg: '#0E4D45', ink: '#DFFAF1', adminOnly: true, teaser: true, inNav: true },
+  // CRM, этап 1а (29.11.2026): только админы, без тизера. landing нет, пока не подключён
+  // домен crm.invoices.kz и нет /lp/crm (иначе ссылка вела бы на неработающий хост).
+  // #366ACE = --crm-primary «Графита»: точка цвета #2B2D30 из спецификации не видна на его хроме.
+  // В PERSONAS не входит: ответ анкеты записал бы crm в enabled_products админа.
+  { key: 'crm', name: 'CRM', shortName: 'CRM', blurb: 'Контрагенты, документы и учёт как в 1С', audience: 'ТОО и ИП с командой', href: '/crm/desk', bg: '#366ACE', ink: '#FFFFFF', adminOnly: true, teaser: false, inNav: true },
   { key: 'wildberries', name: 'WB Bot', blurb: 'Товары и заказы Wildberries', audience: 'Продавцы Wildberries', href: '/wildberries', bg: '#7A2E8E', ink: '#FBEAFB', locked: true, inNav: true },
 ]
 

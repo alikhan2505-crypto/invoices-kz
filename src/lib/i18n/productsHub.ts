@@ -193,6 +193,14 @@ export const PRODUCT_I18N: Record<ProductKey, { name: Record<Lang, string>; blur
       en: 'P&L, cash flow and payment calendar',
     },
   },
+  crm: {
+    name: { ru: 'CRM', kk: 'CRM', en: 'CRM' },
+    blurb: {
+      ru: 'Контрагенты, документы и учёт как в 1С',
+      kk: 'Контрагенттер, құжаттар және 1С сияқты есеп',
+      en: 'Counterparties, documents and 1C-style accounting',
+    },
+  },
   wildberries: {
     name: { ru: 'WB Bot', kk: 'WB Bot', en: 'WB Bot' },
     blurb: {

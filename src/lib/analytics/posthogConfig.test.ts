@@ -18,7 +18,7 @@ const el = (masked: boolean) => ({ closest: () => (masked ? {} : null) }) as unk
 
 describe('isTrackedHost', () => {
   it('считает только хосты платформы', () => {
-    for (const h of ['invoices.kz', 'www.invoices.kz', 'kaspi.invoices.kz', 'cfo.invoices.kz', 'docs.invoices.kz', 'INVOICES.KZ']) {
+    for (const h of ['invoices.kz', 'www.invoices.kz', 'kaspi.invoices.kz', 'cfo.invoices.kz', 'crm.invoices.kz', 'docs.invoices.kz', 'INVOICES.KZ']) {
       expect(isTrackedHost(h)).toBe(true)
     }
     for (const h of ['aru-studio.invoices.kz', 'invoices-kz.vercel.app', 'localhost', 'invoices.kz.evil.com', 'xinvoices.kz']) {
@@ -34,7 +34,7 @@ describe('isPublicPath', () => {
     }
   })
   it('не пишет кабинет, ссылки на счета, договоры, вход по письму и документацию API для вошедших', () => {
-    for (const p of ['/dashboard', '/create', '/invoice/1', '/profile', '/kaspi-api', '/kaspi-api/docs', '/docs', '/view/abc', '/contract-view/x', '/auth/callback', '/toolsx', '/s/aru', '/shop/x', '/planner/aru', '/print']) {
+    for (const p of ['/dashboard', '/create', '/invoice/1', '/profile', '/kaspi-api', '/kaspi-api/docs', '/docs', '/view/abc', '/contract-view/x', '/auth/callback', '/toolsx', '/s/aru', '/shop/x', '/planner/aru', '/print', '/crm/desk']) {
       expect(isPublicPath(p)).toBe(false)
     }
   })

@@ -8,6 +8,13 @@ const PRODUCT_HOST_ROUTES: Record<string, Record<string, string>> = {
   agent: { '/': '/lp/agent' },
   salon: { '/': '/lp/salon' },
   cfo: { '/': '/lp/cfo' },
+  // CRM (stage 1a, 29.11.2026, admin-only): no rewrite on purpose. The root
+  // answers with a next.config redirect to /crm/desk (redirects run before
+  // proxy); a /lp/crm landing comes later. There is no apex /crm -> crm.
+  // redirect while the domain is not attached in Vercel, so the cabinet lives
+  // at /crm/... of whatever host it is opened on. The row still matters: it
+  // makes crm. a product host (menu shows only this product).
+  crm: {},
   // Stage 5: the Счета marketing page's own address, once it moves off
   // apex '/' (see src/lib/rootHub.ts). Not gated here -- inert on its own
   // until the docs.invoices.kz domain itself is attached in Vercel, exactly
@@ -15,8 +22,9 @@ const PRODUCT_HOST_ROUTES: Record<string, Record<string, string>> = {
   docs: { '/': '/invoices-landing' },
 }
 
-// True on a product subdomain (api., kaspi., agent., salon., cfo., docs.): there
-// the menu shows only that product, not the whole platform.
+// True on a product subdomain (api., kaspi., agent., salon., cfo., crm., docs.):
+// there the menu shows only that product, not the whole platform. A host row
+// with no routes (crm.) still counts.
 export function isProductHost(hostname: string, baseDomain: string): boolean {
   const suffix = `.${baseDomain}`
   if (!hostname.endsWith(suffix)) return false

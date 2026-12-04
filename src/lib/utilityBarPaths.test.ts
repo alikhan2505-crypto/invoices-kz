@@ -22,7 +22,7 @@ describe('isUtilityBarHiddenPath', () => {
     const shown = [
       '/dashboard', '/profile', '/profile/contracts', '/create', '/kaspi-shop', '/kaspi-shop/orders',
       '/kaspi-api', '/ai-agent', '/ai-agent/setup', '/cfo', '/admin', '/admin/users', '/upgrade',
-      '/wildberries', '/auth/callback', '/emails', '/salon',
+      '/wildberries', '/auth/callback', '/emails', '/salon', '/crm', '/crm/desk',
     ]
     for (const p of shown) expect(isUtilityBarHiddenPath(p), p).toBe(false)
   })

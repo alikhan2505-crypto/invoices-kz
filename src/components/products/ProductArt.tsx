@@ -3,7 +3,8 @@ import type { ProductKey } from '@/lib/products'
 // Flat CSS/SVG "illustrations", one per product and drawn from its subject
 // (DESIGN.md §7): sheets and a payment stamp for invoices, a parcel and a
 // price tag for Kaspi, braces for the API, two dialogues for the agent, a
-// calendar for the salon, berries for Wildberries, bars and a trend for CFO. Decorative only.
+// calendar for the salon, berries for Wildberries, bars and a trend for CFO,
+// a two-column ledger sheet for CRM. Decorative only.
 const DISPLAY = { fontFamily: 'var(--font-unbounded), Arial, sans-serif', fontWeight: 700 } as const
 const MONO = { fontFamily: 'var(--font-geist-mono), monospace', fontWeight: 500 } as const
 
@@ -95,6 +96,32 @@ export default function ProductArt({ product }: { product: ProductKey }) {
           <g transform="rotate(-7 190 178)">
             <rect x="150" y="160" width="76" height="38" rx="19" fill="#0E4D45" />
             <text x="188" y="185" textAnchor="middle" fontSize="16" fill="#DFFAF1" style={DISPLAY}>+12 %</text>
+          </g>
+        </svg>
+      )
+    case 'crm':
+      // Ledger sheet with debit and credit columns, and an "=" badge: the books balance.
+      return (
+        <svg {...common}>
+          <rect x="44" y="32" width="132" height="148" rx="16" fill="#FFFFFF" opacity=".35" transform="rotate(-7 110 106)" />
+          <rect x="44" y="32" width="132" height="148" rx="16" fill="#FFFFFF" />
+          <rect x="108" y="56" width="4" height="100" rx="2" fill="#366ACE" opacity=".35" />
+          <g fill="#366ACE">
+            <rect x="62" y="56" width="34" height="9" rx="4.5" />
+            <rect x="124" y="56" width="34" height="9" rx="4.5" />
+            <rect x="62" y="80" width="30" height="7" rx="3.5" opacity=".35" />
+            <rect x="124" y="80" width="26" height="7" rx="3.5" opacity=".35" />
+            <rect x="62" y="96" width="24" height="7" rx="3.5" opacity=".35" />
+            <rect x="124" y="96" width="30" height="7" rx="3.5" opacity=".35" />
+            <rect x="62" y="112" width="28" height="7" rx="3.5" opacity=".35" />
+            <rect x="124" y="112" width="22" height="7" rx="3.5" opacity=".35" />
+            <rect x="62" y="138" width="34" height="9" rx="4.5" />
+            <rect x="124" y="138" width="34" height="9" rx="4.5" />
+          </g>
+          <circle cx="182" cy="164" r="32" fill="#366ACE" stroke="#FFFFFF" strokeWidth="6" />
+          <g fill="#FFFFFF">
+            <rect x="167" y="153" width="30" height="7" rx="3.5" />
+            <rect x="167" y="168" width="30" height="7" rx="3.5" />
           </g>
         </svg>
       )

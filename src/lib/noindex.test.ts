@@ -26,6 +26,10 @@ describe('public/robots.txt', () => {
     for (const p of ROBOTS_DISALLOW_PREFIXES) {
       expect(isAllowed(robots, `${p}/abc`), p).toBe(false)
     }
+    // Кабинет CRM (этап 1а, 29.11) закрыт с первого дня, вместе с CFO.
+    expect(ROBOTS_DISALLOW_PREFIXES).toContain('/crm')
+    expect(isAllowed(robots, '/crm')).toBe(false)
+    expect(isAllowed(robots, '/crm/desk')).toBe(false)
     expect(isAllowed(robots, '/view/some-token')).toBe(true) // noindex тегом, а не Disallow: иначе Google не увидит noindex
     expect(isAllowed(robots, '/contract-view/some-token')).toBe(true)
   })

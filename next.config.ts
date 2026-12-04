@@ -76,6 +76,23 @@ const nextConfig: NextConfig = {
         destination: '/cfo/:section',
         permanent: false,
       },
+      // CRM (этап 1а, 29.11.2026, пока только для админов). На crm.invoices.kz корень
+      // ведёт на рабочий стол, а адрес раздела без префикса (crm.invoices.kz/ledger)
+      // в тот же раздел под /crm. Редиректы next.config идут раньше proxy, поэтому
+      // строке crm в PRODUCT_HOST_ROUTES (src/lib/hostRouting.ts) переписывать нечего.
+      // Список разделов растёт на этапе 1б вместе со страницами.
+      {
+        source: '/',
+        has: [{ type: 'host', value: 'crm.invoices.kz' }],
+        destination: '/crm/desk',
+        permanent: false,
+      },
+      {
+        source: '/:section(desk|counterparties|refs|ledger|accounting)',
+        has: [{ type: 'host', value: 'crm.invoices.kz' }],
+        destination: '/crm/:section',
+        permanent: false,
+      },
     ]
   },
 };

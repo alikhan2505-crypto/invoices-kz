@@ -24,7 +24,7 @@ export function noindexMetadata(title?: string): Metadata {
 export const ROBOTS_DISALLOW_PREFIXES = [
   '/dashboard', '/history', '/profile', '/invoice', '/admin', '/onboarding',
   '/create', '/upgrade',
-  '/kaspi-shop', '/ai-agent', '/cfo',
+  '/kaspi-shop', '/ai-agent', '/cfo', '/crm',
 ] as const
 
 // Эти адреса индексируются: лендинги, инструменты, гайды, витрины салонов.

@@ -24,6 +24,7 @@
     "@vercel/analytics": "^2.0.1",
     "asn1js": "^3.0.10",
     "clipper-lib": "^6.4.2",
+    "decimal.js": "10.6.0",
     "framer-motion": "^12.42.2",
     "html2pdf.js": "^0.14.0",
     "jspdf": "^4.2.1",
@@ -45,6 +46,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
     "@tailwindcss/postcss": "^4",
     "@types/clipper-lib": "^6.4.0",
     "@types/node": "^20",

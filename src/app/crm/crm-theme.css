@@ -1,0 +1,535 @@
+/* CRM: «Графит» (тёмная) и «Бумага» (светлая). Спецификация, раздел 5; план этапа 1а, D3.
+
+   Next оставляет CSS вложенного layout подключённым после мягкого ухода из CRM, поэтому КАЖДОЕ
+   правило здесь ограничено :root[data-product="crm"] или классом crm-*. Атрибут data-product
+   ставят ProductShell (useLayoutEffect) и InlineScript (полная загрузка страницы).
+
+   Четыре состояния темы: система без выбора (светлая/тёмная), ручная тёмная при светлой
+   системе, ручная светлая при тёмной. Палитра (--crm-*) повторена во всех четырёх; привязка
+   --nav-* и старых токенов одна, она берёт значения палитры на том же элементе. */
+
+/* ---------- Палитра ---------- */
+
+/* 1. Система светлая, выбора нет: «Бумага» */
+:root[data-product="crm"] {
+  color-scheme: light;
+  --crm-app: #F3F4F6;
+  --crm-pane: #FFFFFF;
+  --crm-chrome: #E9EBEE;
+  --crm-hover: #EEF0F3;
+  --crm-zebra: #F7F8F9;
+  --crm-selected: #DCE5F8;
+  --crm-border: #D5D8DD;
+  --crm-border-strong: #AEB2B9;
+  --crm-field: #FFFFFF;
+  --crm-text: #1E1F22;
+  --crm-text-2: #55585E;
+  --crm-text-3: #5F636A;
+  --crm-disabled: #9A9EA5;
+  --crm-accent: #2756B8;
+  --crm-accent-ink: #FFFFFF;
+  --crm-accent-soft: rgba(39, 86, 184, 0.14);
+  --crm-accent-track: rgba(39, 86, 184, 0.24);
+  --crm-primary: #2756B8;
+  --crm-post: #E2B34A;
+  --crm-positive: #256A2A;
+  --crm-positive-ink: #FFFFFF;
+  --crm-positive-soft: rgba(37, 106, 42, 0.12);
+  --crm-negative: #B0322B;
+  --crm-negative-soft: rgba(176, 50, 43, 0.1);
+  --crm-warning: #7A5000;
+  --crm-warning-soft: rgba(122, 80, 0, 0.12);
+}
+
+/* 2. Система тёмная, выбора нет: «Графит» */
+@media (prefers-color-scheme: dark) {
+  :root[data-product="crm"]:not([data-theme="light"]) {
+    color-scheme: dark;
+    --crm-app: #17181B;
+    --crm-pane: #1E1F22;
+    --crm-chrome: #2B2D30;
+    --crm-hover: #26282C;
+    --crm-zebra: #1B1C1F;
+    --crm-selected: #25324D;
+    --crm-border: #393B40;
+    --crm-border-strong: #4E5157;
+    --crm-field: #2B2D30;
+    --crm-text: #DFE1E5;
+    --crm-text-2: #9DA0A8;
+    --crm-text-3: #868A91;
+    --crm-disabled: #6F737A;
+    --crm-accent: #548AF7;
+    --crm-accent-ink: #17181B;
+    --crm-accent-soft: rgba(84, 138, 247, 0.14);
+    --crm-accent-track: rgba(84, 138, 247, 0.24);
+    --crm-primary: #366ACE;
+    --crm-post: #E2B34A;
+    --crm-positive: #5FAD65;
+    --crm-positive-ink: #1E1F22;
+    --crm-positive-soft: rgba(95, 173, 101, 0.14);
+    --crm-negative: #E5726F;
+    --crm-negative-soft: rgba(229, 114, 111, 0.14);
+    --crm-warning: #F2C55C;
+    --crm-warning-soft: rgba(242, 197, 92, 0.14);
+  }
+}
+
+/* 3. Ручная тёмная: «Графит» */
+:root[data-product="crm"][data-theme="dark"] {
+  color-scheme: dark;
+  --crm-app: #17181B;
+  --crm-pane: #1E1F22;
+  --crm-chrome: #2B2D30;
+  --crm-hover: #26282C;
+  --crm-zebra: #1B1C1F;
+  --crm-selected: #25324D;
+  --crm-border: #393B40;
+  --crm-border-strong: #4E5157;
+  --crm-field: #2B2D30;
+  --crm-text: #DFE1E5;
+  --crm-text-2: #9DA0A8;
+  --crm-text-3: #868A91;
+  --crm-disabled: #6F737A;
+  --crm-accent: #548AF7;
+  --crm-accent-ink: #17181B;
+  --crm-accent-soft: rgba(84, 138, 247, 0.14);
+  --crm-accent-track: rgba(84, 138, 247, 0.24);
+  --crm-primary: #366ACE;
+  --crm-post: #E2B34A;
+  --crm-positive: #5FAD65;
+  --crm-positive-ink: #1E1F22;
+  --crm-positive-soft: rgba(95, 173, 101, 0.14);
+  --crm-negative: #E5726F;
+  --crm-negative-soft: rgba(229, 114, 111, 0.14);
+  --crm-warning: #F2C55C;
+  --crm-warning-soft: rgba(242, 197, 92, 0.14);
+}
+
+/* 4. Ручная светлая: «Бумага» */
+:root[data-product="crm"][data-theme="light"] {
+  color-scheme: light;
+  --crm-app: #F3F4F6;
+  --crm-pane: #FFFFFF;
+  --crm-chrome: #E9EBEE;
+  --crm-hover: #EEF0F3;
+  --crm-zebra: #F7F8F9;
+  --crm-selected: #DCE5F8;
+  --crm-border: #D5D8DD;
+  --crm-border-strong: #AEB2B9;
+  --crm-field: #FFFFFF;
+  --crm-text: #1E1F22;
+  --crm-text-2: #55585E;
+  --crm-text-3: #5F636A;
+  --crm-disabled: #9A9EA5;
+  --crm-accent: #2756B8;
+  --crm-accent-ink: #FFFFFF;
+  --crm-accent-soft: rgba(39, 86, 184, 0.14);
+  --crm-accent-track: rgba(39, 86, 184, 0.24);
+  --crm-primary: #2756B8;
+  --crm-post: #E2B34A;
+  --crm-positive: #256A2A;
+  --crm-positive-ink: #FFFFFF;
+  --crm-positive-soft: rgba(37, 106, 42, 0.12);
+  --crm-negative: #B0322B;
+  --crm-negative-soft: rgba(176, 50, 43, 0.1);
+  --crm-warning: #7A5000;
+  --crm-warning-soft: rgba(122, 80, 0, 0.12);
+}
+
+/* ---------- Привязка общих токенов ----------
+   Специфичность (0,2,0) сильнее всех четырёх блоков --nav-* в globals.css (0,1,0). */
+:root[data-product="crm"] {
+  --nav-bg: var(--crm-app);
+  --nav-surface-chrome: var(--crm-chrome);
+  --nav-surface-elevated: var(--crm-pane);
+  /* не --crm-chrome: иначе наведение в сайдбаре ProductShell сливается с его фоном */
+  --nav-surface-glass: var(--crm-hover);
+  --nav-text-primary: var(--crm-text);
+  --nav-text-secondary: var(--crm-text-2);
+  /* --crm-text-3 на хроме даёт 3,98:1, а общие компоненты пишут там именно muted */
+  --nav-text-muted: var(--crm-text-2);
+  --nav-border: var(--crm-border);
+  --nav-border-soft: var(--crm-border);
+  --nav-accent: var(--crm-accent);
+  --nav-accent-ink: var(--crm-accent-ink);
+  --nav-accent-soft: var(--crm-accent-soft);
+  --nav-accent-track: var(--crm-accent-track);
+  --nav-success: var(--crm-positive);
+  --nav-success-solid: var(--crm-positive);
+  --nav-success-ink: var(--crm-positive-ink);
+  --nav-success-soft: var(--crm-positive-soft);
+  --nav-warning: var(--crm-warning);
+  --nav-critical: var(--crm-negative);
+  --nav-magenta: var(--crm-negative);
+  --nav-magenta-soft: var(--crm-negative-soft);
+  --nav-teal: var(--crm-accent);
+  --nav-teal-soft: var(--crm-accent-soft);
+  --nav-card-glow: none;
+  /* Старые токены: globals.css красит ими поля с !important при ручной тёмной теме */
+  --bg: var(--crm-app);
+  --bg-card: var(--crm-pane);
+  --bg-hover: var(--crm-field);
+  --text-primary: var(--crm-text);
+  --text-secondary: var(--crm-text-2);
+  --border: var(--crm-border-strong);
+}
+/* Отдельным правилом и сильнее: :root:not([data-theme="light"]) в globals.css тоже (0,2,0) */
+:root[data-product="crm"][data-product] {
+  --field-ink: var(--crm-text);
+}
+
+/* ---------- Каркас: плоский офисный вид ---------- */
+
+/* Цветные пятна NavAurora видны в зазорах вокруг сайдбара */
+:root[data-product="crm"] .nav-aurora { display: none; }
+/* Поверхности непрозрачные, размытие не нужно. Без него карточка каркаса не становится
+   «содержащим блоком» для position: fixed */
+:root[data-product="crm"] .desktop-shell-glass { background: var(--crm-app); backdrop-filter: none; -webkit-backdrop-filter: none; }
+@media (min-width: 1024px) {
+  :root[data-product="crm"] .product-shell > aside,
+  :root[data-product="crm"] .desktop-shell-scroll { border-radius: 6px; box-shadow: none; }
+  :root[data-product="crm"] .desktop-shell-scroll { border: 1px solid var(--crm-border); }
+}
+:root[data-product="crm"] .product-shell nav a,
+:root[data-product="crm"] .product-shell aside button,
+:root[data-product="crm"] .product-shell aside ul,
+:root[data-product="crm"] .product-shell aside .rounded-2xl { border-radius: 4px; }
+
+/* Активный пункт меню: акцент на подложке меню даёт 3,46:1. Стили в ProductShell inline,
+   поэтому без !important их не перебить */
+:root[data-product="crm"] .product-shell nav a[aria-current="page"] {
+  color: var(--crm-text) !important;
+  background: var(--crm-selected) !important;
+}
+
+/* Ручная тёмная тема красит каждый div/p/span цветом --text-primary (0,1,1), и цвет родителя не
+   наследуется. Сброс сильнее (0,2,0) и стоит раньше цветовых классов ниже: те тоже (0,2,0) и
+   побеждают порядком, поэтому любой цвет текста пишется как .crm-root .класс. */
+[data-theme="dark"] .crm-root :where(div, p, span, label, h1, button, a) { color: inherit; }
+
+/* Глобальное button:active { scale(.95); opacity .8 } противоречит строгому виду */
+:root[data-product="crm"] .crm-root :is(button, a[href]):active { transform: none; opacity: 1; }
+
+.crm-root {
+  min-height: 100vh;
+  color: var(--crm-text);
+  background: var(--crm-app);
+  font-family: var(--font-crm-sans), system-ui, sans-serif;
+}
+.crm-root .brand-loader { background: #2B2D30; border-radius: 6px; font-family: inherit; }
+.crm-root .brand-loader-ch { color: #FFFFFF; }
+
+/* ---------- Типографика ---------- */
+
+.crm-root .crm-page-title { font-size: 18px; font-weight: 600; letter-spacing: -0.005em; }
+.crm-root .crm-h2 { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--crm-text); }
+.crm-root .crm-text { font-size: 13px; line-height: 20px; color: var(--crm-text); }
+.crm-root .crm-muted { font-size: 12px; line-height: 18px; color: var(--crm-text-2); }
+.crm-root .crm-strong { font-weight: 600; }
+.crm-root .crm-ok { color: var(--crm-positive); }
+.crm-root .crm-bad { color: var(--crm-negative); }
+.crm-root .crm-warn { color: var(--crm-warning); }
+/* Моноширинный только для номеров, кодов, БИН и хешей: знака ₸ в нём может не быть */
+.crm-mono { font-family: var(--font-crm-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.crm-num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.crm-root .crm-link { color: var(--crm-accent); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
+.crm-root .crm-link:hover { text-decoration-color: currentColor; }
+.crm-root :is(a, button, summary):focus-visible,
+.crm-dialog:focus-visible { outline: 2px solid var(--crm-accent); outline-offset: 1px; }
+
+/* ---------- Организация ---------- */
+
+.crm-orgbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
+  min-height: 40px; padding: 6px 16px;
+  border-block-end: 1px solid var(--crm-border);
+  background: var(--crm-chrome);
+}
+@media (min-width: 1024px) { .crm-orgbar { padding-inline: 24px; } }
+@media (min-width: 1536px) { .crm-orgbar { padding-inline: 32px; } }
+.crm-orgbar select { width: auto; max-width: 100%; }
+
+/* PageContainer держит 512px до 1024px; таблицам на планшете нужна вся ширина */
+@media (max-width: 1023px) { .crm-wide { max-width: none; } }
+.crm-main { min-height: 100%; background: var(--crm-app); padding-block-end: 32px; }
+
+/* ---------- Панели ---------- */
+
+.crm-stack { display: flex; flex-direction: column; gap: 16px; }
+.crm-panel { background: var(--crm-pane); border: 1px solid var(--crm-border); border-radius: 6px; min-width: 0; }
+.crm-panel-head {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
+  min-height: 40px; padding: 8px 12px;
+  border-block-end: 1px solid var(--crm-border);
+}
+.crm-panel-head:only-child { border-block-end: 0; }
+.crm-panel-head > :first-child { flex: 1 1 auto; min-width: 0; }
+.crm-panel-body { padding: 12px; }
+.crm-panel-foot { padding: 8px 12px; border-block-start: 1px solid var(--crm-border); }
+
+.crm-toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.crm-toolbar > .crm-grow { flex: 1 1 240px; }
+.crm-toolbar > .crm-field { flex: 1 1 160px; max-width: 280px; }
+/* Счётчик и метка стоят на линии полей, а не у их нижнего края */
+.crm-toolbar > [role="status"] { display: inline-flex; align-items: center; min-height: 34px; }
+
+/* Показатели: одна лента с волосяными линиями вместо набора карточек */
+.crm-kpis {
+  display: grid; gap: 1px; overflow: hidden;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--crm-border); border: 1px solid var(--crm-border); border-radius: 6px;
+}
+.crm-kpi { background: var(--crm-pane); padding: 12px; min-width: 0; }
+.crm-kpis > .crm-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.crm-root .crm-kpi-value {
+  font-size: 18px; line-height: 26px; font-weight: 600; color: var(--crm-text);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+@media (min-width: 1024px) {
+  .crm-kpis { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .crm-kpi { grid-column: span 3; padding: 12px 16px; }
+  .crm-kpi.crm-kpi--third, .crm-kpis > .crm-kpi--third:last-child:nth-child(odd) { grid-column: span 4; }
+  .crm-root .crm-kpi-value { font-size: 20px; line-height: 28px; }
+}
+
+/* Сверка книг: состояние несут отметка и текст, а не цветная кромка */
+.crm-books-state { display: flex; align-items: center; gap: 8px; }
+.crm-checks { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.crm-checks > li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; padding: 8px 12px; border-block-start: 1px solid var(--crm-border); }
+.crm-checks > li:first-child { border-block-start: 0; }
+.crm-check-mark { flex: none; width: 16px; height: 16px; align-self: center; }
+
+/* ---------- Таблицы ---------- */
+
+.crm-table-wrap { overflow-x: auto; overscroll-behavior-x: contain; }
+/* Фон строк не вылезает за скругление панели */
+.crm-panel > .crm-table-wrap:first-child { border-start-start-radius: 5px; border-start-end-radius: 5px; }
+.crm-panel > .crm-table-wrap:last-child { border-end-start-radius: 5px; border-end-end-radius: 5px; }
+.crm-root .crm-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 18px; color: var(--crm-text); }
+.crm-root .crm-table th {
+  padding: 7px 12px; text-align: start; font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap;
+  color: var(--crm-text-2); background: var(--crm-chrome); border-block-end: 1px solid var(--crm-border);
+}
+.crm-root .crm-table th.crm-num { text-align: right; }
+.crm-root .crm-table th.crm-center { text-align: center; border-inline-start: 1px solid var(--crm-border); }
+.crm-table td { height: 32px; padding: 6px 12px; border-block-end: 1px solid var(--crm-border); vertical-align: middle; }
+.crm-table tbody tr:last-child td { border-block-end-color: transparent; }
+.crm-table tbody tr { background: var(--crm-pane); }
+.crm-table tbody tr:nth-child(even) { background: var(--crm-zebra); }
+.crm-table tfoot td { background: var(--crm-chrome); border-block-start: 1px solid var(--crm-border-strong); border-block-end: 0; font-weight: 600; }
+.crm-table--rows tbody tr { cursor: pointer; }
+@media (hover: hover) {
+  .crm-table--rows tbody tr:hover, .crm-table--rows tbody tr:nth-child(even):hover { background: var(--crm-hover); }
+}
+.crm-table tbody tr[data-selected="true"], .crm-table tbody tr[data-selected="true"]:nth-child(even) { background: var(--crm-selected); }
+.crm-cell-group { border-inline-start: 1px solid var(--crm-border); }
+.crm-root .crm-cell-button {
+  display: inline-flex; align-items: center; justify-content: flex-end; min-height: 24px; padding: 0 4px; margin: -3px -4px -3px 0;
+  border-radius: 4px; color: var(--crm-accent); font-variant-numeric: tabular-nums;
+}
+.crm-root .crm-cell-button:hover { background: var(--crm-accent-soft); }
+/* Код и название счёта остаются на месте, пока колонки сумм прокручиваются */
+.crm-sticky { position: sticky; inset-inline-start: 0; z-index: 1; background: inherit; }
+.crm-table thead .crm-sticky, .crm-table tfoot .crm-sticky { background: var(--crm-chrome); }
+
+@media (max-width: 640px) {
+  /* Реестр на телефоне: каждая строка складывается в карточку «подпись: значение» */
+  .crm-table--stack thead { display: none; }
+  .crm-table--stack, .crm-table--stack tbody, .crm-table--stack tr { display: block; width: 100%; }
+  .crm-table--stack tr { padding: 10px 12px; border-block-end: 1px solid var(--crm-border); }
+  .crm-table--stack tbody tr:last-child { border-block-end: 0; }
+  .crm-table--stack td {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    height: auto; min-height: 24px; padding: 2px 0; border: 0; text-align: end; overflow-wrap: anywhere;
+  }
+  .crm-table--stack td.crm-num { white-space: normal; }
+  .crm-table--stack td:empty { display: none; }
+  .crm-root .crm-table--stack td::before {
+    content: attr(data-label); flex: none; text-align: start; color: var(--crm-text-2); font-size: 12px;
+    font-family: var(--font-crm-sans), system-ui, sans-serif;
+  }
+  .crm-table--stack td[data-primary="true"] { display: block; text-align: start; font-size: 14px; line-height: 20px; padding-block-end: 4px; }
+  .crm-root .crm-table--stack td[data-primary="true"]::before { content: none; }
+  /* Длинное значение занимает всю ширину под своей подписью */
+  .crm-table--stack td[data-wide="true"] { display: block; text-align: start; }
+  .crm-root .crm-table--stack td[data-wide="true"]::before { display: block; }
+  .crm-table--stack td[data-label]:empty { display: none; }
+}
+
+/* ---------- Поля ---------- */
+
+.crm-field { display: block; min-width: 0; }
+.crm-root .crm-label { display: block; margin-block-end: 4px; font-size: 12px; line-height: 18px; color: var(--crm-text-2); }
+.crm-root .crm-hint { display: block; margin-block-start: 4px; font-size: 12px; line-height: 18px; color: var(--crm-text-2); }
+.crm-root .crm-error { display: block; margin-block-start: 4px; font-size: 12px; line-height: 18px; color: var(--crm-negative); }
+.crm-root .crm-input {
+  display: block; width: 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: 4px;
+  border: 1px solid var(--crm-border-strong); background: var(--crm-field);
+  font-size: 13px; line-height: 20px; color: var(--crm-text); -webkit-text-fill-color: var(--crm-text);
+  outline: none; touch-action: manipulation;
+}
+.crm-root .crm-input::placeholder { color: var(--crm-text-2); -webkit-text-fill-color: var(--crm-text-2); opacity: 1; }
+/* WebKit: без contain длинный вариант списка растягивает прокрутку таблицы и поля (overflow он
+   у select не применяет). Проверено в WebKit 30.11.2026 */
+.crm-root select.crm-input { contain: paint; text-overflow: ellipsis; }
+.crm-root textarea.crm-input { height: auto; min-height: 60px; padding-block: 6px; resize: vertical; }
+/* Фокус и ошибка тенью: border-color в ручной тёмной теме перебит !important из globals.css */
+.crm-root .crm-input:focus-visible { box-shadow: 0 0 0 2px var(--crm-accent); }
+.crm-root .crm-input[aria-invalid="true"] { box-shadow: 0 0 0 2px var(--crm-negative); }
+.crm-root .crm-input.crm-num { text-align: right; }
+.crm-form-grid { display: grid; gap: 12px 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .crm-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .crm-form-grid--wide { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.crm-full { grid-column: 1 / -1; }
+.crm-inline { display: flex; align-items: flex-end; gap: 8px; }
+.crm-inline > :first-child { flex: 1 1 auto; min-width: 0; }
+.crm-inline > .crm-btn { flex: none; white-space: nowrap; }
+@media (max-width: 480px) { .crm-inline { flex-direction: column; align-items: stretch; } }
+
+/* Пара «подпись: значение» проведённого документа: текст, а не отключённые поля */
+.crm-facts { display: grid; gap: 12px 16px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin: 0; }
+.crm-facts > div { min-width: 0; }
+.crm-root .crm-facts dt { font-size: 12px; line-height: 18px; color: var(--crm-text-2); }
+.crm-facts dd { margin: 2px 0 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+
+/* Редактируемая табличная часть */
+.crm-edit td { height: 42px; padding: 4px 6px; vertical-align: top; }
+/* Текст рядом с полями стоит на их строке, даже если под соседним полем есть ошибка */
+.crm-edit td.crm-readout { padding-block-start: 12px; }
+.crm-edit td.crm-readout--two { padding-block-start: 4px; }
+.crm-edit td:first-child { padding-inline-start: 12px; }
+.crm-root .crm-edit th { padding-inline: 6px; white-space: normal; }
+.crm-root .crm-edit th:first-child { padding-inline-start: 12px; }
+.crm-edit .crm-w-item { min-width: 190px; }
+.crm-edit .crm-w-num { width: 116px; min-width: 100px; }
+.crm-edit .crm-w-rate { width: 116px; min-width: 112px; }
+.crm-edit .crm-w-side { width: 84px; min-width: 76px; }
+.crm-edit .crm-w-act { width: 44px; }
+@media (max-width: 640px) {
+  /* height: auto обязателен: с высотой строки таблицы поля наезжают друг на друга */
+  .crm-edit td { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: 2px; height: auto; padding: 4px 0; text-align: start; }
+  .crm-edit td:first-child { padding-inline-start: 0; }
+  .crm-edit td.crm-readout { display: flex; padding-block: 4px; text-align: end; }
+  .crm-edit .crm-w-item, .crm-edit .crm-w-num, .crm-edit .crm-w-rate, .crm-edit .crm-w-side, .crm-edit .crm-w-act { width: auto; min-width: 0; }
+  .crm-edit td.crm-w-act { justify-items: end; }
+}
+.crm-totals { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 24px; padding: 10px 12px; border-block-start: 1px solid var(--crm-border); }
+.crm-totals > div { display: flex; align-items: baseline; gap: 8px; }
+
+/* ---------- Кнопки ---------- */
+
+.crm-root .crm-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 34px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--crm-border-strong);
+  background: var(--crm-pane); color: var(--crm-text);
+  font-size: 13px; line-height: 18px; font-weight: 500; text-align: center; touch-action: manipulation;
+}
+.crm-root .crm-btn--primary { background: var(--crm-primary); border-color: var(--crm-primary); color: #FFFFFF; }
+.crm-root .crm-btn--post { background: var(--crm-post); border-color: var(--crm-post); color: #1E1F22; font-weight: 600; }
+.crm-root .crm-btn--quiet { background: transparent; border-color: transparent; color: var(--crm-accent); padding-inline: 8px; }
+.crm-root .crm-btn--icon { flex: none; width: 34px; padding: 0; background: transparent; border-color: transparent; color: var(--crm-text-2); }
+.crm-root .crm-btn:disabled { cursor: not-allowed; opacity: 0.6; }
+@media (hover: hover) {
+  .crm-root .crm-btn:not(:disabled):hover { background: var(--crm-hover); }
+  .crm-root .crm-btn--quiet:not(:disabled):hover { background: transparent; text-decoration: underline; text-underline-offset: 2px; }
+  .crm-root .crm-btn--primary:not(:disabled):hover { background: color-mix(in srgb, var(--crm-primary) 88%, #000000); }
+  .crm-root .crm-btn--post:not(:disabled):hover { background: color-mix(in srgb, var(--crm-post) 88%, #FFFFFF); }
+}
+.crm-root .crm-btn[aria-pressed="true"] { background: var(--crm-selected); border-color: var(--crm-accent); }
+.crm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Пальцем: цели не меньше 44px, шрифт полей 16px (иначе iOS приближает страницу) */
+@media (max-width: 640px), (pointer: coarse) {
+  .crm-root .crm-btn { min-height: 44px; }
+  .crm-root .crm-btn--icon { width: 44px; }
+  .crm-root .crm-input { height: 44px; }
+  .crm-root .crm-cell-button { min-height: 44px; min-width: 44px; margin-block: 0; }
+}
+@media (max-width: 640px) {
+  .crm-root .crm-input { font-size: 16px; }
+}
+
+/* ---------- Метки, уведомления, пустые состояния ---------- */
+
+.crm-root .crm-badge {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 20px; padding: 1px 7px; border-radius: 3px;
+  font-size: 12px; line-height: 18px; font-weight: 500; white-space: nowrap;
+  background: var(--crm-chrome); color: var(--crm-text-2);
+}
+.crm-root .crm-badge[data-tone="ok"] { background: var(--crm-positive-soft); color: var(--crm-positive); }
+.crm-root .crm-badge[data-tone="bad"] { background: var(--crm-negative-soft); color: var(--crm-negative); }
+.crm-root .crm-badge[data-tone="warn"] { background: var(--crm-warning-soft); color: var(--crm-warning); }
+.crm-root .crm-badge[data-tone="accent"] { background: var(--crm-accent-soft); color: var(--crm-accent); }
+
+.crm-root .crm-notice {
+  padding: 10px 12px; border-radius: 4px; border: 1px solid var(--crm-border);
+  background: var(--crm-pane); font-size: 13px; line-height: 20px; color: var(--crm-text);
+}
+.crm-root .crm-notice[data-tone="ok"] { background: var(--crm-positive-soft); border-color: transparent; }
+.crm-root .crm-notice[data-tone="bad"] { background: var(--crm-negative-soft); border-color: transparent; }
+.crm-root .crm-notice[data-tone="warn"] { background: var(--crm-warning-soft); border-color: transparent; }
+.crm-notice > .crm-actions { margin-block-start: 8px; }
+
+.crm-empty { padding: 32px 16px; text-align: center; }
+.crm-empty > * { margin-inline: auto; max-width: 52ch; }
+.crm-empty > * + * { margin-block-start: 6px; }
+.crm-empty > .crm-actions { justify-content: center; margin-block-start: 16px; }
+
+/* ---------- Документ: форма и панель проводок ---------- */
+
+.crm-doc { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+/* Панель сбоку, только если рядом помещается табличная часть (740px); иначе она под формой */
+@media (min-width: 1400px) and (max-width: 1679px) {
+  .crm-doc[data-panel="open"] { grid-template-columns: minmax(0, 1fr) 336px; }
+}
+@media (min-width: 1680px) {
+  .crm-doc[data-panel="open"] { grid-template-columns: minmax(0, 1fr) 360px; }
+}
+@media (min-width: 1400px) {
+  .crm-doc[data-panel="open"] > .crm-postings { position: sticky; top: 16px; max-height: calc(100vh - 56px); overflow-y: auto; }
+}
+.crm-entries { margin: 0; padding: 0; list-style: none; }
+.crm-entries > li { padding: 10px 12px; border-block-end: 1px solid var(--crm-border); }
+.crm-entry-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.crm-root .crm-entry-accounts { font-size: 13px; line-height: 20px; color: var(--crm-text); }
+.crm-root .crm-entry-accounts b { font-weight: 600; color: var(--crm-accent); }
+.crm-issues { margin: 0; padding: 0; list-style: none; }
+.crm-issues > li { padding: 8px 12px; border-block-end: 1px solid var(--crm-border); }
+.crm-hash { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+
+/* ---------- Диалог ----------
+   Нативный <dialog> в верхнем слое: фон и прокрутка каркаса на него не влияют, фокус внутри
+   держит браузер, а правила .crm-root действуют, потому что узел остаётся внутри неё. */
+.crm-dialog {
+  width: min(560px, calc(100vw - 24px)); max-height: min(86vh, 900px); margin: auto; padding: 0;
+  overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--crm-border-strong); border-radius: 6px;
+  background: var(--crm-pane); color: var(--crm-text);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
+}
+.crm-dialog[data-size="wide"] { width: min(1120px, calc(100vw - 24px)); }
+.crm-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.crm-dialog-head {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px;
+  min-height: 48px; padding: 6px 8px 6px 16px; background: var(--crm-chrome); border-block-end: 1px solid var(--crm-border);
+}
+.crm-dialog-head > :first-child { flex: 1 1 auto; min-width: 0; }
+.crm-dialog-body { padding: 16px; }
+@media (max-width: 640px) {
+  .crm-dialog, .crm-dialog[data-size="wide"] { width: 100vw; max-width: 100vw; max-height: 92vh; margin: auto 0 0; border-inline: 0; border-block-end: 0; border-radius: 6px 6px 0 0; }
+}
+.crm-dialog[open] { animation: crm-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes crm-dialog-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .crm-dialog[open] { animation: none; }
+}
+
+/* ---------- ОСВ ---------- */
+
+.crm-osv-account { min-width: 260px; }
+.crm-osv td.crm-num, .crm-osv th.crm-num { min-width: 108px; }
+@media (max-width: 640px) {
+  /* Закреплённая колонка не должна съедать экран: название счёта под кодом и уже */
+  .crm-osv-account { min-width: 132px; max-width: 132px; }
+  .crm-root .crm-osv-name { display: block; font-size: 12px; line-height: 16px; color: var(--crm-text-2); }
+}

@@ -188,3 +188,18 @@ Click-to-WhatsApp click id, пишется только на первое соо
 `audit_2026_11_02_wallet_invoices.sql` (02–03.11.2026, пункты 1–4 и 6 аудита; применено через MCP по слову основателя) — защищённое списание кошелька `debit_wallet_balance_guarded` (NULL при нехватке; только траты на проверки цен и ИИ-ответы, комиссия по-прежнему может уйти в минус), закрыт доступ к legacy-функции, 3 индекса на `invoices`, уникальный `invoices_user_number_uniq`, колонки `invoices.knp` / `invoices.vat_type` с проверками формата. Код — `src/lib/kaspiPay/wallet.ts`, `src/lib/invoiceTax.ts`.
 
 `audit_2026_11_03_referral_limits.sql` (03.11.2026, пункт 5 аудита; применено через MCP по слову основателя, проверено: 25 случаев в откатываемой транзакции + чтение живых определений) — рефералы нельзя фармить: `claim_referral_bonus` даёт бонус только аккаунту не старше 2 суток, `credit_referrer_bonus` — не больше чем за 10 засчитанных друзей (оба с защитой `p_days between 1 and 90`). Триггер `protect_profile_privileged_columns` теперь защищает ещё `created_at`, `referral_count`, `referral_code` (раньше пользователь мог править их сам запросом к своей строке и обходить оба правила). Числа 7 / 10 / 2 дублируются в `src/lib/referral.ts`, тест `referral.test.ts` сверяет их с этим файлом. Исходники двух функций раньше жили только в базе. Ручная правка защищённых колонок из SQL Editor/MCP молча откатывается (роль не service_role), править нужно ключом service_role через API.
+
+## CRM, этап 1а (30.11.2026)
+
+Порядок применения в SQL Editor: `crm_01_core.sql`, затем `crm_02_refs.sql`, `crm_03_ledger.sql` и последним `salon_slug_reserve_crm.sql`. **Сначала SQL, потом деплой**: без таблиц кабинет /crm покажет «не удалось загрузить». Продукт виден только админам (`profiles.is_admin`), остальных он не касается.
+
+- `crm_01_core.sql`: организации, участники и роли, проверки доступа (RLS), общие стражи строк.
+- `crm_02_refs.sql`: план счетов (приказ МФ РК №185), единицы, склады, контрагенты, номенклатура и `crm_bootstrap()`, который создаёт организацию из реквизитов профиля при первом входе.
+- `crm_03_ledger.sql`: документы, строки, книга проводок, закрытие периода и функции учёта. Проводить (`crm_apply_posting`) и отменять проведение (`crm_unpost`) может только сервер с service_role; черновик сохраняет сам пользователь одной транзакцией (`crm_save_draft`).
+- `salon_slug_reserve_crm.sql`: резервирует поддомен `crm` (единственная правка вне таблиц `crm_*`). До применения `select id from salon_sites where slug='crm';` должно вернуть пусто.
+
+Откат в обратном порядке: ограничение slug (запрос записан в самом файле), затем `crm_03_ledger_rollback.sql`, `crm_02_refs_rollback.sql`, `crm_01_core_rollback.sql`. **Откат удаляет все данные CRM.**
+
+Проверка после применения (должно быть `false`): `select has_function_privilege('authenticated', 'public.crm_apply_posting(uuid,int,jsonb,text,uuid,text,jsonb)', 'execute');`
+
+Тесты миграций на Postgres в памяти: `npx vitest run src/lib/crm --no-file-parallelism` (без флага четыре базы сразу могут занять всю память).
