@@ -4,9 +4,12 @@
 // Здесь и на страницах CRM запрещены h2/h3, font-bold/semibold/medium на span и div, text-white,
 // bg-white, text-gray-*, border-b и порталы в body (план этапа 1а, D3).
 
+import { usePathname } from 'next/navigation'
 import { useEffect, useId, useRef } from 'react'
+import { useLanguage } from '@/components/LanguageProvider'
 import PageContainer from '@/components/PageContainer'
 import PageHeader from '@/components/PageHeader'
+import { crmLinks } from '@/components/SiteNav'
 import Skeleton from '@/components/Skeleton'
 import type { KgdRisk } from '@/lib/crm/kgdRisk'
 import { formatMoney } from '@/lib/crm/money'
@@ -29,9 +32,12 @@ export function CrmPage({
   actions?: React.ReactNode
   children: React.ReactNode
 }) {
+  const { lang } = useLanguage()
+  const crumb = useCrumb(lang)
   return (
     <main className="crm-main">
       <PageContainer variant="full" className="crm-wide">
+        {crumb && <div className="crm-crumb">{crumb}</div>}
         <PageHeader
           title={title}
           subtitle={subtitle}
@@ -47,22 +53,34 @@ export function CrmPage({
   )
 }
 
+/** Группа меню над заголовком страницы («Учёт», «Продажи и клиенты»): та же, что в левом меню. */
+function useCrumb(lang: Lang): string | null {
+  const path = usePathname()
+  const link = crmLinks
+    .filter((l) => !l.soon && (path === l.href || path.startsWith(`${l.href}/`)))
+    .sort((a, b) => b.href.length - a.href.length)[0]
+  return link ? link.group[lang] : null
+}
+
 export function Panel({
   title,
   aside,
   children,
   className = '',
+  caps = false,
 }: {
   title?: React.ReactNode
   aside?: React.ReactNode
   children: React.ReactNode
   className?: string
+  /** заголовок прописными, как у разделов рабочего стола */
+  caps?: boolean
 }) {
   return (
     <section className={`crm-panel ${className}`}>
       {title && (
         <div className="crm-panel-head">
-          <div className="crm-h2">{title}</div>
+          <div className={caps ? 'crm-h2 crm-caps' : 'crm-h2'}>{title}</div>
           {aside}
         </div>
       )}
@@ -324,7 +342,7 @@ export function monthLabel(ym: string, lang: Lang): string {
 const MONTHS_BACK = 36
 
 /** Последние три года, следующий месяц и выбранный месяц, даже если он старше. */
-function monthOptions(current: string, selected: string): string[] {
+export function monthOptions(current: string, selected: string): string[] {
   const list = Array.from({ length: MONTHS_BACK + 2 }, (_, i) => shiftMonth(current, 1 - i))
   if (selected && !list.includes(selected)) list.push(selected)
   return list.sort().reverse()

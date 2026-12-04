@@ -1,6 +1,7 @@
 'use client'
 // Номенклатура: товары, материалы, продукция и услуги.
 
+import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
 import { useLanguage } from '@/components/LanguageProvider'
 import LoadErrorCard from '@/components/LoadErrorCard'
@@ -28,7 +29,14 @@ export default function ItemsPage() {
     const [items, units] = await Promise.all([listItems(org.id), listUnits(org.id)])
     return { items, units }
   })
-  const [query, setQuery] = useState('')
+  // Поиск из адреса (?q=): так открывает строку быстрый переход Ctrl K, в том числе с этой же страницы
+  const qParam = useSearchParams().get('q') ?? ''
+  const [seenParam, setSeenParam] = useState(qParam)
+  const [query, setQuery] = useState(qParam)
+  if (qParam !== seenParam) {
+    setSeenParam(qParam)
+    setQuery(qParam)
+  }
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<string | null>(null)
   const t = CRM_TEXT[lang].items

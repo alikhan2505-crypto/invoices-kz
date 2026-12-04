@@ -41,6 +41,8 @@ export interface CrmLedgerText {
     filterStatus: string
     allTypes: string
     allStatuses: string
+    counterpartyFilter: string
+    clearCounterparty: string
     emptyTitle: string
     emptyText: string
     noNumber: string
@@ -194,6 +196,8 @@ export const CRM_LEDGER_TEXT: Record<Lang, CrmLedgerText> = {
       filterStatus: 'Состояние',
       allTypes: 'Все виды',
       allStatuses: 'Все состояния',
+      counterpartyFilter: 'Контрагент: {name}',
+      clearCounterparty: 'Все контрагенты',
       emptyTitle: 'Документов пока нет',
       emptyText: 'Начните с ввода остатков, затем вводите поступления и реализации.',
       noNumber: 'без номера',
@@ -393,6 +397,8 @@ export const CRM_LEDGER_TEXT: Record<Lang, CrmLedgerText> = {
       filterStatus: 'Күйі',
       allTypes: 'Барлық түрлер',
       allStatuses: 'Барлық күйлер',
+      counterpartyFilter: 'Контрагент: {name}',
+      clearCounterparty: 'Барлық контрагенттер',
       emptyTitle: 'Әзірге құжат жоқ',
       emptyText: 'Қалдықтарды енгізуден бастаңыз, содан кейін түсімдер мен өткізулерді енгізіңіз.',
       noNumber: 'нөмірсіз',
@@ -592,6 +598,8 @@ export const CRM_LEDGER_TEXT: Record<Lang, CrmLedgerText> = {
       filterStatus: 'Status',
       allTypes: 'All types',
       allStatuses: 'All statuses',
+      counterpartyFilter: 'Counterparty: {name}',
+      clearCounterparty: 'All counterparties',
       emptyTitle: 'No documents yet',
       emptyText: 'Start with opening balances, then enter receipts and sales.',
       noNumber: 'no number',

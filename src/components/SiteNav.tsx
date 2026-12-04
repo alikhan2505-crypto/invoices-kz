@@ -115,13 +115,33 @@ const cfoLinks: { href: string; label: LocalizedLabel; family?: LocalizedLabel }
 
 // CRM, этап 1а (29.11.2026, только админы). Разделы-родители (/crm/refs, /crm/ledger,
 // /crm/accounting) отдают редирект на первую страницу, поэтому в меню сразу она.
-// Пункты добавляются на этапе 1б вместе со страницами и редиректами next.config.
-const crmLinks: { href: string; label: LocalizedLabel }[] = [
-  { href: '/crm/desk', label: { ru: 'Рабочий стол', kk: 'Жұмыс үстелі', en: 'Desk' } },
-  { href: '/crm/counterparties', label: { ru: 'Контрагенты', kk: 'Контрагенттер', en: 'Counterparties' } },
-  { href: '/crm/refs/items', label: { ru: 'Номенклатура', kk: 'Номенклатура', en: 'Items' } },
-  { href: '/crm/ledger/documents', label: { ru: 'Документы', kk: 'Құжаттар', en: 'Documents' } },
-  { href: '/crm/accounting/osv', label: { ru: 'ОСВ', kk: 'Айналым-сальдо ведомосі', en: 'Trial balance' } },
+// group: заголовок группы в левом меню ProductShell (как в эскизе CRM, 04.12.2026). Пункты soon
+// показывают разделы следующих этапов серыми и не ведут никуда; страницы появятся вместе с этапами.
+// kk-названия групп ждут вычитки основателя.
+const CRM_GROUP: Record<'main' | 'sales' | 'ledger' | 'docflow' | 'tasks' | 'payroll' | 'data' | 'auto', LocalizedLabel> = {
+  main: { ru: 'Главное', kk: 'Басты', en: 'Main' },
+  sales: { ru: 'Продажи и клиенты', kk: 'Сатылым және клиенттер', en: 'Sales and clients' },
+  ledger: { ru: 'Учёт', kk: 'Есеп', en: 'Accounting' },
+  docflow: { ru: 'Документооборот', kk: 'Құжат айналымы', en: 'Document flow' },
+  tasks: { ru: 'Задачи и проекты', kk: 'Тапсырмалар мен жобалар', en: 'Tasks and projects' },
+  payroll: { ru: 'Персонал и производство', kk: 'Персонал және өндіріс', en: 'People and production' },
+  data: { ru: 'Данные', kk: 'Деректер', en: 'Data' },
+  auto: { ru: 'Автоматизация', kk: 'Автоматтандыру', en: 'Automation' },
+}
+
+export const crmLinks: { href: string; label: LocalizedLabel; group: LocalizedLabel; soon?: boolean }[] = [
+  { href: '/crm/desk', group: CRM_GROUP.main, label: { ru: 'Рабочий стол', kk: 'Жұмыс үстелі', en: 'Desk' } },
+  { href: '/crm/counterparties', group: CRM_GROUP.sales, label: { ru: 'Контрагенты', kk: 'Контрагенттер', en: 'Counterparties' } },
+  { href: '/crm/soon/deals', group: CRM_GROUP.sales, soon: true, label: { ru: 'Сделки и воронка', kk: 'Мәмілелер мен воронка', en: 'Deals and pipeline' } },
+  { href: '/crm/ledger/documents', group: CRM_GROUP.ledger, label: { ru: 'Документы', kk: 'Құжаттар', en: 'Documents' } },
+  { href: '/crm/refs/items', group: CRM_GROUP.ledger, label: { ru: 'Номенклатура', kk: 'Номенклатура', en: 'Items' } },
+  { href: '/crm/accounting/osv', group: CRM_GROUP.ledger, label: { ru: 'ОСВ', kk: 'Айналым-сальдо ведомосі', en: 'Trial balance' } },
+  { href: '/crm/soon/edo', group: CRM_GROUP.docflow, soon: true, label: { ru: 'ЭДО и подпись ЭЦП', kk: 'ЭҚА және ЭЦҚ қолтаңбасы', en: 'E-documents and signing' } },
+  { href: '/crm/soon/tasks', group: CRM_GROUP.tasks, soon: true, label: { ru: 'Задачи', kk: 'Тапсырмалар', en: 'Tasks' } },
+  { href: '/crm/soon/payroll', group: CRM_GROUP.payroll, soon: true, label: { ru: 'Зарплата и кадры', kk: 'Жалақы және кадрлар', en: 'Payroll and HR' } },
+  { href: '/crm/soon/production', group: CRM_GROUP.payroll, soon: true, label: { ru: 'Производство', kk: 'Өндіріс', en: 'Production' } },
+  { href: '/crm/soon/1c', group: CRM_GROUP.data, soon: true, label: { ru: 'Обмен с 1С', kk: '1С-пен алмасу', en: '1C exchange' } },
+  { href: '/crm/soon/agents', group: CRM_GROUP.auto, soon: true, label: { ru: 'ИИ-агенты', kk: 'ЖИ-агенттер', en: 'AI agents' } },
 ]
 
 // Second-row sub-navigation (2026-08-20, founder: dropdowns were "тяжело
@@ -132,7 +152,7 @@ const crmLinks: { href: string; label: LocalizedLabel }[] = [
 // to the section.
 export type Section = {
   key: 'invoices' | 'kaspiApi' | 'kaspiShop' | 'aiAgent' | 'wildberries' | 'cfo' | 'crm'
-  links: { href: string; label: LocalizedLabel; family?: LocalizedLabel; soon?: boolean; more?: boolean }[]
+  links: { href: string; label: LocalizedLabel; family?: LocalizedLabel; soon?: boolean; more?: boolean; group?: LocalizedLabel }[]
   adminOnly: boolean
   // Unlocked for an active Pro plan too, not just admins (2026-09-02
   // AI-агент, 2026-09-03 Kaspi Bot) -- only meaningful when adminOnly is

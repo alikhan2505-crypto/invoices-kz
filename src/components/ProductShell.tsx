@@ -1,5 +1,5 @@
 'use client'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useLanguage, type Lang } from '@/components/LanguageProvider'
 import { SECTIONS } from '@/components/SiteNav'
@@ -177,7 +177,42 @@ export default function ProductShell({ product, children }: { product: ProductKe
       ? <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: 'var(--nav-border)' }} aria-hidden="true" />
       : <span className="shell-dot" data-state={dotState} title={dotTitle} role="img" aria-label={dotTitle} />
 
-  const renderLink = (l: (typeof links)[number]) => {
+  // Меню с группами (CRM, 04.12.2026): заголовок перед первой ссылкой группы, пункты «скоро» видны
+  // серыми и никуда не ведут. Разбиение на «Ещё» здесь не нужно: порядок задаёт сам список.
+  const grouped = links.some((l) => l.group)
+  const renderGrouped = () => {
+    let prev: string | null = null
+    return links.map((l) => {
+      const g = l.group?.[lang] ?? null
+      const head = g !== null && g !== prev
+        ? (
+          <p className="px-3 pt-3 pb-1 text-[11px] font-semibold uppercase" style={{ color: 'var(--nav-text-secondary)', letterSpacing: '0.08em' }}>
+            {g}
+          </p>
+        )
+        : null
+      prev = g
+      return (
+        <Fragment key={l.href}>
+          {head}
+          {l.soon ? (
+            <span
+              aria-disabled="true"
+              className="flex items-center gap-2 min-h-[40px] lg:min-h-[34px] px-3 rounded-xl text-[14px] lg:text-[13px] font-medium mb-0.5 cursor-default"
+              style={{ color: 'var(--nav-text-muted)' }}
+            >
+              <span className="flex-1 min-w-0 truncate" style={{ opacity: 0.75 }}>{l.label[lang]}</span>
+              <span className="flex-shrink-0 rounded px-1.5 text-[10px] font-semibold uppercase leading-[18px]" style={{ background: 'var(--nav-surface-glass)', color: 'var(--nav-text-secondary)', letterSpacing: '0.04em' }}>
+                {t.soon}
+              </span>
+            </span>
+          ) : renderLink(l, true)}
+        </Fragment>
+      )
+    })
+  }
+
+  const renderLink = (l: (typeof links)[number], dense = false) => {
     const active = l.href === bestMatch
     // Link, а не <a>: переход между разделами без перезагрузки страницы: меню и шапка остаются, меняется только правая часть.
     const countKey = product === 'kaspiShop' ? menuCountKeyForHref(l.href) : null
@@ -189,7 +224,7 @@ export default function ProductShell({ product, children }: { product: ProductKe
         data-tour={l.href.slice(1).replace(/\//g, '-')}
         onClick={() => setOpen(false)}
         aria-current={active ? 'page' : undefined}
-        className="flex items-center gap-2 min-h-[40px] px-3 rounded-xl text-[14px] font-medium mb-0.5 transition-colors"
+        className={`flex items-center gap-2 min-h-[40px] px-3 rounded-xl text-[14px] font-medium mb-0.5 transition-colors ${dense ? 'lg:min-h-[34px] lg:text-[13px]' : ''}`}
         style={{
           background: active ? 'var(--nav-accent-soft, var(--nav-surface-glass))' : 'transparent',
           color: active ? 'var(--nav-accent)' : 'var(--nav-text-secondary)',
@@ -247,8 +282,8 @@ export default function ProductShell({ product, children }: { product: ProductKe
       </div>
 
       <nav aria-label={def.name} className="flex-1 min-h-0 overflow-y-auto hide-scrollbar px-2 pb-3">
-        {split.primary.map(renderLink)}
-        {split.more.length > 0 && (
+        {grouped ? renderGrouped() : split.primary.map((l) => renderLink(l))}
+        {!grouped && split.more.length > 0 && (
           <>
             <button
               type="button"
@@ -261,7 +296,7 @@ export default function ProductShell({ product, children }: { product: ProductKe
               <span>{t.more}</span>
               <span aria-hidden="true" style={{ display: 'inline-flex', transform: moreOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms' }}><Chevron /></span>
             </button>
-            {moreOpen && <div id="shell-more-links">{split.more.map(renderLink)}</div>}
+            {moreOpen && <div id="shell-more-links">{split.more.map((l) => renderLink(l))}</div>}
           </>
         )}
       </nav>

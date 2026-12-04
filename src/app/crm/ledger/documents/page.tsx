@@ -14,10 +14,11 @@ import { almatyMonth } from '@/lib/crm/period'
 import type { CrmDocType } from '@/lib/crm/types'
 import { CRM_TEXT, fill } from '@/lib/i18n/crm'
 import { CRM_LEDGER_TEXT } from '@/lib/i18n/crmLedger'
-import { CrmPage, EmptyState, Field, MONTH_RE, MonthPicker, NoRights, TableSkeleton } from '../../ui'
+import { Badge, CrmPage, EmptyState, Field, MONTH_RE, MonthPicker, NoRights, QuietButton, TableSkeleton } from '../../ui'
 import DocumentsTable from './DocumentsTable'
 
 const TYPES: readonly CrmDocType[] = ['opening_balance', 'receipt', 'sale']
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const STATUSES: readonly DocStatus[] = ['draft', 'posted', 'marked_deleted']
 
 export default function DocumentsPage() {
@@ -34,7 +35,9 @@ export default function DocumentsPage() {
   const status = STATUSES.find((v) => v === params.get('status'))
   const monthParam = params.get('month') ?? ''
   const month = MONTH_RE.test(monthParam) ? monthParam : ''
-  const filtered = Boolean(type || status || month)
+  const cpParam = params.get('cp') ?? ''
+  const counterpartyId = UUID_RE.test(cpParam) ? cpParam : ''
+  const filtered = Boolean(type || status || month || counterpartyId)
 
   const setFilter = (name: string, value: string) => {
     const next = new URLSearchParams(params.toString())
@@ -44,10 +47,16 @@ export default function DocumentsPage() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
   }
 
-  const key = access.readLedger ? ['documents', org.id, type, status, month].join('|') : null
+  const key = access.readLedger ? ['documents', org.id, type, status, month, counterpartyId].join('|') : null
   const { state, retry } = useLoad(key, async () => {
-    const documents = await listDocuments(org.id, { type, status, month: month || undefined })
-    const names = await fetchNames('crm_counterparties', org.id, documents.map((d) => d.counterpartyId))
+    const documents = await listDocuments(org.id, {
+      type,
+      status,
+      month: month || undefined,
+      counterpartyId: counterpartyId || undefined,
+    })
+    // Название выбранного контрагента нужно и тогда, когда документов у него нет
+    const names = await fetchNames('crm_counterparties', org.id, [counterpartyId || null, ...documents.map((d) => d.counterpartyId)])
     return { documents, names }
   })
 
@@ -91,6 +100,14 @@ export default function DocumentsPage() {
               <span className="crm-muted" role="status">{fill(common.count, { n: state.data.documents.length })}</span>
             )}
           </div>
+          {counterpartyId && state.status === 'ready' && (
+            <div className="crm-actions">
+              <Badge tone="accent">
+                {fill(t.journal.counterpartyFilter, { name: state.data.names.get(counterpartyId) ?? '?' })}
+              </Badge>
+              <QuietButton onClick={() => setFilter('cp', '')}>{t.journal.clearCounterparty}</QuietButton>
+            </div>
+          )}
 
           {state.status === 'loading' && <TableSkeleton />}
           {state.status === 'error' && <LoadErrorCard onRetry={retry} />}

@@ -2,7 +2,7 @@
 // Вход в кабинет CRM: сессия, шлюз админа, организация, роли и план счетов. Страницы ниже
 // получают готовый контекст и никогда не видят наполовину загруженное состояние.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLanguage } from '@/components/LanguageProvider'
 import LoadErrorCard from '@/components/LoadErrorCard'
@@ -11,11 +11,32 @@ import { supabase } from '@/lib/supabase'
 import { setPostLoginRedirect } from '@/lib/postLoginRedirect'
 import { bootstrap, listAccounts, listOrgs, myRoles } from '@/lib/crm/client/data'
 import { CrmContext, type CrmContextValue } from '@/lib/crm/client/useCrm'
-import type { Lang } from '@/lib/crm/types'
+import { almatyMonth } from '@/lib/crm/period'
 import { CRM_TEXT } from '@/lib/i18n/crm'
-import { EmptyState, Mono } from './ui'
+import { CommandPalette, CrmStatusBar, CrmTopBar, useSearchShortcut } from './CrmChrome'
+import { EmptyState, MONTH_RE } from './ui'
 
 const ACTIVE_ORG_KEY = 'crm_active_org'
+const PERIOD_KEY = 'crm_period'
+
+/** Рабочий период живёт до закрытия вкладки: завтра человек начнёт с текущего месяца. */
+function readPeriod(): string {
+  try {
+    const v = sessionStorage.getItem(PERIOD_KEY)
+    if (v && MONTH_RE.test(v)) return v
+  } catch {
+    // приватный режим: текущий месяц
+  }
+  return almatyMonth(new Date())
+}
+
+function writePeriod(ym: string) {
+  try {
+    sessionStorage.setItem(PERIOD_KEY, ym)
+  } catch {
+    // период запомнится только до перезагрузки
+  }
+}
 
 function readActiveOrg(): string | null {
   try {
@@ -37,7 +58,7 @@ type Entrance =
   | { status: 'redirect'; to: '/login' | '/products' }
   | { status: 'error' }
   | { status: 'noOrg' }
-  | { status: 'ready'; data: Omit<CrmContextValue, 'setActiveOrg'> }
+  | { status: 'ready'; data: Omit<CrmContextValue, 'setActiveOrg' | 'period' | 'setPeriod'> }
 
 /** Весь вход целиком: повтор и смена организации заново проверяют и сессию, и доступ. */
 async function enter(preferredOrg: string | null): Promise<Entrance> {
@@ -64,6 +85,12 @@ export default function CrmWorkspace({ children }: { children: React.ReactNode }
   // ответ старой (сменили организацию, нажали «Повторить») не перекроет новую.
   const [attempt, setAttempt] = useState<{ orgId: string | null }>({ orgId: null })
   const [settled, setSettled] = useState<{ attempt: object; result: Entrance } | null>(null)
+  // На сервере null: sessionStorage есть только в браузере. Расхождения при гидрации нет, потому что
+  // до готовности входа (он идёт только в браузере) на экране заставка, а не период
+  const [period, setPeriodState] = useState<string | null>(() => (typeof window === 'undefined' ? null : readPeriod()))
+  const [searchOpen, setSearchOpen] = useState(false)
+  const openSearch = useCallback(() => setSearchOpen(true), [])
+  useSearchShortcut(openSearch)
 
   useEffect(() => {
     let alive = true
@@ -101,15 +128,23 @@ export default function CrmWorkspace({ children }: { children: React.ReactNode }
 
   const value = useMemo<CrmContextValue | null>(
     () =>
-      data && {
-        ...data,
-        setActiveOrg: (id) => {
-          if (id === data.org.id || !data.orgs.some((o) => o.id === id)) return
-          writeActiveOrg(id)
-          setAttempt({ orgId: id })
-        },
-      },
-    [data],
+      data && period
+        ? {
+          ...data,
+          setActiveOrg: (id) => {
+            if (id === data.org.id || !data.orgs.some((o) => o.id === id)) return
+            writeActiveOrg(id)
+            setAttempt({ orgId: id })
+          },
+          period,
+          setPeriod: (ym) => {
+            if (!MONTH_RE.test(ym)) return
+            writePeriod(ym)
+            setPeriodState(ym)
+          },
+        }
+        : null,
+    [data, period],
   )
 
   if (result?.status === 'error') {
@@ -127,32 +162,13 @@ export default function CrmWorkspace({ children }: { children: React.ReactNode }
 
   return (
     <CrmContext.Provider value={value}>
-      <OrgBar value={value} lang={lang} />
-      {/* key: при смене организации страница начинает с чистого состояния */}
-      <div key={value.org.id}>{children}</div>
+      <div className="crm-workspace">
+        <CrmTopBar value={value} lang={lang} onSearch={openSearch} />
+        {/* key: при смене организации страница начинает с чистого состояния */}
+        <div key={value.org.id} className="crm-workspace-body">{children}</div>
+        <CrmStatusBar value={value} lang={lang} />
+      </div>
+      {searchOpen && <CommandPalette value={value} lang={lang} onClose={() => setSearchOpen(false)} />}
     </CrmContext.Provider>
-  )
-}
-
-function OrgBar({ value, lang }: { value: CrmContextValue; lang: Lang }) {
-  const t = CRM_TEXT[lang].workspace
-  return (
-    <div className="crm-orgbar">
-      {value.orgs.length > 1 ? (
-        <select
-          aria-label={t.org}
-          value={value.org.id}
-          onChange={(e) => value.setActiveOrg(e.target.value)}
-          className="crm-input"
-        >
-          {value.orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
-      ) : (
-        <span className="crm-text crm-strong">{value.org.name}</span>
-      )}
-      {value.org.bin && (
-        <span className="crm-muted">{t.bin} <Mono>{value.org.bin}</Mono></span>
-      )}
-    </div>
   )
 }

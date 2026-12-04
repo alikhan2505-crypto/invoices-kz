@@ -237,17 +237,170 @@
 .crm-root :is(a, button, summary):focus-visible,
 .crm-dialog:focus-visible { outline: 2px solid var(--crm-accent); outline-offset: 1px; }
 
-/* ---------- Организация ---------- */
+/* ---------- Рабочая рамка: верхняя строка, строка состояния (эскиз 04.12.2026) ---------- */
 
-.crm-orgbar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
-  min-height: 40px; padding: 6px 16px;
-  border-block-end: 1px solid var(--crm-border);
-  background: var(--crm-chrome);
+/* Карточка каркаса на десктопе фиксированной высоты: рамка растягивается на неё, строка состояния
+   прижата к низу, а при длинной странице прилипает к нижнему краю карточки */
+.crm-workspace { display: flex; flex-direction: column; min-height: 100%; }
+.crm-workspace-body { flex: 1 0 auto; }
+
+.crm-topbar {
+  display: grid; align-items: center; gap: 8px 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "org org" "search period";
+  min-height: 52px; padding: 8px 16px;
+  background: var(--crm-chrome); border-block-end: 1px solid var(--crm-border);
 }
-@media (min-width: 1024px) { .crm-orgbar { padding-inline: 24px; } }
-@media (min-width: 1536px) { .crm-orgbar { padding-inline: 32px; } }
-.crm-orgbar select { width: auto; max-width: 100%; }
+@media (min-width: 900px) {
+  .crm-topbar { grid-template-columns: minmax(0, 1fr) minmax(240px, 440px) auto; grid-template-areas: "org search period"; }
+}
+@media (min-width: 1024px) {
+  .crm-topbar { position: sticky; top: 0; z-index: 20; padding-inline: 24px; }
+}
+@media (min-width: 1536px) { .crm-topbar { padding-inline: 32px; } }
+.crm-topbar-org { grid-area: org; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
+.crm-root .crm-topbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.crm-root .crm-topbar .crm-topbar-select { width: auto; max-width: 100%; height: 32px; font-weight: 600; }
+.crm-topbar-period { grid-area: period; display: flex; align-items: center; gap: 8px; }
+.crm-root .crm-search-trigger {
+  grid-area: search; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 34px;
+  padding: 0 6px 0 10px; border: 1px solid var(--crm-border-strong); border-radius: 4px;
+  background: var(--crm-field); color: var(--crm-text-2); font-size: 13px; line-height: 18px; text-align: start;
+  touch-action: manipulation;
+}
+@media (hover: hover) { .crm-root .crm-search-trigger:hover { border-color: var(--crm-accent); } }
+.crm-search-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-search-short { display: none; flex: 1 1 auto; }
+.crm-root .crm-kbd {
+  flex: none; padding: 1px 6px; border: 1px solid var(--crm-border-strong); border-radius: 3px;
+  background: var(--crm-pane); color: var(--crm-text-2);
+  font-family: var(--font-crm-mono), ui-monospace, monospace; font-size: 11px; line-height: 16px;
+}
+@media (max-width: 640px) {
+  .crm-search-label, .crm-kbd { display: none; }
+  .crm-search-short { display: inline; }
+  .crm-root .crm-search-trigger, .crm-root .crm-topbar .crm-topbar-select { height: 44px; }
+}
+
+.crm-statusbar { display: none; }
+@media (min-width: 1024px) {
+  .crm-root .crm-statusbar {
+    position: sticky; bottom: 0; z-index: 20;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 20px;
+    min-height: 30px; padding: 5px 24px;
+    background: var(--crm-chrome); border-block-start: 1px solid var(--crm-border);
+    font-size: 12px; line-height: 18px; color: var(--crm-text);
+  }
+  .crm-root .crm-statusbar-key, .crm-root .crm-statusbar-end { color: var(--crm-text-2); }
+  .crm-statusbar-end { margin-inline-start: auto; }
+}
+@media (min-width: 1536px) { .crm-root .crm-statusbar { padding-inline: 32px; } }
+
+/* Группа меню над заголовком страницы */
+.crm-root .crm-crumb { margin-block-end: 2px; font-size: 12px; line-height: 18px; color: var(--crm-text-2); }
+
+/* ---------- Быстрый переход (Ctrl K) ---------- */
+
+.crm-palette { display: flex; flex-direction: column; gap: 10px; }
+.crm-palette-list { margin: 0; padding: 0; list-style: none; max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.crm-root .crm-palette-head {
+  padding: 10px 8px 4px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--crm-text-2);
+}
+.crm-palette-item {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px;
+  min-height: 36px; padding: 8px; border-radius: 4px; cursor: pointer;
+}
+.crm-palette-item[data-active="true"] { background: var(--crm-selected); }
+.crm-palette-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-palette-hint { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crm-palette-foot { margin: 0; }
+@media (max-width: 640px), (pointer: coarse) { .crm-palette-item { min-height: 44px; } }
+
+/* ---------- Рабочий стол ---------- */
+
+.crm-root .crm-caps { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.crm-desk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Шесть плиток: 2 на телефоне, 3 на ноутбуке, 6 в ряд на широком экране */
+.crm-kpis.crm-kpis--six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.crm-kpis--six > .crm-kpi { grid-column: auto; }
+@media (min-width: 768px) { .crm-kpis.crm-kpis--six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1440px) { .crm-kpis.crm-kpis--six { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.crm-root .crm-kpi-label {
+  font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--crm-text-2);
+}
+.crm-root .crm-kpi-sub { margin-block-start: 2px; font-size: 12px; line-height: 18px; color: var(--crm-text-2); }
+.crm-root .crm-kpi-value[data-tone="bad"] { color: var(--crm-negative); }
+.crm-root .crm-kpi-value[data-tone="ok"] { color: var(--crm-positive); }
+.crm-root .crm-kpi-value[data-tone="warn"] { color: var(--crm-warning); }
+.crm-root .crm-kpi-value[data-tone="accent"] { color: var(--crm-accent); }
+
+.crm-grid-2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1180px) { .crm-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Требует внимания */
+.crm-attn { margin: 0; padding: 0; list-style: none; }
+.crm-attn > li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 4px 12px;
+  padding: 12px; border-block-start: 1px solid var(--crm-border);
+}
+.crm-attn > li:first-child { border-block-start: 0; }
+.crm-attn > li > .crm-badge { margin-block-start: 1px; }
+.crm-root .crm-attn-title { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--crm-text); }
+.crm-root .crm-attn-text { font-size: 12px; line-height: 18px; color: var(--crm-text-2); }
+.crm-attn-empty { padding: 16px 12px; }
+@media (max-width: 640px) {
+  .crm-attn > li { grid-template-columns: auto minmax(0, 1fr); }
+  .crm-attn > li > :last-child:not(:nth-child(2)) { grid-column: 2; justify-self: start; }
+}
+
+/* График выручки: один ряд, поэтому без легенды; текущий месяц акцентом, остальные нейтральные */
+.crm-panel--chart { display: flex; flex-direction: column; }
+.crm-chart { flex: 1 1 auto; display: flex; align-items: stretch; gap: 10px; min-height: 200px; padding: 28px 16px 0; }
+.crm-bar-col { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; outline: none; }
+.crm-bar-track { flex: 1 1 auto; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.crm-root .crm-bar-value {
+  margin-block-end: 4px; font-family: var(--font-crm-mono), ui-monospace, monospace; font-size: 12px; line-height: 16px;
+  color: var(--crm-text-2); white-space: nowrap;
+}
+.crm-root .crm-bar-col[data-current="true"] .crm-bar-value { color: var(--crm-text); font-weight: 600; }
+.crm-bar {
+  width: 100%; max-width: 56px; min-height: 2px; border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--crm-text-2) 55%, var(--crm-pane));
+}
+.crm-bar-col[data-current="true"] .crm-bar { background: var(--crm-accent); }
+.crm-root .crm-bar-month { padding: 6px 0 8px; font-size: 12px; line-height: 16px; color: var(--crm-text-2); border-block-start: 1px solid var(--crm-border); width: 100%; text-align: center; }
+.crm-root .crm-bar-tip {
+  position: absolute; inset-block-start: -6px; inset-inline-start: 50%; z-index: 3; transform: translate(-50%, -100%);
+  padding: 6px 8px; border-radius: 4px; border: 1px solid var(--crm-border-strong);
+  background: var(--crm-pane); color: var(--crm-text); font-size: 12px; line-height: 16px; white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); pointer-events: none; display: none;
+}
+/* У крайних столбцов подсказка прижата к краю, иначе выходит за панель и экран */
+.crm-bar-col[data-edge="start"] .crm-bar-tip { inset-inline-start: 0; transform: translateY(-100%); }
+.crm-bar-col[data-edge="end"] .crm-bar-tip { inset-inline-start: auto; inset-inline-end: 0; transform: translateY(-100%); }
+.crm-bar-col:hover .crm-bar-tip, .crm-bar-col:focus-visible .crm-bar-tip { display: block; }
+.crm-bar-col:focus-visible .crm-bar { outline: 2px solid var(--crm-accent); outline-offset: 2px; }
+.crm-root .crm-chart-note { padding: 4px 16px 14px; font-size: 13px; line-height: 20px; color: var(--crm-text); }
+.crm-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Меню «Создать документ» */
+.crm-menu { position: relative; }
+.crm-menu > summary { list-style: none; }
+.crm-menu > summary::-webkit-details-marker { display: none; }
+.crm-menu-list {
+  position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 4px); z-index: 30; min-width: 220px;
+  margin: 0; padding: 4px; list-style: none; border: 1px solid var(--crm-border-strong); border-radius: 6px;
+  background: var(--crm-pane); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+.crm-root .crm-menu-list a {
+  display: flex; align-items: center; min-height: 36px; padding: 6px 10px; border-radius: 4px;
+  font-size: 13px; line-height: 18px; color: var(--crm-text);
+}
+.crm-root .crm-menu-list a:hover, .crm-root .crm-menu-list a:focus-visible { background: var(--crm-hover); }
+@media (max-width: 640px), (pointer: coarse) { .crm-root .crm-menu-list a { min-height: 44px; } }
 
 /* PageContainer держит 512px до 1024px; таблицам на планшете нужна вся ширина */
 @media (max-width: 1023px) { .crm-wide { max-width: none; } }

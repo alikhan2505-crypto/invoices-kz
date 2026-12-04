@@ -7,6 +7,7 @@
 
 import { supabase } from '@/lib/supabase'
 import { fromSqlRows, verifyStoredHashes, type BooksCheckResult } from '../booksCheck'
+import type { CounterpartyEntry } from '../desk'
 import { parseKgdRisk } from '../kgdRisk'
 import type { OsvRawRow } from '../osv'
 import { chunk, fetchAllPages, type PageResult } from '../paging'
@@ -290,6 +291,7 @@ export interface DocumentFilter {
   status?: DocStatus
   /** YYYY-MM */
   month?: string
+  counterpartyId?: string
 }
 
 export async function listDocuments(orgId: string, f: DocumentFilter = {}): Promise<CrmDocument[]> {
@@ -297,6 +299,7 @@ export async function listDocuments(orgId: string, f: DocumentFilter = {}): Prom
     let out = q
     if (f.type) out = out.eq('doc_type', f.type)
     if (f.status) out = out.eq('status', f.status)
+    if (f.counterpartyId) out = out.eq('counterparty_id', f.counterpartyId)
     if (f.month) {
       const { from, to } = monthBounds(f.month)
       out = out.gte('period', from).lte('period', to)
@@ -304,6 +307,21 @@ export async function listDocuments(orgId: string, f: DocumentFilter = {}): Prom
     return out.order('doc_date', { ascending: false })
   })
   return rows.map(toDocument)
+}
+
+/** Поиск по номеру документа для быстрого перехода (Ctrl K): последние совпадения сверху. */
+export async function searchDocuments(orgId: string, query: string, limit = 6): Promise<CrmDocument[]> {
+  const q = query.trim()
+  if (!q) return []
+  // %, _ и \ в шаблоне ilike значат своё: экранируем, чтобы искался сам текст
+  const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+  const { data, error } = await crmFrom('crm_documents', orgId, DOC_COLUMNS)
+    .ilike('number', pattern)
+    .order('doc_date', { ascending: false })
+    .order('id')
+    .limit(limit)
+  if (error) fail(error)
+  return ((data ?? []) as unknown as Raw[]).map(toDocument)
 }
 
 export async function getDocument(
@@ -571,6 +589,59 @@ export async function fetchDocumentMovements(
   )
   const codeById = new Map(accounts.map((a) => [a.id, a.code]))
   return movementsFromStored(rows.map((r) => toStored(toGlEntry(r), codeById)))
+}
+
+/** Проводки счёта расчётов (1210, 3310) по дату to включительно: вход для долгов по контрагентам. */
+export async function fetchCounterpartyEntries(
+  orgId: string,
+  accountId: string,
+  to: string,
+): Promise<CounterpartyEntry[]> {
+  const rows = await listAll<Raw>(
+    'crm_gl_entries',
+    orgId,
+    'id, period, amount::text, account_dr_id, account_cr_id, dr_counterparty_id, cr_counterparty_id',
+    (q) => q.or(`account_dr_id.eq.${accountId},account_cr_id.eq.${accountId}`).lte('period', to),
+  )
+  return rows.map((r) => ({
+    period: r.period as string,
+    amount: r.amount as string,
+    accountDrId: r.account_dr_id as string,
+    accountCrId: r.account_cr_id as string,
+    drCounterpartyId: r.dr_counterparty_id as string | null,
+    crCounterpartyId: r.cr_counterparty_id as string | null,
+  }))
+}
+
+export interface StockBalance {
+  accountCode: string
+  itemId: string
+  warehouseId: string
+  qty: string
+  amount: string
+}
+
+/** Остатки склада на сейчас по позициям (все склады). */
+export async function fetchStockNow(orgId: string, itemIds: readonly string[]): Promise<StockBalance[]> {
+  const out: StockBalance[] = []
+  for (const ids of chunk([...new Set(itemIds)], IDS_PER_REQUEST)) {
+    const rows = await fetchAllPages<Raw>(
+      (from, to) =>
+        supabase
+          .rpc('crm_stock_balances', { p_org: orgId, p_item_ids: ids, p_exclude_recorder: null })
+          .range(from, to) as unknown as PromiseLike<PageResult<Raw>>,
+    )
+    for (const b of rows) {
+      out.push({
+        accountCode: b.account_code as string,
+        itemId: b.item_id as string,
+        warehouseId: b.warehouse_id as string,
+        qty: b.qty as string,
+        amount: b.amount as string,
+      })
+    }
+  }
+  return out
 }
 
 /** Движения счёта за период вместе с шапками документов. */

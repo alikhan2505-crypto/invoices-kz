@@ -2,7 +2,7 @@
 // Оборотно-сальдовая ведомость за месяц. Щелчок по обороту объясняет цифру до строки документа.
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLanguage } from '@/components/LanguageProvider'
 import LoadErrorCard from '@/components/LoadErrorCard'
 import { fetchOsvRaw } from '@/lib/crm/client/data'
@@ -22,14 +22,21 @@ import OsvDrilldown, { type Side } from './OsvDrilldown'
 
 export default function OsvPage() {
   const { lang } = useLanguage()
-  const { org, roles } = useCrm()
+  const { org, roles, period, setPeriod } = useCrm()
   const access = crmAccess(roles)
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
   const [currentMonth] = useState(() => almatyMonth(new Date()))
   const monthParam = params.get('month') ?? ''
-  const month = MONTH_RE.test(monthParam) ? monthParam : currentMonth
+  // Месяц ведомости = рабочий период из верхней строки. Ссылка с ?month= выставляет его и больше не
+  // нужна в адресе, иначе адрес и верхняя строка показывали бы разное
+  useEffect(() => {
+    if (!MONTH_RE.test(monthParam)) return
+    setPeriod(monthParam)
+    router.replace(pathname, { scroll: false })
+  }, [monthParam, setPeriod, router, pathname])
+  const month = MONTH_RE.test(monthParam) ? monthParam : period
   const [selected, setSelected] = useState<{ row: OsvRow; side: Side } | null>(null)
 
   const { state, retry } = useLoad(access.readLedger ? ['osv', org.id, month].join('|') : null, async () => {
@@ -49,7 +56,7 @@ export default function OsvPage() {
               value={month}
               current={currentMonth}
               lang={lang}
-              onChange={(m) => router.replace(`${pathname}?month=${m}`, { scroll: false })}
+              onChange={setPeriod}
             />
             {state.status === 'ready' && state.data.rows.length > 0 && (
               <span role="status">

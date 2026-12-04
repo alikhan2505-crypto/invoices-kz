@@ -71,6 +71,74 @@ export interface CrmText {
     booksNote: string
     problems: string
     openDocument: string
+    /** Рабочий стол по эскизу (04.12.2026). Массивы: формы слова после числа, см. plural() в lib/crm/desk */
+    summaryToday: string
+    summaryQuestions: readonly string[]
+    summaryNone: string
+    summaryTailNow: string
+    summaryTailAt: string
+    create: string
+    kCash: string
+    kCashSub: string
+    kReceivables: string
+    kBuyers: readonly string[]
+    kAged: string
+    kAgedSub: string
+    kAgedNone: string
+    kPayables: string
+    kSuppliers: readonly string[]
+    kStock: string
+    kStockSub: string
+    kProfit: string
+    kProfitSub: string
+    attnTitle: string
+    attnNone: string
+    tagDraft: string
+    tagDebt: string
+    tagRefs: string
+    tagKgd: string
+    tagStock: string
+    draftsTitle: readonly string[]
+    draftsText: string
+    draftsAction: string
+    debtTitle: string
+    debtText: string
+    docsAction: string
+    noBinTitle: readonly string[]
+    noBinText: string
+    kgdRiskTitle: readonly string[]
+    kgdRiskText: string
+    kgdUncheckedTitle: readonly string[]
+    kgdUncheckedText: string
+    cpAction: string
+    stockOutTitle: readonly string[]
+    itemsAction: string
+    chartTitle: string
+    unitMln: string
+    unitThousand: string
+    chartSix: string
+    chartNote: string
+    chartNoteRunning: string
+    chartEmpty: string
+    monthsShort: readonly string[]
+    debtorsTitle: string
+    creditorsTitle: string
+    colCounterparty: string
+    colDebt: string
+    colOldest: string
+    colLastReceipt: string
+    daysAgo: string
+    todayWord: string
+    debtorsEmpty: string
+    creditorsEmpty: string
+    andMore: string
+    debtNote: string
+    stockTitle: string
+    colItem: string
+    colQty: string
+    colValue: string
+    stockEmpty: string
+    stockFoot: string
   }
   cp: {
     title: string
@@ -204,6 +272,73 @@ export const CRM_TEXT: Record<Lang, CrmText> = {
       booksNote: 'Хеш движений сверяется у последних 200 проведённых документов, остальные проверки охватывают всю базу.',
       problems: 'найдено: {n}',
       openDocument: 'документ',
+      summaryToday: 'Сегодня {date}.',
+      summaryQuestions: ['{n} вопрос ждёт решения', '{n} вопроса ждут решения', '{n} вопросов ждут решения'],
+      summaryNone: 'Срочных вопросов нет',
+      summaryTailNow: 'деньги и долги на сегодня ниже.',
+      summaryTailAt: 'деньги и долги на {date} ниже.',
+      create: 'Создать документ',
+      kCash: 'Деньги',
+      kCashSub: 'касса и банк: 1010, 1030',
+      kReceivables: 'Нам должны',
+      kBuyers: ['{n} покупатель', '{n} покупателя', '{n} покупателей'],
+      kAged: 'Старше 30 дней',
+      kAgedSub: 'не оплачено, до {d} дн.',
+      kAgedNone: 'таких долгов нет',
+      kPayables: 'Мы должны',
+      kSuppliers: ['{n} поставщику', '{n} поставщикам', '{n} поставщикам'],
+      kStock: 'Запасы',
+      kStockSub: 'по себестоимости',
+      kProfit: 'Валовая прибыль',
+      kProfitSub: 'выручка за месяц {sum}',
+      attnTitle: 'Требует внимания',
+      attnNone: 'Срочного нет: черновики проведены, долгов старше 30 дней нет, справочники в порядке.',
+      tagDraft: 'Черновик',
+      tagDebt: 'Долг',
+      tagRefs: 'Справочник',
+      tagKgd: 'КГД',
+      tagStock: 'Склад',
+      draftsTitle: ['{n} документ не проведён', '{n} документа не проведены', '{n} документов не проведены'],
+      draftsText: 'Черновик не попадает в проводки и остатки. Проверьте и проведите или пометьте на удаление.',
+      draftsAction: 'Открыть',
+      debtTitle: '{name}: {sum}',
+      debtText: 'Самый старый неоплаченный документ от {date}, {d} дн. назад.',
+      docsAction: 'Документы',
+      noBinTitle: ['{n} контрагент без БИН/ИИН', '{n} контрагента без БИН/ИИН', '{n} контрагентов без БИН/ИИН'],
+      noBinText: 'Без БИН не проверить надёжность в реестре КГД и не выписать ЭСФ.',
+      kgdRiskTitle: ['{n} контрагент с риском в реестре КГД', '{n} контрагента с риском в реестре КГД', '{n} контрагентов с риском в реестре КГД'],
+      kgdRiskText: 'Проверка нашла долги по налогам, бездействие или недобросовестного поставщика. Решите, работать ли дальше.',
+      kgdUncheckedTitle: ['{n} контрагент не проверен в КГД', '{n} контрагента не проверены в КГД', '{n} контрагентов не проверены в КГД'],
+      kgdUncheckedText: 'БИН есть, проверки не было. Проверьте надёжность перед следующей сделкой.',
+      cpAction: 'Контрагенты',
+      stockOutTitle: ['{n} позиция закончилась', '{n} позиции закончились', '{n} позиций закончились'],
+      itemsAction: 'Номенклатура',
+      chartTitle: 'Выручка без НДС, {unit}',
+      unitMln: 'млн ₸',
+      unitThousand: 'тыс ₸',
+      chartSix: '6 месяцев',
+      chartNote: '{month}: {sum} ({pct} к прошлому месяцу).',
+      chartNoteRunning: '{month} идёт: пока {sum}.',
+      chartEmpty: 'За эти месяцы выручки нет. Она появится после первой проведённой реализации.',
+      monthsShort: ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
+      debtorsTitle: 'Кто нам должен',
+      creditorsTitle: 'Кому должны мы',
+      colCounterparty: 'Контрагент',
+      colDebt: 'Долг',
+      colOldest: 'Старейший документ',
+      colLastReceipt: 'Последнее поступление',
+      daysAgo: '{d} дн. назад',
+      todayWord: 'сегодня',
+      debtorsEmpty: 'Покупатели ничего не должны.',
+      creditorsEmpty: 'Поставщикам ничего не должны.',
+      andMore: 'и ещё {n}',
+      debtNote: 'Сроков оплаты по договорам в CRM пока нет: давность считается от даты документа, оплаты гасят самые старые долги.',
+      stockTitle: 'Склад сейчас',
+      colItem: 'Позиция',
+      colQty: 'Остаток',
+      colValue: 'Стоимость',
+      stockEmpty: 'На складе пусто.',
+      stockFoot: 'Позиций с остатком: {n}. Стоимость по скользящей средней себестоимости.',
     },
     cp: {
       title: 'Контрагенты',
@@ -340,6 +475,73 @@ export const CRM_TEXT: Record<Lang, CrmText> = {
       booksNote: 'Қозғалыстар хеші соңғы 200 өткізілген құжатта салыстырылады, қалған тексерулер бүкіл базаны қамтиды.',
       problems: 'табылды: {n}',
       openDocument: 'құжат',
+      summaryToday: 'Бүгін {date}.',
+      summaryQuestions: ['{n} сұрақ шешімді күтуде'],
+      summaryNone: 'Шұғыл сұрақ жоқ',
+      summaryTailNow: 'бүгінгі ақша мен қарыздар төменде.',
+      summaryTailAt: '{date} күнгі ақша мен қарыздар төменде.',
+      create: 'Құжат құру',
+      kCash: 'Ақша',
+      kCashSub: 'касса және банк: 1010, 1030',
+      kReceivables: 'Бізге қарыз',
+      kBuyers: ['{n} сатып алушы'],
+      kAged: '30 күннен ескі',
+      kAgedSub: 'төленбеген, {d} күнге дейін',
+      kAgedNone: 'мұндай қарыз жоқ',
+      kPayables: 'Біздің қарыз',
+      kSuppliers: ['{n} жеткізушіге'],
+      kStock: 'Қорлар',
+      kStockSub: 'өзіндік құны бойынша',
+      kProfit: 'Жалпы пайда',
+      kProfitSub: 'айлық түсім {sum}',
+      attnTitle: 'Назар аударыңыз',
+      attnNone: 'Шұғыл ештеңе жоқ: жобалар өткізілген, 30 күннен ескі қарыз жоқ, анықтамалықтар тәртіпте.',
+      tagDraft: 'Жоба',
+      tagDebt: 'Қарыз',
+      tagRefs: 'Анықтамалық',
+      tagKgd: 'МКК',
+      tagStock: 'Қойма',
+      draftsTitle: ['{n} құжат өткізілмеген'],
+      draftsText: 'Жоба өткізбелерге және қалдықтарға түспейді. Тексеріп, өткізіңіз немесе жоюға белгілеңіз.',
+      draftsAction: 'Ашу',
+      debtTitle: '{name}: {sum}',
+      debtText: 'Ең ескі төленбеген құжат {date}, {d} күн бұрын.',
+      docsAction: 'Құжаттар',
+      noBinTitle: ['БСН/ЖСН жоқ {n} контрагент'],
+      noBinText: 'БСН болмаса, МКК тізілімінде сенімділікті тексеру және ЭШФ жазу мүмкін емес.',
+      kgdRiskTitle: ['МКК тізілімінде тәуекелі бар {n} контрагент'],
+      kgdRiskText: 'Тексеру салық берешегін, әрекетсіздікті немесе жосықсыз жеткізушіні тапты. Жұмысты жалғастыру керек пе, шешіңіз.',
+      kgdUncheckedTitle: ['МКК-да тексерілмеген {n} контрагент'],
+      kgdUncheckedText: 'БСН бар, тексеру болмаған. Келесі мәміле алдында сенімділікті тексеріңіз.',
+      cpAction: 'Контрагенттер',
+      stockOutTitle: ['{n} позиция таусылды'],
+      itemsAction: 'Номенклатура',
+      chartTitle: 'ҚҚС-сыз түсім, {unit}',
+      unitMln: 'млн ₸',
+      unitThousand: 'мың ₸',
+      chartSix: '6 ай',
+      chartNote: '{month}: {sum} (өткен айға {pct}).',
+      chartNoteRunning: '{month} жүріп жатыр: әзірге {sum}.',
+      chartEmpty: 'Бұл айларда түсім жоқ. Ол алғашқы өткізілген сатудан кейін пайда болады.',
+      monthsShort: ['қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел'],
+      debtorsTitle: 'Бізге кім қарыз',
+      creditorsTitle: 'Біз кімге қарызбыз',
+      colCounterparty: 'Контрагент',
+      colDebt: 'Қарыз',
+      colOldest: 'Ең ескі құжат',
+      colLastReceipt: 'Соңғы түсім',
+      daysAgo: '{d} күн бұрын',
+      todayWord: 'бүгін',
+      debtorsEmpty: 'Сатып алушылардың қарызы жоқ.',
+      creditorsEmpty: 'Жеткізушілерге қарыз жоқ.',
+      andMore: 'тағы {n}',
+      debtNote: 'CRM-де шарттар бойынша төлем мерзімі әзірге жоқ: мерзім құжат күнінен есептеледі, төлемдер ең ескі қарызды өтейді.',
+      stockTitle: 'Қойма қазір',
+      colItem: 'Позиция',
+      colQty: 'Қалдық',
+      colValue: 'Құны',
+      stockEmpty: 'Қойма бос.',
+      stockFoot: 'Қалдығы бар позициялар: {n}. Құны жылжымалы орташа өзіндік құн бойынша.',
     },
     cp: {
       title: 'Контрагенттер',
@@ -476,6 +678,73 @@ export const CRM_TEXT: Record<Lang, CrmText> = {
       booksNote: 'The movement hash is verified for the last 200 posted documents; the other checks cover the whole database.',
       problems: 'found: {n}',
       openDocument: 'document',
+      summaryToday: 'Today is {date}.',
+      summaryQuestions: ['{n} question needs a decision', '{n} questions need a decision'],
+      summaryNone: 'Nothing urgent',
+      summaryTailNow: 'money and debts as of today are below.',
+      summaryTailAt: 'money and debts as of {date} are below.',
+      create: 'Create document',
+      kCash: 'Cash',
+      kCashSub: 'cash desk and bank: 1010, 1030',
+      kReceivables: 'Owed to us',
+      kBuyers: ['{n} buyer', '{n} buyers'],
+      kAged: 'Over 30 days',
+      kAgedSub: 'unpaid, up to {d} days',
+      kAgedNone: 'none',
+      kPayables: 'We owe',
+      kSuppliers: ['{n} supplier', '{n} suppliers'],
+      kStock: 'Inventory',
+      kStockSub: 'at cost',
+      kProfit: 'Gross profit',
+      kProfitSub: 'month revenue {sum}',
+      attnTitle: 'Needs attention',
+      attnNone: 'Nothing urgent: drafts are posted, no debts older than 30 days, references are in order.',
+      tagDraft: 'Draft',
+      tagDebt: 'Debt',
+      tagRefs: 'References',
+      tagKgd: 'SRC',
+      tagStock: 'Stock',
+      draftsTitle: ['{n} document is not posted', '{n} documents are not posted'],
+      draftsText: 'A draft does not reach the ledger or stock. Review and post it or mark it for deletion.',
+      draftsAction: 'Open',
+      debtTitle: '{name}: {sum}',
+      debtText: 'Oldest unpaid document from {date}, {d} days ago.',
+      docsAction: 'Documents',
+      noBinTitle: ['{n} counterparty without BIN/IIN', '{n} counterparties without BIN/IIN'],
+      noBinText: 'Without a BIN you cannot check reliability in the tax registry or issue an e-invoice.',
+      kgdRiskTitle: ['{n} counterparty flagged in the tax registry', '{n} counterparties flagged in the tax registry'],
+      kgdRiskText: 'The check found tax debts, inactivity or an unreliable supplier mark. Decide whether to keep working with them.',
+      kgdUncheckedTitle: ['{n} counterparty not checked in the tax registry', '{n} counterparties not checked in the tax registry'],
+      kgdUncheckedText: 'The BIN is there but was never checked. Check reliability before the next deal.',
+      cpAction: 'Counterparties',
+      stockOutTitle: ['{n} item is out of stock', '{n} items are out of stock'],
+      itemsAction: 'Items',
+      chartTitle: 'Revenue excl. VAT, {unit}',
+      unitMln: 'mln ₸',
+      unitThousand: 'thousand ₸',
+      chartSix: '6 months',
+      chartNote: '{month}: {sum} ({pct} vs previous month).',
+      chartNoteRunning: '{month} is in progress: {sum} so far.',
+      chartEmpty: 'No revenue in these months. It appears after the first posted sale.',
+      monthsShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+      debtorsTitle: 'Who owes us',
+      creditorsTitle: 'Whom we owe',
+      colCounterparty: 'Counterparty',
+      colDebt: 'Debt',
+      colOldest: 'Oldest document',
+      colLastReceipt: 'Last receipt',
+      daysAgo: '{d} days ago',
+      todayWord: 'today',
+      debtorsEmpty: 'Buyers owe nothing.',
+      creditorsEmpty: 'We owe suppliers nothing.',
+      andMore: 'and {n} more',
+      debtNote: 'Contract payment terms are not in the CRM yet: age counts from the document date, payments settle the oldest debts first.',
+      stockTitle: 'Stock now',
+      colItem: 'Item',
+      colQty: 'On hand',
+      colValue: 'Value',
+      stockEmpty: 'The warehouse is empty.',
+      stockFoot: 'Items in stock: {n}. Valued at moving average cost.',
     },
     cp: {
       title: 'Counterparties',

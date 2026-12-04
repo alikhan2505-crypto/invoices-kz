@@ -13,6 +13,9 @@ export interface CrmContextValue {
   roles: CrmRole[]
   accounts: CrmAccount[]
   setActiveOrg: (id: string) => void
+  /** Рабочий период 'YYYY-MM' из верхней строки: по нему считают рабочий стол и ОСВ. */
+  period: string
+  setPeriod: (ym: string) => void
 }
 
 export const CrmContext = createContext<CrmContextValue | null>(null)
