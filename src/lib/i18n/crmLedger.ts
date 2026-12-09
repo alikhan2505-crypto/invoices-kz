@@ -157,6 +157,79 @@ export interface CrmLedgerText {
     emptyText: string
     openEntries: string
   }
+  /** Проведённый документ по эскизу (04.12.2026): панель действий, вкладки, движения склада, история */
+  view: {
+    copy: string
+    cpDocs: string
+    openOsv: string
+    tabGoods: string
+    tabAccounts: string
+    tabStock: string
+    tabHistory: string
+    hashOk: string
+    hashBad: string
+    colWas: string
+    colMove: string
+    colNow: string
+    colUnitCost: string
+    stockNote: string
+    stockNone: string
+    stockNotPosted: string
+    stockFailed: string
+    retry: string
+    created: string
+    posted: string
+    version: string
+    movementsHash: string
+    byYou: string
+    byOther: string
+    periodClosed: string
+    copyNotice: string
+    copyMissing: string
+  }
+  close: {
+    subtitle: string
+    exportExcel: string
+    exporting: string
+    exportFailed: string
+    excelTitle: string
+    colName: string
+    closeMonth: string
+    reopenMonth: string
+    closeTitle: string
+    closeText: string
+    reopenTitle: string
+    reopenText: string
+    reopenNone: string
+    reason: string
+    closeReason: string
+    reopenReason: string
+    confirmClose: string
+    confirmReopen: string
+    working: string
+    closedBadge: string
+    closedDone: string
+    reopenedDone: string
+    forbidden: string
+    failed: string
+    checklistTitle: string
+    checklistCount: string
+    chkBalanced: string
+    chkBooks: string
+    chkBooksBad: string
+    chkBooksRunning: string
+    chkDrafts: string
+    chkDraftsBad: string
+    chkStock: string
+    chkStockBad: string
+    chkClosed: string
+    chkOpen: string
+    resultTitle: string
+    resultProfit: string
+    resultLoss: string
+    resultEmpty: string
+    resultNote: string
+  }
   drill: {
     title: string
     all: string
@@ -350,6 +423,78 @@ export const CRM_LEDGER_TEXT: Record<Lang, CrmLedgerText> = {
       emptyTitle: 'За этот месяц нет остатков и оборотов',
       emptyText: 'Ведомость заполняется проведёнными документами. Выберите другой месяц или проведите документ.',
       openEntries: 'Показать движения счёта {code}: {side}',
+    },
+    view: {
+      copy: 'Копировать',
+      cpDocs: 'Документы контрагента',
+      openOsv: 'ОСВ за месяц',
+      tabGoods: 'Товары',
+      tabAccounts: 'Счета',
+      tabStock: 'Движения склада',
+      tabHistory: 'История',
+      hashOk: 'Хеш сверен',
+      hashBad: 'Хеш не совпал',
+      colWas: 'Было',
+      colMove: 'Движение',
+      colNow: 'Стало',
+      colUnitCost: 'Цена единицы',
+      stockNote: 'Было: остаток перед проведением этого документа. От него посчитана себестоимость по скользящей средней.',
+      stockNone: 'Документ не двигает склад.',
+      stockNotPosted: 'Движения склада появятся после проведения.',
+      stockFailed: 'Остатки не загрузились. Проверьте интернет.',
+      retry: 'Повторить',
+      created: 'Создан',
+      posted: 'Проведён',
+      version: 'Версия',
+      movementsHash: 'Хеш движений',
+      byYou: 'вы',
+      byOther: 'другой участник организации',
+      periodClosed: 'Месяц документа закрыт: провести, отменить или изменить его нельзя.',
+      copyNotice: 'Копия документа {number}. Дата сегодняшняя, проверьте строки и запишите.',
+      copyMissing: 'Документ для копии не найден, открыта пустая форма.',
+    },
+    close: {
+      subtitle: '{month}. Щелчок по сумме оборота откроет проводки.',
+      exportExcel: 'Выгрузить в Excel',
+      exporting: 'Готовим файл',
+      exportFailed: 'Не удалось собрать файл. Попробуйте ещё раз.',
+      excelTitle: 'Оборотно-сальдовая ведомость за {month}, {org}',
+      colName: 'Название',
+      closeMonth: 'Закрыть {month}',
+      reopenMonth: 'Открыть {month}',
+      closeTitle: 'Закрыть {month}?',
+      closeText: 'Документы с датой по {date} включительно нельзя будет провести, отменить или изменить. Открыть месяц обратно сможет только владелец.',
+      reopenTitle: 'Открыть {month}?',
+      reopenText: 'Блокировка вернётся к прежней: закрыто по {date}.',
+      reopenNone: 'Блокировка снимется: закрытых месяцев не останется.',
+      reason: 'Причина, её видно в журнале блокировок',
+      closeReason: 'Закрытие месяца: {month}',
+      reopenReason: 'Исправление документов: {month}',
+      confirmClose: 'Закрыть месяц',
+      confirmReopen: 'Открыть месяц',
+      working: 'Сохраняем',
+      closedBadge: 'Закрыт по {date}',
+      closedDone: 'Месяц закрыт. Документы по {date} защищены от изменений.',
+      reopenedDone: 'Месяц открыт для исправлений.',
+      forbidden: 'Закрывать и открывать месяц может только владелец организации.',
+      failed: 'Не удалось сохранить. Проверьте интернет и попробуйте ещё раз.',
+      checklistTitle: 'Закрытие: {month}',
+      checklistCount: '{ok} из {total}',
+      chkBalanced: 'Ведомость сходится: Дт = Кт',
+      chkBooks: 'Книги сходятся',
+      chkBooksBad: 'Книги не сходятся: см. рабочий стол',
+      chkBooksRunning: 'Сверяем книги',
+      chkDrafts: 'Черновиков за месяц нет',
+      chkDraftsBad: 'Черновиков за месяц: {n}',
+      chkStock: 'Отрицательных остатков нет',
+      chkStockBad: 'Есть отрицательные остатки',
+      chkClosed: 'Месяц закрыт',
+      chkOpen: 'Месяц ещё открыт',
+      resultTitle: 'Финансовый результат: {month}',
+      resultProfit: 'Прибыль до налога',
+      resultLoss: 'Убыток до налога',
+      resultEmpty: 'Доходов и расходов в этом месяце нет.',
+      resultNote: 'По оборотам счетов 6000 и 7000, без КПН (7710).',
     },
     drill: {
       title: 'Счёт {code}: движения за {month}',
@@ -552,6 +697,78 @@ export const CRM_LEDGER_TEXT: Record<Lang, CrmLedgerText> = {
       emptyText: 'Ведомость өткізілген құжаттармен толтырылады. Басқа айды таңдаңыз немесе құжатты өткізіңіз.',
       openEntries: '{code} шотының қозғалыстарын көрсету: {side}',
     },
+    view: {
+      copy: 'Көшіру',
+      cpDocs: 'Контрагенттің құжаттары',
+      openOsv: 'Айдың АСВ',
+      tabGoods: 'Тауарлар',
+      tabAccounts: 'Шоттар',
+      tabStock: 'Қойма қозғалысы',
+      tabHistory: 'Тарих',
+      hashOk: 'Хеш тексерілді',
+      hashBad: 'Хеш сәйкес емес',
+      colWas: 'Болды',
+      colMove: 'Қозғалыс',
+      colNow: 'Қалды',
+      colUnitCost: 'Бірлік бағасы',
+      stockNote: 'Болды: осы құжатты өткізу алдындағы қалдық. Жылжымалы орташа өзіндік құн осыдан есептелген.',
+      stockNone: 'Құжат қойманы қозғамайды.',
+      stockNotPosted: 'Қойма қозғалысы өткізгеннен кейін пайда болады.',
+      stockFailed: 'Қалдықтар жүктелмеді. Интернетті тексеріңіз.',
+      retry: 'Қайталау',
+      created: 'Құрылды',
+      posted: 'Өткізілді',
+      version: 'Нұсқа',
+      movementsHash: 'Қозғалыс хеші',
+      byYou: 'сіз',
+      byOther: 'ұйымның басқа қатысушысы',
+      periodClosed: 'Құжаттың айы жабылған: оны өткізу, болдырмау немесе өзгерту мүмкін емес.',
+      copyNotice: '{number} құжатының көшірмесі. Күні бүгінгі, жолдарды тексеріп, жазыңыз.',
+      copyMissing: 'Көшіруге арналған құжат табылмады, бос форма ашылды.',
+    },
+    close: {
+      subtitle: '{month}. Айналым сомасын басу өткізбелерді ашады.',
+      exportExcel: 'Excel-ге жүктеу',
+      exporting: 'Файлды дайындап жатырмыз',
+      exportFailed: 'Файлды жинау мүмкін болмады. Қайталап көріңіз.',
+      excelTitle: '{month} айналым-сальдо ведомосі, {org}',
+      colName: 'Атауы',
+      closeMonth: '{month} айын жабу',
+      reopenMonth: '{month} айын ашу',
+      closeTitle: '{month} айын жабу керек пе?',
+      closeText: '{date} қоса алғанда күні бар құжаттарды өткізу, болдырмау немесе өзгерту мүмкін болмайды. Айды қайта тек иесі аша алады.',
+      reopenTitle: '{month} айын ашу керек пе?',
+      reopenText: 'Бұғаттау бұрынғыға оралады: {date} дейін жабық.',
+      reopenNone: 'Бұғаттау алынады: жабық ай қалмайды.',
+      reason: 'Себебі, ол бұғаттау журналында көрінеді',
+      closeReason: 'Айды жабу: {month}',
+      reopenReason: 'Құжаттарды түзету: {month}',
+      confirmClose: 'Айды жабу',
+      confirmReopen: 'Айды ашу',
+      working: 'Сақтап жатырмыз',
+      closedBadge: '{date} дейін жабық',
+      closedDone: 'Ай жабылды. {date} дейінгі құжаттар өзгерістен қорғалған.',
+      reopenedDone: 'Ай түзетулер үшін ашылды.',
+      forbidden: 'Айды тек ұйым иесі жаба және аша алады.',
+      failed: 'Сақтау мүмкін болмады. Интернетті тексеріп, қайталап көріңіз.',
+      checklistTitle: 'Жабу: {month}',
+      checklistCount: '{total} ішінен {ok}',
+      chkBalanced: 'Ведомость сәйкес: Дт = Кт',
+      chkBooks: 'Кітаптар сәйкес',
+      chkBooksBad: 'Кітаптар сәйкес емес: жұмыс үстелін қараңыз',
+      chkBooksRunning: 'Кітаптарды салыстырып жатырмыз',
+      chkDrafts: 'Айда жоба жоқ',
+      chkDraftsBad: 'Айдағы жобалар: {n}',
+      chkStock: 'Теріс қалдық жоқ',
+      chkStockBad: 'Теріс қалдықтар бар',
+      chkClosed: 'Ай жабылған',
+      chkOpen: 'Ай әлі ашық',
+      resultTitle: 'Қаржылық нәтиже: {month}',
+      resultProfit: 'Салыққа дейінгі пайда',
+      resultLoss: 'Салыққа дейінгі залал',
+      resultEmpty: 'Бұл айда кіріс пен шығыс жоқ.',
+      resultNote: '6000 және 7000 шоттарының айналымдары бойынша, КТС-сыз (7710).',
+    },
     drill: {
       title: '{code} шоты: қозғалыстар, {month}',
       all: 'Барлығы',
@@ -752,6 +969,78 @@ export const CRM_LEDGER_TEXT: Record<Lang, CrmLedgerText> = {
       emptyTitle: 'No balances or turnover this month',
       emptyText: 'Posted documents fill the trial balance. Choose another month or post a document.',
       openEntries: 'Show movements of account {code}: {side}',
+    },
+    view: {
+      copy: 'Copy',
+      cpDocs: 'Counterparty documents',
+      openOsv: 'Month trial balance',
+      tabGoods: 'Goods',
+      tabAccounts: 'Accounts',
+      tabStock: 'Stock movements',
+      tabHistory: 'History',
+      hashOk: 'Hash verified',
+      hashBad: 'Hash mismatch',
+      colWas: 'Before',
+      colMove: 'Movement',
+      colNow: 'After',
+      colUnitCost: 'Unit cost',
+      stockNote: 'Before: stock just before this document was posted. The moving average cost was calculated from it.',
+      stockNone: 'This document does not move stock.',
+      stockNotPosted: 'Stock movements appear after posting.',
+      stockFailed: 'Stock could not be loaded. Check your connection.',
+      retry: 'Retry',
+      created: 'Created',
+      posted: 'Posted',
+      version: 'Version',
+      movementsHash: 'Movements hash',
+      byYou: 'you',
+      byOther: 'another member of the company',
+      periodClosed: 'The month of this document is closed: it cannot be posted, unposted or changed.',
+      copyNotice: 'Copy of document {number}. The date is today: check the lines and save.',
+      copyMissing: 'The document to copy was not found, an empty form is open.',
+    },
+    close: {
+      subtitle: '{month}. Click a turnover amount to open its entries.',
+      exportExcel: 'Export to Excel',
+      exporting: 'Preparing the file',
+      exportFailed: 'Could not build the file. Try again.',
+      excelTitle: 'Trial balance for {month}, {org}',
+      colName: 'Name',
+      closeMonth: 'Close {month}',
+      reopenMonth: 'Reopen {month}',
+      closeTitle: 'Close {month}?',
+      closeText: 'Documents dated up to and including {date} will not be possible to post, unpost or change. Only the owner can reopen the month.',
+      reopenTitle: 'Reopen {month}?',
+      reopenText: 'The lock returns to the previous one: closed through {date}.',
+      reopenNone: 'The lock is removed: no months stay closed.',
+      reason: 'Reason, shown in the lock log',
+      closeReason: 'Month close: {month}',
+      reopenReason: 'Document corrections: {month}',
+      confirmClose: 'Close month',
+      confirmReopen: 'Reopen month',
+      working: 'Saving',
+      closedBadge: 'Closed through {date}',
+      closedDone: 'The month is closed. Documents through {date} are protected from changes.',
+      reopenedDone: 'The month is open for corrections.',
+      forbidden: 'Only the company owner can close and reopen months.',
+      failed: 'Could not save. Check your connection and try again.',
+      checklistTitle: 'Close: {month}',
+      checklistCount: '{ok} of {total}',
+      chkBalanced: 'Trial balance is even: Dr = Cr',
+      chkBooks: 'Books reconcile',
+      chkBooksBad: 'Books do not reconcile: see the desk',
+      chkBooksRunning: 'Reconciling books',
+      chkDrafts: 'No drafts this month',
+      chkDraftsBad: 'Drafts this month: {n}',
+      chkStock: 'No negative stock',
+      chkStockBad: 'There is negative stock',
+      chkClosed: 'Month is closed',
+      chkOpen: 'Month is still open',
+      resultTitle: 'Financial result: {month}',
+      resultProfit: 'Profit before tax',
+      resultLoss: 'Loss before tax',
+      resultEmpty: 'No income or expenses this month.',
+      resultNote: 'From turnover of accounts 6000 and 7000, excluding CIT (7710).',
     },
     drill: {
       title: 'Account {code}: movements for {month}',

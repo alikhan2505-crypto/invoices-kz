@@ -8,6 +8,7 @@
 import { supabase } from '@/lib/supabase'
 import { fromSqlRows, verifyStoredHashes, type BooksCheckResult } from '../booksCheck'
 import type { CounterpartyEntry } from '../desk'
+import { entriesBefore, type ItemEntry } from '../docStock'
 import { parseKgdRisk } from '../kgdRisk'
 import type { OsvRawRow } from '../osv'
 import { chunk, fetchAllPages, type PageResult } from '../paging'
@@ -263,7 +264,7 @@ export async function fetchNames(
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const DOC_COLUMNS =
-  'id, org_id, doc_type, number, doc_date, period, status, counterparty_id, warehouse_id, vat_mode, amount::text, vat_amount::text, comment, posted_at, version, movements_hash'
+  'id, org_id, doc_type, number, doc_date, period, status, counterparty_id, warehouse_id, vat_mode, amount::text, vat_amount::text, comment, posted_at, version, movements_hash, created_at, created_by, posted_by'
 
 function toDocument(d: Raw): CrmDocument {
   return {
@@ -283,6 +284,9 @@ function toDocument(d: Raw): CrmDocument {
     postedAt: d.posted_at as string | null,
     version: d.version as number,
     movementsHash: d.movements_hash as string | null,
+    createdAt: d.created_at as string | undefined,
+    createdBy: d.created_by as string | null | undefined,
+    postedBy: d.posted_by as string | null | undefined,
   }
 }
 
@@ -642,6 +646,83 @@ export async function fetchStockNow(orgId: string, itemIds: readonly string[]): 
     }
   }
   return out
+}
+
+/**
+ * Записи книги по позициям документа от документов, проведённых раньше него: из них складывается
+ * остаток «было» на момент проведения (lib/crm/docStock).
+ */
+export async function fetchStockBefore(
+  orgId: string,
+  itemIds: readonly string[],
+  docId: string,
+  postedAt: string,
+): Promise<ItemEntry[]> {
+  const byId = new Map<string, Raw>()
+  for (const ids of chunk([...new Set(itemIds)], IDS_PER_REQUEST / 2)) {
+    const list = ids.join(',')
+    const rows = await listAll<Raw>(
+      'crm_gl_entries',
+      orgId,
+      'id, recorder_id, qty::text, amount::text, dr_item_id, dr_warehouse_id, cr_item_id, cr_warehouse_id',
+      (q) => q.or(`dr_item_id.in.(${list}),cr_item_id.in.(${list})`),
+    )
+    for (const r of rows) byId.set(r.id as string, r)
+  }
+  const wanted = new Set(itemIds)
+  const entries: ItemEntry[] = [...byId.values()].map((r) => ({
+    recorderId: r.recorder_id as string,
+    qty: r.qty as string | null,
+    amount: r.amount as string,
+    // Сторона другой позиции этого документа не нужна: считаем только позиции документа
+    drItemId: wanted.has(r.dr_item_id as string) ? (r.dr_item_id as string) : null,
+    drWarehouseId: r.dr_warehouse_id as string | null,
+    crItemId: wanted.has(r.cr_item_id as string) ? (r.cr_item_id as string) : null,
+    crWarehouseId: r.cr_warehouse_id as string | null,
+  }))
+  const postedAtById = new Map<string, string>()
+  const recorders = [...new Set(entries.map((e) => e.recorderId))].filter((id) => id !== docId)
+  for (const ids of chunk(recorders, IDS_PER_REQUEST)) {
+    const { data, error } = await crmFrom('crm_documents', orgId, 'id, posted_at').in('id', ids).eq('status', 'posted')
+    if (error) fail(error)
+    for (const d of (data ?? []) as unknown as Raw[]) {
+      if (d.posted_at) postedAtById.set(d.id as string, d.posted_at as string)
+    }
+  }
+  return entriesBefore(entries, postedAtById, docId, postedAt)
+}
+
+export interface PeriodLock {
+  /** по эту дату включительно документы не проводятся и не меняются */
+  lockDate: string
+  setAt: string
+  reason: string
+}
+
+export async function fetchPeriodLock(orgId: string): Promise<PeriodLock | null> {
+  const { data, error } = await crmFrom('crm_period_locks', orgId, 'lock_date, set_at, reason').maybeSingle()
+  if (error) fail(error)
+  if (!data) return null
+  const r = data as unknown as Raw
+  return { lockDate: r.lock_date as string, setAt: r.set_at as string, reason: r.reason as string }
+}
+
+/** Блокировка до последнего изменения: «открыть месяц» возвращает ровно её. */
+export async function fetchPreviousLock(orgId: string): Promise<{ current: string | null; previous: string | null } | null> {
+  const { data, error } = await crmFrom('crm_period_lock_log', orgId, 'lock_date, previous_lock_date')
+    .order('set_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) fail(error)
+  if (!data) return null
+  const r = data as unknown as Raw
+  return { current: r.lock_date as string | null, previous: r.previous_lock_date as string | null }
+}
+
+/** Закрыть или открыть период (только владелец; права проверяет база). null снимает блокировку. */
+export async function setPeriodLock(orgId: string, lockDate: string | null, reason: string): Promise<void> {
+  const { error } = await supabase.rpc('crm_set_period_lock', { p_org: orgId, p_lock_date: lockDate, p_reason: reason })
+  if (error) fail(error)
 }
 
 /** Движения счёта за период вместе с шапками документов. */

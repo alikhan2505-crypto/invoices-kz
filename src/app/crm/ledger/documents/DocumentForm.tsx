@@ -39,6 +39,7 @@ const blankAccount = (): AccountRow => ({ key: nextKey(), accountId: '', side: '
 export default function DocumentForm({
   docType,
   source,
+  template = null,
   refs,
   onAction,
   onDone,
@@ -47,6 +48,8 @@ export default function DocumentForm({
   docType: CrmDocType
   /** null = новый документ */
   source: { doc: CrmDocument; lines: CrmDocumentLine[] } | null
+  /** Копия: новый документ с шапкой и строками этого, дата сегодняшняя. Только при source = null. */
+  template?: { doc: CrmDocument; lines: CrmDocumentLine[] } | null
   refs: DocRefs
   /** Началось новое действие: прежнее сообщение («проведён», «записан») больше не про него. */
   onAction?: () => void
@@ -74,8 +77,9 @@ export default function DocumentForm({
     fingerprint(v.header, buildDraftLines(docType, v.header.vatMode, v.itemRows, v.accountRows, maps, lang).lines)
 
   // Исходные значения и, если человек уходил с формы, его незаписанные изменения.
-  const key = stashKey(userId, org.id, source?.doc.id ?? null, docType)
-  const [initial] = useState(() => initialState(source, docType, refs, org.vatPayer, lang))
+  // У копии своё хранилище: незаписанный новый документ того же вида не должен подменить образец
+  const key = stashKey(userId, org.id, source?.doc.id ?? (template ? `copy:${template.doc.id}` : null), docType)
+  const [initial] = useState(() => initialState(source, docType, refs, org.vatPayer, lang, source ? null : template))
   const [savedPrint] = useState(() => printOf(initial))
   const [stashed] = useState(() => readStash(key))
   const [restored, setRestored] = useState<'restored' | 'outdated' | null>(() => {
@@ -487,8 +491,13 @@ function initialState(
   refs: DocRefs,
   vatPayer: boolean,
   lang: Lang,
+  template: { doc: CrmDocument; lines: CrmDocumentLine[] } | null = null,
 ): FormValues {
   const isOpening = docType === 'opening_balance'
+  if (!source && template) {
+    const copy = initialState(template, docType, refs, vatPayer, lang)
+    return { ...copy, header: { ...copy.header, docDate: isoToLocalInput(new Date().toISOString()) } }
+  }
   if (!source) {
     return {
       header: {

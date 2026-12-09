@@ -101,6 +101,10 @@ export interface CrmDocument {
   postedAt: string | null
   version: number
   movementsHash: string | null
+  /** для вкладки «История»; есть у документов, прочитанных из базы */
+  createdAt?: string
+  createdBy?: string | null
+  postedBy?: string | null
 }
 
 export interface CrmDocumentLine {

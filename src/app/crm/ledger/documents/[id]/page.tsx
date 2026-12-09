@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useLanguage } from '@/components/LanguageProvider'
 import LoadErrorCard from '@/components/LoadErrorCard'
-import { fetchDocumentMovements, fetchNames, getDocument, listUnits } from '@/lib/crm/client/data'
+import { fetchDocumentMovements, fetchNames, fetchPeriodLock, getDocument, listUnits } from '@/lib/crm/client/data'
 import type { CrmAccount, CrmDocument, CrmDocumentLine } from '@/lib/crm/client/types'
 import { crmAccess, useCrm } from '@/lib/crm/client/useCrm'
 import { useLoad } from '@/lib/crm/client/useLoad'
@@ -15,7 +15,7 @@ import { movementsHash } from '@/lib/crm/posting/hash'
 import type { CrmDocType } from '@/lib/crm/types'
 import { fill } from '@/lib/i18n/crm'
 import { CRM_LEDGER_TEXT } from '@/lib/i18n/crmLedger'
-import { CrmPage, EmptyState, NoRights, Notice, QuietButton, StatusBadge, TableSkeleton } from '../../../ui'
+import { Badge, CrmPage, EmptyState, NoRights, Notice, QuietButton, StatusBadge, TableSkeleton } from '../../../ui'
 import DocumentForm from '../DocumentForm'
 import { docTypeLabel } from '../DocumentsTable'
 import DocumentView, { type DocumentViewData } from '../DocumentView'
@@ -42,7 +42,7 @@ async function load(orgId: string, id: string, canEdit: boolean, accounts: reado
 
   const posted = doc.status === 'posted'
   const movements = posted ? await fetchDocumentMovements(orgId, id, accounts) : []
-  const [counterparties, items, warehouses, units, recomputedHash] = await Promise.all([
+  const [counterparties, items, warehouses, units, recomputedHash, lock] = await Promise.all([
     fetchNames('crm_counterparties', orgId, [
       doc.counterpartyId,
       ...lines.map((l) => l.counterpartyId),
@@ -58,6 +58,8 @@ async function load(orgId: string, id: string, canEdit: boolean, accounts: reado
     ]),
     listUnits(orgId),
     posted ? movementsHash(movements) : null,
+    // Блокировку видят не все роли; не видно = не мешаем просмотру
+    fetchPeriodLock(orgId).catch(() => null),
   ])
   return {
     mode: 'view',
@@ -67,6 +69,7 @@ async function load(orgId: string, id: string, canEdit: boolean, accounts: reado
     names: new Map([...counterparties, ...items, ...warehouses]),
     movements,
     recomputedHash,
+    lockDate: lock?.lockDate ?? null,
   }
 }
 
@@ -111,7 +114,20 @@ function DocumentScreen({ id }: { id: string }) {
   const version = doc ? `${doc.version}|${doc.status}` : ''
 
   return (
-    <CrmPage title={title} backHref={JOURNAL} subtitle={doc && <StatusBadge status={doc.status} lang={lang} />}>
+    <CrmPage
+      title={title}
+      backHref={JOURNAL}
+      subtitle={doc && (
+        <span className="crm-actions">
+          <StatusBadge status={doc.status} lang={lang} />
+          {data?.mode === 'view' && doc.status === 'posted' && (
+            doc.movementsHash !== null && doc.movementsHash === data.recomputedHash
+              ? <Badge tone="ok">{t.view.hashOk}</Badge>
+              : <Badge tone="bad">{t.view.hashBad}</Badge>
+          )}
+        </span>
+      )}
+    >
       {!access.readLedger && <NoRights lang={lang} />}
       {access.readLedger && state.status === 'loading' && <TableSkeleton />}
       {state.status === 'error' && <LoadErrorCard onRetry={retry} />}

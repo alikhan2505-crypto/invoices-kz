@@ -1,33 +1,52 @@
 'use client'
-// Оборотно-сальдовая ведомость за месяц. Щелчок по обороту объясняет цифру до строки документа.
+// Оборотно-сальдовая ведомость за рабочий период. Щелчок по обороту объясняет цифру до строки
+// документа. Справа (на широком экране) закрытие месяца и финансовый результат; выгрузка в Excel.
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useLanguage } from '@/components/LanguageProvider'
 import LoadErrorCard from '@/components/LoadErrorCard'
-import { fetchOsvRaw } from '@/lib/crm/client/data'
+import { booksVerdict } from '@/lib/crm/booksCheck'
+import {
+  CrmRpcError, fetchBooks, fetchOsvRaw, fetchPeriodLock, fetchPreviousLock, listDocuments, setPeriodLock, type PeriodLock,
+} from '@/lib/crm/client/data'
+import type { CrmAccount } from '@/lib/crm/client/types'
 import { crmAccess, useCrm } from '@/lib/crm/client/useCrm'
 import { useLoad } from '@/lib/crm/client/useLoad'
 import { formatMoney, isZero } from '@/lib/crm/money'
 import { buildOsv, type Osv, type OsvRow } from '@/lib/crm/osv'
-import { almatyMonth, monthBounds } from '@/lib/crm/period'
+import { endOfPreviousMonth, financialResult, isMonthClosed, osvSheet } from '@/lib/crm/osvReport'
+import { formatDay, monthBounds } from '@/lib/crm/period'
 import type { Lang } from '@/lib/crm/types'
-import { fill } from '@/lib/i18n/crm'
+import { CRM_TEXT, fill } from '@/lib/i18n/crm'
 import { CRM_LEDGER_TEXT } from '@/lib/i18n/crmLedger'
 import { accountName } from '../../names'
 import {
-  Badge, CrmPage, EmptyState, MONTH_RE, Mono, MonthPicker, NoRights, TableSkeleton, monthLabel,
+  Badge, CheckMark, CrmDialog, CrmPage, EmptyState, Field, GhostButton, MONTH_RE, Mono, NoRights, Notice, Panel, PrimaryButton,
+  TableSkeleton, monthLabel, type Tone,
 } from '../../ui'
 import OsvDrilldown, { type Side } from './OsvDrilldown'
 
+interface OsvData {
+  osv: Osv
+  lock: PeriodLock | null
+  drafts: number
+}
+
+/** Месяц в кнопке: «Закрыть ноябрь», в английском с заглавной. */
+function monthWord(month: string, lang: Lang): string {
+  const name = CRM_TEXT[lang].months[Number(month.slice(5)) - 1]
+  return lang === 'en' ? name : name.toLocaleLowerCase(lang === 'kk' ? 'kk' : 'ru')
+}
+
 export default function OsvPage() {
   const { lang } = useLanguage()
-  const { org, roles, period, setPeriod } = useCrm()
+  const { org, roles, accounts, period, setPeriod } = useCrm()
   const access = crmAccess(roles)
+  const isOwner = roles.includes('owner')
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
-  const [currentMonth] = useState(() => almatyMonth(new Date()))
   const monthParam = params.get('month') ?? ''
   // Месяц ведомости = рабочий период из верхней строки. Ссылка с ?month= выставляет его и больше не
   // нужна в адресе, иначе адрес и верхняя строка показывали бы разное
@@ -38,40 +57,107 @@ export default function OsvPage() {
   }, [monthParam, setPeriod, router, pathname])
   const month = MONTH_RE.test(monthParam) ? monthParam : period
   const [selected, setSelected] = useState<{ row: OsvRow; side: Side } | null>(null)
+  const [dialog, setDialog] = useState<'close' | 'reopen' | null>(null)
+  const [flash, setFlash] = useState<{ tone: Tone; text: string } | null>(null)
+  const [exporting, setExporting] = useState(false)
 
-  const { state, retry } = useLoad(access.readLedger ? ['osv', org.id, month].join('|') : null, async () => {
+  const { state, retry } = useLoad(access.readLedger ? ['osv', org.id, month].join('|') : null, async (): Promise<OsvData> => {
     const { from, to } = monthBounds(month)
-    return buildOsv(await fetchOsvRaw(org.id, from, to))
+    const [raw, lock, drafts] = await Promise.all([
+      fetchOsvRaw(org.id, from, to),
+      fetchPeriodLock(org.id),
+      listDocuments(org.id, { month, status: 'draft' }),
+    ])
+    return { osv: buildOsv(raw), lock, drafts: drafts.length }
   })
+  const books = useLoad(access.readLedger ? `books|${org.id}` : null, () => fetchBooks(org.id, accounts))
   const t = CRM_LEDGER_TEXT[lang].osv
+  const c = CRM_LEDGER_TEXT[lang].close
+  const data = state.status === 'ready' ? state.data : null
+  const lockDate = data?.lock?.lockDate ?? null
+  const closed = isMonthClosed(lockDate, month)
+  const monthEnd = monthBounds(month).to
+  // Открыть можно только последний закрытый месяц: более поздние сначала открывают сами
+  const canReopen = closed && lockDate === monthEnd
+
+  const exportExcel = async () => {
+    if (!data) return
+    setExporting(true)
+    setFlash(null)
+    try {
+      const XLSX = await import('xlsx')
+      const byId = new Map(accounts.map((a) => [a.id, a]))
+      const sheet = osvSheet(data.osv, (id) => {
+        const a = byId.get(id)
+        return a ? accountName(a, lang) : ''
+      }, {
+        title: fill(c.excelTitle, { month: monthLabel(month, lang), org: org.name }),
+        account: t.colAccount, name: c.colName, opening: t.opening, turnover: t.turnover, closing: t.closing,
+        dr: t.dr, cr: t.cr, total: t.total,
+      })
+      const ws = XLSX.utils.aoa_to_sheet(sheet)
+      ws['!cols'] = [{ wch: 8 }, { wch: 52 }, ...Array.from({ length: 6 }, () => ({ wch: 16 }))]
+      ws['!merges'] = [2, 4, 6].map((col) => ({ s: { r: 2, c: col }, e: { r: 2, c: col + 1 } }))
+      for (let r = 4; r < sheet.length; r++) {
+        for (let col = 2; col < 8; col++) {
+          const cell = ws[XLSX.utils.encode_cell({ r, c: col })]
+          if (cell && typeof cell.v === 'number') cell.z = '#,##0.00'
+        }
+      }
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, month)
+      const safeOrg = org.name.replace(/[\\/:*?"<>|«»]/g, '').trim()
+      XLSX.writeFile(wb, `${t.title} ${safeOrg} ${month}.xlsx`)
+    } catch (e) {
+      console.error('crm osv export:', e instanceof Error ? e.message : e)
+      setFlash({ tone: 'bad', text: c.exportFailed })
+    }
+    setExporting(false)
+  }
+
+  const actions = access.readLedger && data && (
+    <>
+      <GhostButton onClick={exportExcel} disabled={exporting || data.osv.rows.length === 0}>
+        {exporting ? c.exporting : c.exportExcel}
+      </GhostButton>
+      {isOwner && !closed && (
+        <PrimaryButton onClick={() => setDialog('close')}>{fill(c.closeMonth, { month: monthWord(month, lang) })}</PrimaryButton>
+      )}
+      {isOwner && canReopen && (
+        <GhostButton onClick={() => setDialog('reopen')}>{fill(c.reopenMonth, { month: monthWord(month, lang) })}</GhostButton>
+      )}
+    </>
+  )
 
   return (
-    <CrmPage title={t.title} subtitle={monthLabel(month, lang)}>
+    <CrmPage title={t.title} subtitle={fill(c.subtitle, { month: monthLabel(month, lang) })} actions={actions}>
       {!access.readLedger ? (
         <NoRights lang={lang} />
       ) : (
         <>
-          <div className="crm-toolbar">
-            <MonthPicker
-              value={month}
-              current={currentMonth}
-              lang={lang}
-              onChange={setPeriod}
-            />
-            {state.status === 'ready' && state.data.rows.length > 0 && (
-              <span role="status">
-                <Badge tone={state.data.balanced ? 'ok' : 'bad'}>
-                  {state.data.balanced ? t.balanced : t.unbalanced}
-                </Badge>
-              </span>
-            )}
-          </div>
+          {data && (data.osv.rows.length > 0 || closed) && (
+            <div className="crm-actions" role="status">
+              {data.osv.rows.length > 0 && (
+                <Badge tone={data.osv.balanced ? 'ok' : 'bad'}>{data.osv.balanced ? t.balanced : t.unbalanced}</Badge>
+              )}
+              {lockDate && <Badge tone={closed ? 'accent' : 'neutral'}>{fill(c.closedBadge, { date: formatDay(lockDate) })}</Badge>}
+            </div>
+          )}
+          {flash && <Notice tone={flash.tone}>{flash.text}</Notice>}
           {state.status === 'loading' && <TableSkeleton rows={10} />}
           {state.status === 'error' && <LoadErrorCard onRetry={retry} />}
-          {state.status === 'ready' && (
-            state.data.rows.length === 0
-              ? <EmptyState title={t.emptyTitle} text={t.emptyText} />
-              : <OsvTable osv={state.data} lang={lang} onOpen={(row, side) => setSelected({ row, side })} />
+          {data && (
+            <div className="crm-osv-layout">
+              <div className="crm-osv-main">
+                {data.osv.rows.length === 0
+                  ? <EmptyState title={t.emptyTitle} text={t.emptyText} />
+                  : <OsvTable osv={data.osv} lang={lang} onOpen={(row, side) => setSelected({ row, side })} />}
+              </div>
+              <aside className="crm-osv-side">
+                <CloseChecklist data={data} closed={closed} month={month} books={books.state.status === 'ready' && !books.refreshing ? books.state.data : books.state.status === 'error' ? 'error' : null} lang={lang} />
+                <FinancialResult osv={data.osv} accounts={accounts} month={month} lang={lang} />
+              </aside>
+            </div>
           )}
           {selected && (
             <OsvDrilldown
@@ -82,9 +168,172 @@ export default function OsvPage() {
               onClose={() => setSelected(null)}
             />
           )}
+          {dialog && (
+            <LockDialog
+              mode={dialog}
+              month={month}
+              lockDate={lockDate}
+              orgId={org.id}
+              lang={lang}
+              onClose={() => setDialog(null)}
+              onDone={(text) => {
+                setDialog(null)
+                setFlash({ tone: 'ok', text })
+                retry()
+              }}
+            />
+          )}
         </>
       )}
     </CrmPage>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Закрытие месяца
+
+function CloseChecklist({
+  data, closed, month, books, lang,
+}: {
+  data: OsvData
+  closed: boolean
+  month: string
+  books: readonly { id: string; ok: boolean }[] | 'error' | null
+  lang: Lang
+}) {
+  const c = CRM_LEDGER_TEXT[lang].close
+  const t = CRM_LEDGER_TEXT[lang].osv
+  const ready = Array.isArray(books) ? books : null
+  const verdict = ready ? booksVerdict(ready as Parameters<typeof booksVerdict>[0]) : null
+  const stockOk = ready ? ready.find((x) => x.id === 'no_negative_stock')?.ok ?? true : null
+  const items: { state: 'ok' | 'bad' | 'wait'; label: string }[] = [
+    { state: data.osv.balanced ? 'ok' : 'bad', label: data.osv.balanced ? c.chkBalanced : t.unbalanced },
+    {
+      state: verdict ? (verdict.ok ? 'ok' : 'bad') : books === 'error' ? 'bad' : 'wait',
+      label: verdict ? (verdict.ok ? c.chkBooks : c.chkBooksBad) : c.chkBooksRunning,
+    },
+    { state: data.drafts === 0 ? 'ok' : 'bad', label: data.drafts === 0 ? c.chkDrafts : fill(c.chkDraftsBad, { n: data.drafts }) },
+    { state: stockOk === null ? 'wait' : stockOk ? 'ok' : 'bad', label: stockOk === false ? c.chkStockBad : c.chkStock },
+    { state: closed ? 'ok' : 'wait', label: closed ? c.chkClosed : c.chkOpen },
+  ]
+  const ok = items.filter((x) => x.state === 'ok').length
+  return (
+    <Panel
+      caps
+      title={fill(c.checklistTitle, { month: monthWord(month, lang) })}
+      aside={<span className="crm-muted">{fill(c.checklistCount, { ok, total: items.length })}</span>}
+    >
+      <ul className="crm-checks">
+        {items.map((x) => (
+          <li key={x.label}>
+            <CheckMark state={x.state} />
+            <span className="crm-text">{x.label}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
+function FinancialResult({ osv, accounts, month, lang }: { osv: Osv; accounts: readonly CrmAccount[]; month: string; lang: Lang }) {
+  const c = CRM_LEDGER_TEXT[lang].close
+  const r = financialResult(osv)
+  const byId = new Map(accounts.map((a) => [a.id, a]))
+  const loss = r.profit.startsWith('-')
+  return (
+    <Panel caps title={fill(c.resultTitle, { month: monthWord(month, lang) })}>
+      {r.rows.length === 0 ? (
+        <p className="crm-panel-body crm-muted">{c.resultEmpty}</p>
+      ) : (
+        <>
+          <dl className="crm-result">
+            {r.rows.map((x) => {
+              const a = byId.get(x.accountId)
+              return (
+                <div key={x.accountId}>
+                  <dt><Mono>{x.code}</Mono> {a ? accountName(a, lang) : ''}</dt>
+                  <dd className="crm-num">{x.kind === 'expense' ? '-' : ''}{formatMoney(x.amount, lang)}</dd>
+                </div>
+              )
+            })}
+            <div className="crm-result-total">
+              <dt>{loss ? c.resultLoss : c.resultProfit}</dt>
+              <dd className={`crm-num ${loss ? 'crm-bad' : 'crm-ok'}`}>{formatMoney(r.profit, lang)}</dd>
+            </div>
+          </dl>
+          <p className="crm-panel-foot crm-muted">{c.resultNote}</p>
+        </>
+      )}
+    </Panel>
+  )
+}
+
+function LockDialog({
+  mode, month, lockDate, orgId, lang, onClose, onDone,
+}: {
+  mode: 'close' | 'reopen'
+  month: string
+  lockDate: string | null
+  orgId: string
+  lang: Lang
+  onClose: () => void
+  onDone: (text: string) => void
+}) {
+  const c = CRM_LEDGER_TEXT[lang].close
+  const common = CRM_TEXT[lang].common
+  const word = monthWord(month, lang)
+  const monthEnd = monthBounds(month).to
+  const [reason, setReason] = useState(() => fill(mode === 'close' ? c.closeReason : c.reopenReason, { month: monthLabel(month, lang) }))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // Открытие возвращает блокировку, которая была до закрытия этого месяца (по журналу блокировок)
+  const prev = useLoad(mode === 'reopen' ? `lockprev|${orgId}|${lockDate}` : null, () => fetchPreviousLock(orgId))
+  const target = mode === 'close'
+    ? monthEnd
+    : prev.state.status === 'ready'
+      ? (prev.state.data && prev.state.data.current === lockDate ? prev.state.data.previous : endOfPreviousMonth(month))
+      // Журнал не прочитался: оставляем закрытым всё до этого месяца, это безопасная сторона
+      : prev.state.status === 'error' ? endOfPreviousMonth(month) : undefined
+
+  const submit = async () => {
+    if (target === undefined || reason.trim().length < 3) return
+    setBusy(true)
+    setError(null)
+    try {
+      await setPeriodLock(orgId, target, reason.trim())
+      onDone(mode === 'close' ? fill(c.closedDone, { date: formatDay(monthEnd) }) : c.reopenedDone)
+    } catch (e) {
+      setError(e instanceof CrmRpcError && e.code === 'CRM_FORBIDDEN' ? c.forbidden : c.failed)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <CrmDialog title={fill(mode === 'close' ? c.closeTitle : c.reopenTitle, { month: word })} closeLabel={common.close} onClose={onClose}>
+      <div className="crm-stack">
+        <p className="crm-text">
+          {mode === 'close'
+            ? fill(c.closeText, { date: formatDay(monthEnd) })
+            : target === undefined
+              ? '…'
+              : target === null
+                ? c.reopenNone
+                : fill(c.reopenText, { date: formatDay(target) })}
+        </p>
+        <Field label={c.reason} error={reason.trim().length < 3 ? common.required : null}>
+          {(control) => (
+            <input {...control} className="crm-input" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+          )}
+        </Field>
+        {error && <Notice tone="bad">{error}</Notice>}
+        <div className="crm-actions">
+          <PrimaryButton onClick={submit} disabled={busy || target === undefined || reason.trim().length < 3}>
+            {busy ? c.working : mode === 'close' ? c.confirmClose : c.confirmReopen}
+          </PrimaryButton>
+          <GhostButton onClick={onClose} disabled={busy}>{common.cancel}</GhostButton>
+        </div>
+      </div>
+    </CrmDialog>
   )
 }
 

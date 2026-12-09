@@ -686,3 +686,42 @@
   .crm-osv-account { min-width: 132px; max-width: 132px; }
   .crm-root .crm-osv-name { display: block; font-size: 12px; line-height: 16px; color: var(--crm-text-2); }
 }
+
+/* ---------- Документ: панель действий и вкладки (эскиз 04.12.2026) ---------- */
+
+.crm-docbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.crm-tabs {
+  display: flex; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  padding: 0 8px; border-block-end: 1px solid var(--crm-border);
+}
+.crm-tabs::-webkit-scrollbar { display: none; }
+.crm-root .crm-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 12px;
+  border-block-end: 2px solid transparent; margin-block-end: -1px;
+  font-size: 13px; line-height: 18px; font-weight: 500; color: var(--crm-text-2); touch-action: manipulation;
+}
+@media (hover: hover) { .crm-root .crm-tab:hover { color: var(--crm-text); } }
+.crm-root .crm-tab[aria-selected="true"] { color: var(--crm-text); border-block-end-color: var(--crm-accent); font-weight: 600; }
+.crm-root .crm-tab:focus-visible { outline: 2px solid var(--crm-accent); outline-offset: -2px; }
+.crm-root .crm-tab-count { font-size: 12px; color: var(--crm-text-2); font-variant-numeric: tabular-nums; font-weight: 500; }
+@media (max-width: 640px), (pointer: coarse) { .crm-root .crm-tab { min-height: 44px; } }
+.crm-hash-full { overflow-wrap: anywhere; }
+
+/* ---------- ОСВ: справа закрытие месяца и финансовый результат ---------- */
+
+.crm-osv-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.crm-osv-side { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; }
+@media (min-width: 1680px) {
+  .crm-osv-layout { grid-template-columns: minmax(0, 1fr) 300px; }
+  .crm-osv-side { grid-template-columns: minmax(0, 1fr); }
+  .crm-osv-layout .crm-osv-account { min-width: 200px; }
+  .crm-osv-layout .crm-osv td.crm-num, .crm-osv-layout .crm-osv th.crm-num { min-width: 96px; }
+}
+.crm-result { margin: 0; padding: 4px 0; }
+.crm-result > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 12px; }
+.crm-root .crm-result dt { min-width: 0; font-size: 13px; line-height: 18px; color: var(--crm-text-2); }
+.crm-root .crm-result dd { margin: 0; font-size: 13px; line-height: 18px; color: var(--crm-text); }
+.crm-result > .crm-result-total { margin-block-start: 4px; padding-block: 10px 6px; border-block-start: 1px solid var(--crm-border); }
+.crm-root .crm-result-total dt { color: var(--crm-text); font-weight: 600; }
+.crm-root .crm-result-total dd.crm-ok { color: var(--crm-positive); font-weight: 600; }
+.crm-root .crm-result-total dd.crm-bad { color: var(--crm-negative); font-weight: 600; }
