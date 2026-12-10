@@ -13,6 +13,7 @@ import ProductArt from '@/components/products/ProductArt'
 import { BrandWordmarkSvg } from '@/components/BrandWordmark'
 import './hub-extras.css'
 import { useDropStaleFocus } from '@/lib/useDropStaleFocus'
+import PaymentMarks from '@/components/PaymentMarks'
 
 type Who = { state: 'loading' } | { state: 'guest' } | { state: 'user'; isAdmin: boolean; isPro: boolean }
 
@@ -279,6 +280,7 @@ export default function ProductsHub({ fontClass }: { fontClass: string }) {
             <a href="mailto:mail@invoices.kz">{FOOTER_COPY[lang].contacts}: mail@invoices.kz</a>
             <a href="https://www.instagram.com/invoiceskz/" target="_blank" rel="noopener noreferrer">Instagram</a>
           </nav>
+          <PaymentMarks />
         </footer>
       </div>
     </main>
