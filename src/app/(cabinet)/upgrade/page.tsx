@@ -1,6 +1,5 @@
 'use client'
 import { useState, useEffect, useRef, useCallback, type CSSProperties, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { motion, useReducedMotion } from 'framer-motion'
 import QRCode from 'qrcode'
@@ -25,7 +24,8 @@ import WalletAmountChooser from '@/components/WalletAmountChooser'
 import PageContainer from '@/components/PageContainer'
 import PageHeader from '@/components/PageHeader'
 import { notifyWalletChanged } from '@/lib/walletSignal'
-import CardPayment from './CardPayment'
+import CardPayment, { type CardPaymentHandle } from './CardPayment'
+import { Sheet, SheetCloseButton, XIcon } from './Sheet'
 import PaymentMarks from '@/components/PaymentMarks'
 
 // Человек пришёл покупать Про ради Kaspi Bot (ссылка со стены Про: ?from=kaspiShop&back=/kaspi-shop/...).
@@ -134,13 +134,6 @@ const inputClass = 'w-full rounded-lg px-3 text-sm outline-none transition-color
 const INPUT_STYLE: CSSProperties = { background: 'var(--nav-surface-glass)', color: 'var(--nav-text-primary)', WebkitTextFillColor: 'var(--nav-text-primary)' }
 const ROW_STYLE: CSSProperties = { background: 'var(--nav-surface-glass)' }
 
-function XIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M18 6 6 18M6 6l12 12" />
-    </svg>
-  )
-}
 function PhoneIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -162,72 +155,6 @@ function CheckIcon() {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="m5 12.5 4.5 4.5L19 7.5" />
     </svg>
-  )
-}
-
-// Bottom sheet on a phone, centred dialog from lg up. Portalled to <body>:
-// the page now sits inside DesktopShell / .page-surface-in-shell, whose
-// backdrop-filter makes it the containing block for `position: fixed` -- an
-// in-tree overlay would be pinned to the (tall) page, not the viewport.
-// Module-level so it is never re-created (and its content remounted) on a
-// re-render of the page.
-function Sheet({ children, zClass, labelledBy, onBackdrop, onEscape }: {
-  children: ReactNode; zClass: string; labelledBy?: string; onBackdrop?: () => void
-  /** Если задан: Esc закрывает окно, а Tab не уходит из него на страницу под ним. */
-  onEscape?: () => void
-}) {
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const escapeRef = useRef(onEscape)
-  escapeRef.current = onEscape
-  const trap = onEscape !== undefined
-  useEffect(() => {
-    if (!trap) return
-    const dialog = dialogRef.current
-    if (!dialog) return
-    const opener = document.activeElement as HTMLElement | null
-    if (!dialog.contains(document.activeElement)) dialog.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); escapeRef.current?.(); return }
-      if (e.key !== 'Tab') return
-      const items = Array.from(dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), [href], select, textarea, [tabindex]:not([tabindex="-1"])',
-      ))
-      if (items.length === 0) { e.preventDefault(); return }
-      const first = items[0]
-      const last = items[items.length - 1]
-      const active = document.activeElement
-      if (e.shiftKey && (active === first || active === dialog || !dialog.contains(active))) { e.preventDefault(); last.focus() }
-      else if (!e.shiftKey && (active === last || !dialog.contains(active))) { e.preventDefault(); first.focus() }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      if (opener && document.contains(opener)) opener.focus()
-    }
-  }, [trap])
-  if (typeof document === 'undefined') return null
-  return createPortal(
-    <div className={`fixed inset-0 ${zClass} flex items-end lg:items-center justify-center lg:p-6`}
-      style={{ background: 'rgba(15, 17, 23, 0.55)' }}
-      onClick={onBackdrop}>
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={labelledBy}
-        className="outline-none w-full max-w-lg lg:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl lg:rounded-3xl px-6 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl"
-        style={{ background: 'var(--nav-surface-chrome)', color: 'var(--nav-text-primary)', border: '1px solid var(--nav-border-soft)' }}
-        onClick={e => e.stopPropagation()}>
-        {children}
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
-function SheetCloseButton({ onClick, label }: { onClick: () => void; label: string }) {
-  return (
-    <button type="button" onClick={onClick} aria-label={label}
-      className="w-11 h-11 -mr-2 flex items-center justify-center rounded-xl flex-shrink-0 transition-colors hover:bg-[var(--nav-surface-glass)]"
-      style={{ color: 'var(--nav-text-muted)' }}>
-      <XIcon />
-    </button>
   )
 }
 
@@ -390,6 +317,7 @@ export default function Upgrade() {
   // having actually happened.
   const [phoneDeclined, setPhoneDeclined] = useState(false)
   const statusInterval = useRef<any>(null)
+  const cardRef = useRef<CardPaymentHandle>(null)
   // Snapshot of the renewer's plan_expires_at (ms) taken right before a
   // payment is created. For a renewer, p.plan === planKey && p.plan_expires_at
   // > now is ALREADY true at t=0 -- without this baseline, checkPaymentStatus
@@ -861,6 +789,14 @@ export default function Upgrade() {
   // сразу на Kaspi не уходим: человек не просил платить всю сумму картой.
   async function startPurchase(planName: string, amount: number, planKey: string, billingPeriod: BillingPeriod, reopened = false) {
     if (!reopened && (planKey === 'basic' || planKey === 'pro')) logToolEvent('upgrade_plan_click', 'none', { medium: planKey === 'pro' ? 'plan_pro' : 'plan_basic' })
+    // Банковская карта доступна (ключи мерчанта и пока только админам): сначала выбор «Kaspi Pay / карта».
+    // Выбрали Kaspi: продолжается прежний путь ниже. wallet_changed (reopened) выбор не повторяет.
+    if (!reopened && (planKey === 'basic' || planKey === 'pro')
+      && cardRef.current?.choose({ planKey, planName, amount, period: billingPeriod, onKaspi: () => { void startKaspiPurchase(planName, amount, planKey, billingPeriod) } })) return
+    return startKaspiPurchase(planName, amount, planKey, billingPeriod, reopened)
+  }
+
+  async function startKaspiPurchase(planName: string, amount: number, planKey: string, billingPeriod: BillingPeriod, reopened = false) {
     // Кошелёк недоступен (миграция не применена) или пуст — сразу Kaspi.
     if (!userId || !walletInfo?.available || walletInfo.balance < 1) { if (!reopened) openModal(planName, amount, planKey, billingPeriod); return }
     setWalletQuoteLoading(true)
@@ -1260,8 +1196,8 @@ export default function Upgrade() {
             </PlanCard>
           </div>
 
-          {/* Оплата банковской картой (Freedom Pay): блок сам решает, показываться ли (ответ сервера). */}
-          <CardPayment period={period} currentPlan={plan} onPaid={() => { void reloadPlan() }} />
+          {/* Банковская карта (Freedom Pay): выбор способа оплаты, итог оплаты и управление автопродлением; сам решает, нужен ли (ответ сервера). */}
+          <CardPayment ref={cardRef} onPaid={() => { void reloadPlan() }} />
 
           <p className="text-center text-xs" style={{ color: 'var(--nav-text-muted)' }}>
             {plan !== 'free' ? (

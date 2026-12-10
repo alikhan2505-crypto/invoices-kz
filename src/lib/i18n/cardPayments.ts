@@ -1,11 +1,17 @@
-// Строки оплаты банковской картой на /upgrade (Freedom Pay). kk написан без носителя
-// языка: до открытия карт всем он идёт на вычитку основателю
-// (Вопросы к основателю/Вычитка_kk_оплата_картой_2026-12-10.md).
+// Строки выбора способа оплаты и оплаты банковской картой на /upgrade (Freedom Pay).
+// kk написан без носителя языка: до открытия карт всем он идёт на вычитку основателю
+// (Вопросы к основателю/Оплата_картой_Freedom_Pay_после_ответа_2026-12-10.md).
 
 export interface CardPayText {
-  title: string
-  subtitle: string
-  payButton: (renew: boolean, plan: string) => string
+  chooseTitle: string
+  chooseFor: (plan: string, amount: string, period: 'monthly' | 'annual') => string
+  kaspiTitle: string
+  kaspiHint: string
+  cardTitle: string
+  cardHint: string
+  cardSecure: string
+  continueKaspi: string
+  payCard: (amount: string) => string
   planBasic: string
   planPro: string
   autoLabel: string
@@ -32,17 +38,24 @@ export interface CardPayText {
   retry: string
   timeoutTitle: string
   timeoutBody: string
+  close: string
 }
 
 export const cardPayDict: Record<'ru' | 'kk' | 'en', CardPayText> = {
   ru: {
-    title: 'Оплата банковской картой',
-    subtitle: 'Visa, Mastercard и карты других банков. Карту вводят на защищённой странице платёжной системы Freedom Pay: мы данные карты не получаем.',
-    payButton: (renew, plan) => `${renew ? 'Продлить' : 'Оплатить'} «${plan}» картой`,
+    chooseTitle: 'Способ оплаты',
+    chooseFor: (plan, amount, period) => `Тариф «${plan}» · ${amount} ₸ ${period === 'annual' ? 'в год' : 'в месяц'}`,
+    kaspiTitle: 'Kaspi Pay',
+    kaspiHint: 'QR-код или запрос в приложение, оплата видна сразу',
+    cardTitle: 'Банковская карта',
+    cardHint: 'Visa, Mastercard и карты любых банков',
+    cardSecure: 'Карту вводят на защищённой странице платёжной системы Freedom Pay: мы данные карты не получаем.',
+    continueKaspi: 'Продолжить',
+    payCard: amount => `Оплатить ${amount} ₸`,
     planBasic: 'Базовый',
     planPro: 'Про',
     autoLabel: 'Продлевать подписку автоматически',
-    autoTerms: (amount, period) => `Каждый ${period === 'annual' ? 'год' : 'месяц'} за сутки до окончания тарифа мы будем списывать ${amount} ₸ с этой карты. Отключить можно в любой момент на этой странице, тариф доработает до конца оплаченного срока.`,
+    autoTerms: (amount, period) => `Каждый ${period === 'annual' ? 'год' : 'месяц'} за сутки до окончания тарифа мы будем списывать ${amount} ₸ с этой карты. Отключить можно в любой момент на странице «Тарифы», тариф доработает до конца оплаченного срока.`,
     redirecting: 'Переходим к оплате…',
     perMonth: 'в месяц',
     perYear: 'в год',
@@ -71,15 +84,22 @@ export const cardPayDict: Record<'ru' | 'kk' | 'en', CardPayText> = {
     retry: 'Попробовать снова',
     timeoutTitle: 'Оплата ещё не подтвердилась',
     timeoutBody: 'Если деньги списались, тариф включится сам в течение нескольких минут. Обновите страницу чуть позже.',
+    close: 'Закрыть',
   },
   kk: {
-    title: 'Банк картасымен төлеу',
-    subtitle: 'Visa, Mastercard және басқа банктердің карталары. Картаны Freedom Pay төлем жүйесінің қорғалған бетінде енгізесіз: карта деректері бізге берілмейді.',
-    payButton: (renew, plan) => `«${plan}» тарифін картамен ${renew ? 'ұзарту' : 'төлеу'}`,
+    chooseTitle: 'Төлем тәсілі',
+    chooseFor: (plan, amount, period) => `«${plan}» тарифі · ${amount} ₸ ${period === 'annual' ? 'жылына' : 'айына'}`,
+    kaspiTitle: 'Kaspi Pay',
+    kaspiHint: 'QR-код немесе қосымшаға сұраныс, төлем бірден көрінеді',
+    cardTitle: 'Банк картасы',
+    cardHint: 'Visa, Mastercard және кез келген банктің карталары',
+    cardSecure: 'Картаны Freedom Pay төлем жүйесінің қорғалған бетінде енгізесіз: карта деректері бізге берілмейді.',
+    continueKaspi: 'Жалғастыру',
+    payCard: amount => `${amount} ₸ төлеу`,
     planBasic: 'Базалық',
     planPro: 'Про',
     autoLabel: 'Жазылымды автоматты түрде ұзарту',
-    autoTerms: (amount, period) => `Тариф аяқталар алдында бір тәулік бұрын әр ${period === 'annual' ? 'жыл' : 'ай'} сайын осы картадан ${amount} ₸ шешіп аламыз. Оны кез келген уақытта осы беттен өшіруге болады, тариф төленген мерзімнің соңына дейін жұмыс істей береді.`,
+    autoTerms: (amount, period) => `Тариф аяқталар алдында бір тәулік бұрын әр ${period === 'annual' ? 'жыл' : 'ай'} сайын осы картадан ${amount} ₸ шешіп аламыз. Оны кез келген уақытта «Тарифтер» бетінен өшіруге болады, тариф төленген мерзімнің соңына дейін жұмыс істей береді.`,
     redirecting: 'Төлемге өтудеміз…',
     perMonth: 'айына',
     perYear: 'жылына',
@@ -108,15 +128,22 @@ export const cardPayDict: Record<'ru' | 'kk' | 'en', CardPayText> = {
     retry: 'Қайта көру',
     timeoutTitle: 'Төлем әлі расталған жоқ',
     timeoutBody: 'Ақша шешілген болса, тариф бірнеше минут ішінде өзі қосылады. Бетті сәлден соң жаңартыңыз.',
+    close: 'Жабу',
   },
   en: {
-    title: 'Pay by bank card',
-    subtitle: 'Visa, Mastercard and cards from other banks. You enter the card on the secure Freedom Pay page: we never receive your card details.',
-    payButton: (renew, plan) => `${renew ? 'Renew' : 'Pay for'} ${plan} by card`,
+    chooseTitle: 'Payment method',
+    chooseFor: (plan, amount, period) => `${plan} plan · ${amount} ₸ ${period === 'annual' ? 'per year' : 'per month'}`,
+    kaspiTitle: 'Kaspi Pay',
+    kaspiHint: 'QR code or a request in the app, payment shows up instantly',
+    cardTitle: 'Bank card',
+    cardHint: 'Visa, Mastercard and cards from any bank',
+    cardSecure: 'You enter the card on the secure Freedom Pay page: we never receive your card details.',
+    continueKaspi: 'Continue',
+    payCard: amount => `Pay ${amount} ₸`,
     planBasic: 'Basic',
     planPro: 'Pro',
     autoLabel: 'Renew my subscription automatically',
-    autoTerms: (amount, period) => `Every ${period === 'annual' ? 'year' : 'month'}, one day before your plan ends, we will charge ${amount} ₸ to this card. You can turn it off any time on this page; the plan keeps running until the end of the paid period.`,
+    autoTerms: (amount, period) => `Every ${period === 'annual' ? 'year' : 'month'}, one day before your plan ends, we will charge ${amount} ₸ to this card. You can turn it off any time on the Plans page; the plan keeps running until the end of the paid period.`,
     redirecting: 'Taking you to payment…',
     perMonth: 'per month',
     perYear: 'per year',
@@ -145,5 +172,6 @@ export const cardPayDict: Record<'ru' | 'kk' | 'en', CardPayText> = {
     retry: 'Try again',
     timeoutTitle: 'Payment not confirmed yet',
     timeoutBody: 'If the money was charged, your plan will switch on by itself within a few minutes. Refresh the page a little later.',
+    close: 'Close',
   },
 }
