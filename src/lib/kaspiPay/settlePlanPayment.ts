@@ -124,12 +124,14 @@ export async function refundOrphanPlanWalletHolds(): Promise<number> {
 export async function notifyPlanPaid(
   row: { user_id: string; plan: string; amount: number; billing_period?: string | null; wallet_amount?: number | null },
   expiresAt: Date,
+  via?: 'card' | 'card_renewal',
 ): Promise<void> {
   try {
     const { data: prof } = await supabase.from('profiles').select('company_name').eq('id', row.user_id).single()
     const planLabel = row.plan === 'pro' ? 'Pro' : row.plan === 'basic' ? 'Basic' : isDocPackPlan(row.plan) ? `Пакет ${DOC_PACK.count} документов` : row.plan
     const periodLabel = row.billing_period === 'annual' ? ' (год)' : ''
     const walletPart = Number(row.wallet_amount || 0)
+    const viaLabel = via === 'card' ? '\n💳 картой' : via === 'card_renewal' ? '\n🔁 автопродление картой' : ''
     const walletLabel = walletPart <= 0 ? ''
       : walletPart >= row.amount ? '\n👛 целиком с кошелька'
       : `\n👛 с кошелька ${walletPart.toLocaleString('ru-KZ')} ₸, Kaspi ${(row.amount - walletPart).toLocaleString('ru-KZ')} ₸`
@@ -137,7 +139,7 @@ export async function notifyPlanPaid(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-internal-secret': process.env.INTERNAL_API_SECRET! },
       body: JSON.stringify({
-        message: `💳 <b>Оплата!</b>\n👤 ${escapeHtml(prof?.company_name || row.user_id)}\n📦 ${planLabel} ${row.amount.toLocaleString('ru-KZ')} ₸${periodLabel}${walletLabel}\n📅 до ${expiresAt.toLocaleDateString('ru-KZ')}`,
+        message: `💳 <b>Оплата!</b>\n👤 ${escapeHtml(prof?.company_name || row.user_id)}\n📦 ${planLabel} ${row.amount.toLocaleString('ru-KZ')} ₸${periodLabel}${viaLabel}${walletLabel}\n📅 до ${expiresAt.toLocaleDateString('ru-KZ')}`,
       }),
     })
   } catch (e: any) {
@@ -207,6 +209,21 @@ export async function checkAndSettlePlanPayment(
     if (applyError) console.error('Plan payment: could not mark wallet hold applied for', row.id, ':', applyError.message)
   }
 
+  return activatePaidPlan(row, walletAmount)
+}
+
+/**
+ * Всё, что происходит ПОСЛЕ того, как платёж признан оплаченным и строка уже закрыта
+ * ('paid'): пакет документов или продление тарифа, уведомление основателю. Общая для
+ * Kaspi-путей (checkAndSettlePlanPayment) и карточной оплаты (cardPayments/settle.ts),
+ * чтобы продление считалось ровно по одним правилам. Вызывать один раз на платёж:
+ * идемпотентность обеспечивает вызывающий атомарным claim строки.
+ */
+export async function activatePaidPlan(
+  row: PlanPaymentRow,
+  walletAmount = 0,
+  via?: 'card' | 'card_renewal',
+): Promise<'paid'> {
   // Пакет документов (plan = 'docs10', 29.11.2026): не тариф, а остаток документов в
   // профиле. Начисление привязано к этой строке и идемпотентно (grant_doc_pack помечает
   // credits_granted_at): повтор после таймаута второй раз не начислит. Не вышло за три
@@ -222,7 +239,7 @@ export async function checkAndSettlePlanPayment(
       }
     }
     if (!granted) console.error('CRITICAL: doc pack payment', row.id, 'for user', row.user_id, 'confirmed paid but credits were not granted yet — the quota check and kaspi-poll will retry')
-    await notifyPlanPaid({ ...row, wallet_amount: walletAmount }, granted?.until ? new Date(granted.until) : new Date())
+    await notifyPlanPaid({ ...row, wallet_amount: walletAmount }, granted?.until ? new Date(granted.until) : new Date(), via)
     return 'paid'
   }
 
@@ -278,7 +295,7 @@ export async function checkAndSettlePlanPayment(
   }
   if (!activated) console.error('CRITICAL: plan payment', row.id, 'for user', row.user_id, 'confirmed paid but the profile kept changing — plan not extended, reconcile manually')
 
-  await notifyPlanPaid({ ...row, wallet_amount: walletAmount }, expiresAt)
+  await notifyPlanPaid({ ...row, wallet_amount: walletAmount }, expiresAt, via)
 
   return 'paid'
 }

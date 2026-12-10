@@ -52,6 +52,10 @@
     {
       "path": "/api/cron/payment-reconcile",
       "schedule": "20 6 * * *"
+    },
+    {
+      "path": "/api/cron/card-renew",
+      "schedule": "45 5 * * *"
     }
   ]
 }

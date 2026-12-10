@@ -25,6 +25,7 @@ import WalletAmountChooser from '@/components/WalletAmountChooser'
 import PageContainer from '@/components/PageContainer'
 import PageHeader from '@/components/PageHeader'
 import { notifyWalletChanged } from '@/lib/walletSignal'
+import CardPayment from './CardPayment'
 
 // Человек пришёл покупать Про ради Kaspi Bot (ссылка со стены Про: ?from=kaspiShop&back=/kaspi-shop/...).
 // Прогон воронки 07.11.2026: после оплаты его уводило в кабинет счетов, Про не была первой, а на Базовом
@@ -1257,6 +1258,9 @@ export default function Upgrade() {
               </div>
             </PlanCard>
           </div>
+
+          {/* Оплата банковской картой (Freedom Pay): блок сам решает, показываться ли (ответ сервера). */}
+          <CardPayment period={period} currentPlan={plan} onPaid={() => { void reloadPlan() }} />
 
           <p className="text-center text-xs" style={{ color: 'var(--nav-text-muted)' }}>
             {plan !== 'free' ? (
