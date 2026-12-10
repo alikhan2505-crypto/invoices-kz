@@ -26,6 +26,7 @@ import PageContainer from '@/components/PageContainer'
 import PageHeader from '@/components/PageHeader'
 import { notifyWalletChanged } from '@/lib/walletSignal'
 import CardPayment from './CardPayment'
+import PaymentMarks from '@/components/PaymentMarks'
 
 // Человек пришёл покупать Про ради Kaspi Bot (ссылка со стены Про: ?from=kaspiShop&back=/kaspi-shop/...).
 // Прогон воронки 07.11.2026: после оплаты его уводило в кабинет счетов, Про не была первой, а на Базовом
@@ -1279,6 +1280,9 @@ export default function Upgrade() {
               </>
             )}
           </p>
+          <div className="mt-4 flex justify-center">
+            <PaymentMarks />
+          </div>
         </PageContainer>
 
         {/* Modal QR */}

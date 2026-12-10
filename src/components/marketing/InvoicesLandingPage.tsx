@@ -17,6 +17,7 @@ import { DigitRoll } from './invoicesLanding/DigitRoll'
 import { groupThousands } from './invoicesLanding/useLoopStep'
 import { LANDING_WRAP } from '@/lib/landingLayout'
 import './invoicesLanding/invoices-landing.css'
+import PaymentMarks from '@/components/PaymentMarks'
 
 const EASE = [0.16, 1, 0.3, 1] as const
 
@@ -1029,7 +1030,10 @@ export default function InvoicesLandingPage() {
             ))}
           </div>
         </div>
-        <div className="mt-6 text-center text-[11px]" style={{ color: 'rgba(255,255,255,0.68)' }}>
+        <div className="mt-6 flex justify-center">
+          <PaymentMarks />
+        </div>
+        <div className="mt-4 text-center text-[11px]" style={{ color: 'rgba(255,255,255,0.68)' }}>
           {t.footerBottom}
         </div>
       </footer>
