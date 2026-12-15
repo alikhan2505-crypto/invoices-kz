@@ -5,6 +5,7 @@ import { activatePaidPlan } from '@/lib/kaspiPay/settlePlanPayment'
 import { CARD_CONSENT_VERSION } from './consent'
 import { alertFounder, emailCardUser, planLabel } from './notify'
 import { registerRenewalFailure, type SubscriptionRow } from './subscriptions'
+import { isCardTester } from './testers'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -121,8 +122,9 @@ export async function handleFreedomPayResult(params: Record<string, string>, cfg
       .eq('id', row.subscription_id)
   }
 
-  // Тестовый платёж включает тариф только администратору (проверка кабинета до боя).
-  if (row.testing && !(await isAdmin(row.user_id))) {
+  // Тестовый платёж включает тариф только администратору и тестировщику из списка
+  // CARD_PAYMENTS_ALLOW_EMAILS (проверка кабинета до боя).
+  if (row.testing && !(await isAdmin(row.user_id)) && !(await isCardTester(supabase, row.user_id))) {
     console.error('cardPayments/result: test payment by a non-admin, plan NOT activated for', row.user_id)
     return { kind: 'ok' }
   }
