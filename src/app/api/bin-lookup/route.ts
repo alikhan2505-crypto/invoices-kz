@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { isValidBin, normalizeBin } from '@/lib/binLookup'
 import { performBinLookup } from '@/lib/binLookupServer'
 import { publicRehabilitation } from '@/lib/kgdRehabilitation'
-import { claimWindowSlot, dayBucket, hourBucket, windowKey } from '@/lib/windowLimits'
+import { claimBinLookupSlots } from '@/lib/binLookupLimits'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -31,8 +31,7 @@ const supabaseAuth = createClient(
 // почтой (аудит 14.11.2026): у каждого аккаунта свой потолок. В обычной работе
 // счёт на один-два десятка БИН в час (реквизиты профиля, клиент, повторный запрос
 // ?extras=1) далеко от потолка.
-const BIN_LOOKUP_PER_HOUR = 60
-const BIN_LOOKUP_PER_DAY = 400
+// Потолки и подсчёт слотов: src/lib/binLookupLimits.ts (один БИН стоит один слот).
 
 export async function GET(req: NextRequest) {
   const accessToken = req.headers.get('authorization')?.replace('Bearer ', '')
@@ -50,17 +49,15 @@ export async function GET(req: NextRequest) {
   // проскакивает). Счётчик не читается: пропускаем, чтобы авто-подстановка у платящих
   // не ломалась из-за сбоя базы; брать с него больше нечего, реестры и так стоят
   // за общим кэшем.
-  const hour = await claimWindowSlot(supabase, windowKey('binlookup-h', user.id, hourBucket()), BIN_LOOKUP_PER_HOUR)
-  const day = hour.ok ? await claimWindowSlot(supabase, windowKey('binlookup-d', user.id, dayBucket()), BIN_LOOKUP_PER_DAY) : hour
-  if ((!hour.ok && hour.reason === 'limit') || (!day.ok && day.reason === 'limit')) {
-    return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
-  }
-
   // Риски, налоговый режим и реестр должников Минюста (до ~9 с на повторах)
   // отдаём только тому, кто их показывает: /create просит их отдельным вторым
   // запросом (?extras=1) уже после подстановки названия. Реквизиты профиля и
-  // первый запрос /create идут без них и не ждут Минюст.
+  // первый запрос /create идут без них и не ждут Минюст. Этот второй запрос идёт
+  // в свой часовой потолок, чтобы один БИН не стоил два слота основного.
   const extras = req.nextUrl.searchParams.get('extras') === '1'
+  if ((await claimBinLookupSlots(supabase, user.id, extras)) === 'limit') {
+    return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
+  }
   const result = await performBinLookup(supabase, bin, { extras })
   if (!result.found) return NextResponse.json({ found: false })
   // Реабилитация отдаётся только в виде проверенного среза (state/since/region);

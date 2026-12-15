@@ -4,11 +4,9 @@ import { performBinLookup } from '@/lib/binLookupServer'
 import { kgdRiskFromLookup } from '@/lib/crm/kgdRisk'
 import { UUID_RE, requireCrmUser, requireOrgRole } from '@/lib/crm/server/auth'
 import { CP_WRITE } from '@/lib/crm/server/membership'
-import { claimWindowSlot, dayBucket, hourBucket, windowKey } from '@/lib/windowLimits'
+import { claimBinLookupSlots } from '@/lib/binLookupLimits'
 
 // Те же потолки и те же счётчики, что у /api/bin-lookup: второй маршрут не удваивает лимит.
-const BIN_LOOKUP_PER_HOUR = 60
-const BIN_LOOKUP_PER_DAY = 400
 
 // Карточка контрагента по БИН/ИИН для CRM. Членство проверяется ПЕРВЫМ: иначе по existingId
 // можно было бы узнать, заведён ли такой БИН в чужой организации.
@@ -28,11 +26,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 })
     }
 
-    const hour = await claimWindowSlot(admin, windowKey('binlookup-h', user.id, hourBucket()), BIN_LOOKUP_PER_HOUR)
-    const day = hour.ok
-      ? await claimWindowSlot(admin, windowKey('binlookup-d', user.id, dayBucket()), BIN_LOOKUP_PER_DAY)
-      : hour
-    if ((!hour.ok && hour.reason === 'limit') || (!day.ok && day.reason === 'limit')) {
+    if ((await claimBinLookupSlots(admin, user.id, false)) === 'limit') {
       return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
     }
 

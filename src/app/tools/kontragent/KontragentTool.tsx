@@ -146,14 +146,25 @@ export default function KontragentTool({ lang }: { lang: ToolLang }) {
     setOutcome({ kind: 'loading' })
     track('tool_kontragent_check', { lang })
     try {
+      // Вошедший передаёт токен кабинета: сервер тогда не тратит квартальный лимит по IP
+      // (15.12.2026). Без сессии, с ошибкой чтения или невалидным токеном запрос анонимный.
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (signedIn) {
+        try {
+          const { supabase } = await import('@/lib/supabase')
+          const { data: { session } } = await supabase.auth.getSession()
+          if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`
+        } catch { /* анонимный запрос */ }
+      }
       const res = await fetch('/api/tools/kontragent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ bin: normalizeBin(bin) }),
       })
       const data = await res.json().catch(() => ({}))
       if (res.status === 429) {
-        if (data?.error === 'busy') { setOutcome({ kind: 'busy' }); return }
+        // rate_limited: часовой/суточный потолок аккаунта у вошедшего, это не «лимит гостя».
+        if (data?.error === 'busy' || data?.error === 'rate_limited') { setOutcome({ kind: 'busy' }); return }
         track('tool_kontragent_limit', { lang })
         setOutcome({ kind: 'limit' })
         return

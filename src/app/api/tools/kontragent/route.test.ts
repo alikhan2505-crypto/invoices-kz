@@ -7,15 +7,19 @@ const h = vi.hoisted(() => ({
   claimQuotaSlot: vi.fn(),
   releaseCounterSlot: vi.fn(),
   registryLoadToday: vi.fn(),
+  bearerUserId: vi.fn(),
+  claimBin: vi.fn(),
 }))
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({}) }))
 vi.mock('@/lib/binLookupServer', () => ({ performBinLookup: h.lookup }))
+vi.mock('@/lib/binLookupLimits', () => ({ claimBinLookupSlots: h.claimBin }))
 vi.mock('@/lib/toolQuota', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/toolQuota')>()),
   claimQuotaSlot: h.claimQuotaSlot,
   releaseCounterSlot: h.releaseCounterSlot,
   registryLoadToday: h.registryLoadToday,
+  bearerUserId: h.bearerUserId,
 }))
 
 import { NextRequest } from 'next/server'
@@ -52,6 +56,8 @@ beforeEach(() => {
   h.claimQuotaSlot.mockResolvedValue({ ok: true, used: 1 })
   h.releaseCounterSlot.mockResolvedValue(true)
   h.registryLoadToday.mockResolvedValue(0)
+  h.bearerUserId.mockResolvedValue(null)
+  h.claimBin.mockResolvedValue('ok')
 })
 
 describe('POST /api/tools/kontragent', () => {
@@ -136,6 +142,56 @@ describe('POST /api/tools/kontragent', () => {
     const res = await POST(req('123456789012'))
     expect(res.status).toBe(503)
     expect(h.lookup).not.toHaveBeenCalled()
+  })
+
+  describe('signed-in caller (Bearer token)', () => {
+    beforeEach(() => { h.bearerUserId.mockResolvedValue('u1') })
+
+    it('does not spend the per-IP quarter or ask the global fuse; no remaining counter in the answer', async () => {
+      h.lookup.mockResolvedValue({ found: true, company })
+      const res = await POST(req('123456789012'))
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.found).toBe(true)
+      expect(body).not.toHaveProperty('remaining')
+      expect(h.claimBin).toHaveBeenCalledTimes(1)
+      expect(h.claimBin.mock.calls[0][1]).toBe('u1')
+      expect(h.claimQuotaSlot).not.toHaveBeenCalled()
+      expect(h.registryLoadToday).not.toHaveBeenCalled()
+    })
+
+    it('keeps the thin public slice: no address or director even for a signed-in caller', async () => {
+      h.lookup.mockResolvedValue({ found: true, company })
+      const body = await (await POST(req('123456789012'))).json()
+      expect(body.company).not.toHaveProperty('address')
+      expect(body.company).not.toHaveProperty('director')
+    })
+
+    it('not found has no remaining field either', async () => {
+      h.lookup.mockResolvedValue({ found: false })
+      expect(await (await POST(req('123456789012'))).json()).toEqual({ found: false })
+    })
+
+    it('account ceiling reached: 429 rate_limited and the registries are not asked', async () => {
+      h.claimBin.mockResolvedValue('limit')
+      const res = await POST(req('123456789012'))
+      expect(res.status).toBe(429)
+      expect((await res.json()).error).toBe('rate_limited')
+      expect(h.lookup).not.toHaveBeenCalled()
+    })
+
+    it('registries down: 503 unavailable and nothing to give back', async () => {
+      h.lookup.mockResolvedValue({ found: false, unavailable: true })
+      const res = await POST(req('123456789012'))
+      expect(res.status).toBe(503)
+      expect((await res.json()).unavailable).toBe(true)
+      expect(h.releaseCounterSlot).not.toHaveBeenCalled()
+    })
+
+    it('a bad BIN still spends nothing', async () => {
+      expect((await POST(req('123'))).status).toBe(400)
+      expect(h.claimBin).not.toHaveBeenCalled()
+    })
   })
 
   it('a busy day (global fuse) answers 429 busy BEFORE a slot is spent', async () => {

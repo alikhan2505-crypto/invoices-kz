@@ -67,6 +67,25 @@ describe('GET /api/bin-lookup', () => {
     expect(h.lookup).not.toHaveBeenCalled()
   })
 
+  it('the lazy ?extras=1 request takes only its own hourly slot, so one BIN costs one main slot', async () => {
+    const res = await GET(new NextRequest('http://localhost/api/bin-lookup?bin=123456789012&extras=1', { headers: { authorization: 'Bearer t' } }))
+    expect(res.status).toBe(200)
+    expect(h.claim).toHaveBeenCalledTimes(1)
+    expect(h.claim.mock.calls[0][1]).toMatch(/^binlookup-xh:/)
+  })
+
+  it('past the extras ceiling: 429 and the registries are not asked', async () => {
+    h.claim.mockResolvedValueOnce({ ok: false, reason: 'limit' })
+    const res = await GET(new NextRequest('http://localhost/api/bin-lookup?bin=123456789012&extras=1', { headers: { authorization: 'Bearer t' } }))
+    expect(res.status).toBe(429)
+    expect(h.lookup).not.toHaveBeenCalled()
+  })
+
+  it('the main hourly ceiling allows more than the old 60 (30 BINs at two requests each)', async () => {
+    await get()
+    expect(h.claim.mock.calls[0][2]).toBeGreaterThanOrEqual(120)
+  })
+
   it('a broken counter does not break the lookup for a signed-in payer', async () => {
     h.claim.mockResolvedValue({ ok: false, reason: 'error' })
     expect((await get()).status).toBe(200)

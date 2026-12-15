@@ -3,7 +3,8 @@ import { createClient } from '@supabase/supabase-js'
 import { isValidBin, normalizeBin } from '@/lib/binLookup'
 import { performBinLookup } from '@/lib/binLookupServer'
 import { publicRehabilitation } from '@/lib/kgdRehabilitation'
-import { almatyQuarter, claimQuotaSlot, clientIp, quotaIp, registryLoadToday, REGISTRY_DAILY_GLOBAL, releaseCounterSlot, sha256Hex } from '@/lib/toolQuota'
+import { claimBinLookupSlots } from '@/lib/binLookupLimits'
+import { almatyQuarter, bearerUserId, claimQuotaSlot, clientIp, quotaIp, registryLoadToday, REGISTRY_DAILY_GLOBAL, releaseCounterSlot, sha256Hex } from '@/lib/toolQuota'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -38,21 +39,34 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'БИН должен состоять из 12 цифр' }, { status: 400 })
   }
 
-  if ((await registryLoadToday(supabase)) >= REGISTRY_DAILY_GLOBAL) {
-    return NextResponse.json({ error: 'busy' }, { status: 429 })
-  }
+  // Вошедший (Bearer-токен кабинета, 15.12.2026) квартальный лимит по IP не тратит:
+  // у него потолок на аккаунт, как у /api/bin-lookup (src/lib/binLookupLimits.ts), и
+  // «осталось N проверок» ему не показываем. Раньше вход ничего не менял, и человек с
+  // рабочего компьютера упирался в «3 в квартал» даже из кабинета. Невалидный токен —
+  // анонимный запрос со всеми прежними лимитами.
+  const userId = await bearerUserId(supabase, req.headers)
+  let used = 0
+  if (userId) {
+    if ((await claimBinLookupSlots(supabase, userId, false)) === 'limit') {
+      return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
+    }
+  } else {
+    if ((await registryLoadToday(supabase)) >= REGISTRY_DAILY_GLOBAL) {
+      return NextResponse.json({ error: 'busy' }, { status: 429 })
+    }
 
-  // Слот занимаем ДО похода в реестры и атомарно (compare-and-swap): иначе пачка
-  // параллельных запросов с одного IP читает used=0, проходит вся и выжигает квоту
-  // КГД и ключ egov, а счётчик вырастает на 1. Не читается счётчик — честнее
-  // отказать, чем раздавать без лимита: лимит — продуктовое решение, а не только
-  // защита квоты.
-  const claim = await claimQuotaSlot(supabase, key, QUARTER_PER_IP)
-  if (!claim.ok) {
-    if (claim.reason === 'limit') return NextResponse.json({ error: 'limit', remaining: 0 }, { status: 429 })
-    return NextResponse.json({ error: 'Сервис временно недоступен, попробуйте позже' }, { status: 503 })
+    // Слот занимаем ДО похода в реестры и атомарно (compare-and-swap): иначе пачка
+    // параллельных запросов с одного IP читает used=0, проходит вся и выжигает квоту
+    // КГД и ключ egov, а счётчик вырастает на 1. Не читается счётчик — честнее
+    // отказать, чем раздавать без лимита: лимит — продуктовое решение, а не только
+    // защита квоты.
+    const claim = await claimQuotaSlot(supabase, key, QUARTER_PER_IP)
+    if (!claim.ok) {
+      if (claim.reason === 'limit') return NextResponse.json({ error: 'limit', remaining: 0 }, { status: 429 })
+      return NextResponse.json({ error: 'Сервис временно недоступен, попробуйте позже' }, { status: 503 })
+    }
+    used = claim.used
   }
-  const used = claim.used
 
   // extras: категории неблагонадёжных, налоговый режим и реестр должников Минюста
   // (25.10.2026). Все три независимы: сбой даёт null в своём поле, не 503.
@@ -61,6 +75,9 @@ export async function POST(req: NextRequest) {
   // Оба реестра не ответили (сеть, таймаут, не 2xx): это не «не найдено», и
   // попытку из квартального лимита мы НЕ тратим: слот возвращаем.
   if (!result.found && result.unavailable) {
+    if (userId) {
+      return NextResponse.json({ error: 'Реестры сейчас не отвечают, попробуйте позже', unavailable: true }, { status: 503 })
+    }
     await releaseCounterSlot(supabase, key, used + 1)
     return NextResponse.json(
       { error: 'Реестры сейчас не отвечают, попробуйте позже', unavailable: true, remaining: QUARTER_PER_IP - used },
@@ -68,17 +85,17 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  // Попытка списывается и за «не найдено»: реестры мы уже спросили.
-  const remaining = Math.max(0, QUARTER_PER_IP - used - 1)
+  // Попытка списывается и за «не найдено»: реестры мы уже спросили. У вошедшего остатка нет.
+  const remainingField = userId ? {} : { remaining: Math.max(0, QUARTER_PER_IP - used - 1) }
 
-  if (!result.found) return NextResponse.json({ found: false, remaining })
+  if (!result.found) return NextResponse.json({ found: false, ...remainingField })
 
   const c = result.company
   // Публичный ответ тоньше внутреннего: адрес, руководитель и ОКЭД остаются
   // за регистрацией — это и есть крючок. Отдаём только факт их наличия.
   return NextResponse.json({
     found: true,
-    remaining,
+    ...remainingField,
     company: {
       bin: c.bin,
       name: c.name,
