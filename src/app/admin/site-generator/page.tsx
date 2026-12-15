@@ -512,10 +512,10 @@ export default function SiteGenerator() {
           ) : (
             <div className="divide-y divide-gray-700">
               {sites.map((site) => (
-                <div key={site.id} className="py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                <div key={site.id} className="py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-40">
                     <div className="text-sm font-medium truncate">{site.salon?.name || site.slug}</div>
-                    <div className="text-xs text-gray-400">{site.slug}.{BASE_DOMAIN}</div>
+                    <div className="text-xs text-gray-400 truncate">{site.slug}.{BASE_DOMAIN}</div>
                   </div>
                   <label className="flex items-center gap-2 text-xs text-gray-400 shrink-0">
                     <span>Учёт CRM</span>
