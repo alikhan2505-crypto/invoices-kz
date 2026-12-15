@@ -522,6 +522,9 @@ export default function SiteGenerator() {
                     <select
                       value={site.crm_org_id ?? ''}
                       onChange={(e) => void linkCrmOrg(site.id, e.target.value)}
+                      // globals.css красит текст полей через -webkit-text-fill-color тёмным при светлой ОС;
+                      // правило .salon-admin-form покрывает только input и textarea, поэтому здесь явно.
+                      style={{ WebkitTextFillColor: 'currentColor' }}
                       className="bg-gray-700 text-gray-100 rounded-lg px-2 py-1.5 text-xs max-w-[14rem]"
                     >
                       <option value="">не привязан</option>
