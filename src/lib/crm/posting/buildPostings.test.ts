@@ -88,6 +88,39 @@ describe('validateDocument', () => {
   })
 })
 
+describe('sale of services (salon → CRM)', () => {
+  const svc = (over: Partial<PostingLine> = {}) =>
+    line({ itemKind: 'service', stockAccountCode: '1330', qty: '1.000', price: '5000.0000', ...over })
+  const saleNoWh: PostingDoc = { ...sale, warehouseId: null }
+
+  it('posts revenue and VAT, with no cost and no warehouse', () => {
+    const r = buildPostings(saleNoWh, [svc()], ctx())
+    expect(r.ok && r.movements.map((m) => [m.ruleId, m.dr, m.cr, m.amount])).toEqual([
+      ['sale.v1.revenue_net', '1210', '6010', '5000.00'],
+      ['sale.v1.output_vat', '1210', '3130', '800.00'],
+    ])
+  })
+
+  it('a service without VAT gives revenue only', () => {
+    const r = buildPostings({ ...saleNoWh, vatMode: 'none' }, [svc({ vatRateCode: 'novat' })], ctx())
+    expect(r.ok && r.movements.map((m) => m.ruleId)).toEqual(['sale.v1.revenue_net'])
+  })
+
+  it('a service next to goods still needs a warehouse and stock for the goods', () => {
+    expect(codes(saleNoWh, [svc(), line({ lineNo: 2 })])).toContain('missing_warehouse')
+  })
+
+  it('services are still refused in a receipt', () => {
+    expect(codes(receipt, [svc()])).toEqual(['service_item_not_supported'])
+  })
+
+  it('goods sales keep their cost movement', () => {
+    const c = ctx({ [KEY]: { qty: '2.000', amount: '70.00' } })
+    const r = buildPostings(sale, [line()], c)
+    expect(r.ok && r.movements.map((m) => m.ruleId)).toContain('sale.v1.cogs')
+  })
+})
+
 describe('buildPostings', () => {
   it('receipt with VAT gives stock and recoverable VAT', () => {
     const r = buildPostings(receipt, [line()], ctx())

@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await serviceSupabase
     .from('salon_sites')
-    .select('id, slug, salon, pattern, status, published_at, created_at')
+    .select('id, slug, salon, pattern, status, published_at, created_at, crm_org_id')
     .order('created_at', { ascending: false })
 
   if (error) {

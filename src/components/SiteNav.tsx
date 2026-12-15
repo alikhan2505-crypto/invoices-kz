@@ -132,6 +132,7 @@ const CRM_GROUP: Record<'main' | 'sales' | 'ledger' | 'docflow' | 'tasks' | 'pay
 export const crmLinks: { href: string; label: LocalizedLabel; group: LocalizedLabel; soon?: boolean }[] = [
   { href: '/crm/desk', group: CRM_GROUP.main, label: { ru: 'Рабочий стол', kk: 'Жұмыс үстелі', en: 'Desk' } },
   { href: '/crm/counterparties', group: CRM_GROUP.sales, label: { ru: 'Контрагенты', kk: 'Контрагенттер', en: 'Counterparties' } },
+  { href: '/crm/salon', group: CRM_GROUP.sales, label: { ru: 'Из салона', kk: 'Салоннан', en: 'From the salon' } },
   { href: '/crm/soon/deals', group: CRM_GROUP.sales, soon: true, label: { ru: 'Сделки и воронка', kk: 'Мәмілелер мен воронка', en: 'Deals and pipeline' } },
   { href: '/crm/ledger/documents', group: CRM_GROUP.ledger, label: { ru: 'Документы', kk: 'Құжаттар', en: 'Documents' } },
   { href: '/crm/refs/items', group: CRM_GROUP.ledger, label: { ru: 'Номенклатура', kk: 'Номенклатура', en: 'Items' } },

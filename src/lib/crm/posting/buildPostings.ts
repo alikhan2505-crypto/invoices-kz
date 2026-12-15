@@ -25,6 +25,8 @@ function ruleApplies(rule: PostingRule, l: PostingLine): boolean {
     switch (c) {
       case 'itemLine':
         return l.itemId !== null
+      case 'stockLine':
+        return l.itemId !== null && l.itemKind !== 'service'
       case 'accountLineDr':
         return l.itemId === null && l.side === 'dr'
       case 'accountLineCr':

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import QRCode from 'qrcode'
 import type { AnalyticsSummary } from '@/lib/planner/analytics'
+import { serviceKey } from '@/lib/salonCrm/price'
 
 type LoginState = { code: string; botUsername: string; qrDataUrl: string | null }
 
@@ -32,6 +33,7 @@ type Booking = {
   status: string
   conversation_id: string | null
   source: string
+  amount?: string | number | null
 }
 
 type Theme = 'light' | 'dark' | 'auto'
@@ -58,6 +60,15 @@ const STRINGS = {
     confirm: 'Подтвердить',
     reject: 'Отклонить',
     decideFailed: 'Не удалось выполнить действие',
+    reconHeading: 'Вечерняя сверка',
+    reconHint: 'Отметьте, кто пришёл. Сумма уйдёт в учёт CRM черновиком реализации, проверьте её.',
+    reconCame: 'Пришёл',
+    reconNoShow: 'Не пришёл',
+    reconAmount: 'Сумма, ₸',
+    reconAmountNeeded: 'Укажите сумму визита',
+    reconFailed: 'Не удалось сохранить визит',
+    reconNoShowConfirm: 'Клиент не пришёл? Запись будет отменена.',
+    visitDone: 'Визит подтверждён',
     scheduleHeading: 'Расписание',
     noBookings: 'На этот день записей нет.',
     unassigned: 'Без мастера',
@@ -126,6 +137,15 @@ const STRINGS = {
     confirm: 'Растау',
     reject: 'Қабылдамау',
     decideFailed: 'Әрекет орындалмады',
+    reconHeading: 'Кешкі салыстыру',
+    reconHint: 'Кім келгенін белгілеңіз. Сома CRM есебіне сатылым жобасы ретінде түседі, оны тексеріңіз.',
+    reconCame: 'Келді',
+    reconNoShow: 'Келмеді',
+    reconAmount: 'Сомасы, ₸',
+    reconAmountNeeded: 'Визит сомасын көрсетіңіз',
+    reconFailed: 'Визитті сақтау мүмкін болмады',
+    reconNoShowConfirm: 'Клиент келмеді ме? Жазылу бас тартылады.',
+    visitDone: 'Визит расталды',
     scheduleHeading: 'Кесте',
     noBookings: 'Бұл күнге жазылу жоқ.',
     unassigned: 'Шебер көрсетілмеген',
@@ -397,7 +417,7 @@ function CompactBookingCard({ booking: b, lang, onOpen }: { booking: Booking; la
       onClick={onOpen}
       title={`${b.service_name} — ${b.client_name || t(lang, 'noName')}`}
       className={`w-full text-left plnr-card rounded-md px-1.5 py-1 mb-1 text-[11px] leading-tight border-l-[3px] ${b.status === 'cancelled' ? 'opacity-50 line-through' : ''}`}
-      style={{ borderLeftColor: b.status === 'cancelled' ? '#ef4444' : '#3b82f6' }}
+      style={{ borderLeftColor: b.status === 'cancelled' ? '#ef4444' : b.status === 'completed' ? '#22c55e' : '#3b82f6' }}
     >
       <div className="font-medium truncate">{b.service_name}</div>
       <div className="plnr-text-2 truncate">{b.client_name || t(lang, 'noName')}</div>
@@ -569,17 +589,24 @@ function BookingActionsModal({ booking: b, lang, onClose, onMessage, onReschedul
           <div className="text-red-400">{t(lang, 'cancelled')}</div>
         ) : (
           <div className="flex flex-col gap-2">
+            {b.status === 'completed' && (
+              <div className="text-green-500">{t(lang, 'visitDone')}{b.amount ? ` · ${Number(b.amount).toLocaleString('ru-RU')} ₸` : ''}</div>
+            )}
             {onMessage && (
               <button onClick={onMessage} className="text-left plnr-quiet rounded-lg px-3 py-2">
                 {t(lang, 'message')}
               </button>
             )}
-            <button onClick={onReschedule} className="text-left plnr-quiet rounded-lg px-3 py-2">
-              {t(lang, 'reschedule')}
-            </button>
-            <button onClick={onCancel} className="text-left plnr-quiet rounded-lg px-3 py-2">
-              {t(lang, 'cancel')}
-            </button>
+            {b.status !== 'completed' && (
+              <>
+                <button onClick={onReschedule} className="text-left plnr-quiet rounded-lg px-3 py-2">
+                  {t(lang, 'reschedule')}
+                </button>
+                <button onClick={onCancel} className="text-left plnr-quiet rounded-lg px-3 py-2">
+                  {t(lang, 'cancel')}
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -778,6 +805,11 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
   const [bookings, setBookings] = useState<Booking[]>([])
   const [masters, setMasters] = useState<string[]>([])
   const [masterCategories, setMasterCategories] = useState<{ name: string; masters: string[] }[]>([])
+  const [crmLinked, setCrmLinked] = useState(false)
+  // «Сейчас» для вечерней сверки: фиксируется при загрузке расписания, а не в рендере.
+  const [nowMs, setNowMs] = useState(0)
+  const [servicePrices, setServicePrices] = useState<Record<string, number | null>>({})
+  const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -838,6 +870,9 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
       setBookings(data.bookings)
       setMasters(data.masters || [])
       setMasterCategories(data.masterCategories || [])
+      setCrmLinked(Boolean(data.crmLinked))
+      setNowMs(Date.now())
+      setServicePrices(data.servicePrices || {})
     }
     setLoading(false)
   }, [])
@@ -872,6 +907,40 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
       setError(data.error || t(lang, 'cancelFailed'))
+    }
+    await load()
+    setBusyId(null)
+  }
+
+  // Evening reconciliation: past bookings nobody has marked yet. Only for a
+  // salon linked to a CRM organization (the sum feeds a draft sale there).
+  const unconfirmed = crmLinked
+    ? bookings.filter(b => b.status === 'confirmed' && new Date(b.starts_at).getTime() < nowMs)
+    : []
+
+  function suggestedAmount(b: Booking): string {
+    const typed = amounts[b.id]
+    if (typed !== undefined) return typed
+    const p = servicePrices[serviceKey(b.service_name)]
+    return p ? String(p) : ''
+  }
+
+  async function markVisit(b: Booking, came: boolean) {
+    setError(null)
+    if (came && !(Number(suggestedAmount(b).replace(',', '.')) > 0)) {
+      setError(t(lang, 'reconAmountNeeded'))
+      return
+    }
+    if (!came && !confirm(t(lang, 'reconNoShowConfirm'))) return
+    setBusyId(b.id)
+    const res = await fetch(`/api/planner/bookings/${b.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(came ? { status: 'completed', amount: suggestedAmount(b) } : { status: 'cancelled' }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      setError(data.error || t(lang, 'reconFailed'))
     }
     await load()
     setBusyId(null)
@@ -970,6 +1039,53 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
                       className="text-sm plnr-quiet disabled:opacity-50 rounded-lg px-3 py-1.5"
                     >
                       {t(lang, 'reject')}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {unconfirmed.length > 0 && (
+          <section>
+            <h2 className="text-sm font-medium plnr-text-2 mb-1">{t(lang, 'reconHeading')} ({unconfirmed.length})</h2>
+            <p className="text-xs plnr-text-3 mb-2">{t(lang, 'reconHint')}</p>
+            <div className="space-y-2">
+              {unconfirmed.map(b => (
+                <div key={b.id} className="plnr-card rounded-xl p-3 flex items-center gap-3 flex-wrap">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <div className="font-medium truncate">{b.service_name}{b.master_name ? ` — ${b.master_name}` : ''}</div>
+                    <div className="text-sm plnr-text-2 truncate">
+                      {fmtDateTime(b.starts_at, lang)} · {b.client_name || t(lang, 'noName')}{b.client_phone ? `, ${b.client_phone}` : ''}
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-sm plnr-text-2">
+                    <span className="sr-only">{t(lang, 'reconAmount')}</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder={t(lang, 'reconAmount')}
+                      value={suggestedAmount(b)}
+                      onChange={e => setAmounts(a => ({ ...a, [b.id]: e.target.value }))}
+                      className="w-28 rounded-lg px-2.5 py-2 text-sm plnr-quiet tabular-nums"
+                    />
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      disabled={busyId === b.id}
+                      onClick={() => markVisit(b, true)}
+                      className="text-sm plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 min-h-[40px]"
+                    >
+                      {t(lang, 'reconCame')}
+                    </button>
+                    <button
+                      disabled={busyId === b.id}
+                      onClick={() => markVisit(b, false)}
+                      className="text-sm plnr-quiet disabled:opacity-50 rounded-lg px-3 py-2 min-h-[40px]"
+                    >
+                      {t(lang, 'reconNoShow')}
                     </button>
                   </div>
                 </div>

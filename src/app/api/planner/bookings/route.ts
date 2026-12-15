@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { requirePlannerSession } from '@/lib/plannerAuth'
 import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
 import { loadAgentSalonInfo } from '@/lib/aiAgent/salonContext'
+import { servicePriceMap } from '@/lib/salonCrm/price'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
 
   const { data: bookings, error } = await supabase
     .from('salon_bookings')
-    .select('id, master_name, service_name, client_name, client_phone, starts_at, duration_minutes, status, conversation_id, source')
+    .select('id, master_name, service_name, client_name, client_phone, starts_at, duration_minutes, status, conversation_id, source, amount')
     .eq('site_id', session.siteId)
     .gte('starts_at', from.toISOString())
     .lt('starts_at', to.toISOString())
@@ -52,10 +53,18 @@ export async function GET(req: NextRequest) {
   // collapses the grid to whatever master_names the bookings carry.
   const salonInfo = await loadAgentSalonInfo(supabase, session.siteId)
 
+  // Evening reconciliation (12.2026) exists only for a salon linked to a CRM
+  // organization: its price list prefills each visit's sum. Best-effort -- a
+  // failed read just hides the block, it never breaks the agenda.
+  const { data: site } = await supabase.from('salon_sites').select('salon, crm_org_id').eq('id', session.siteId).maybeSingle()
+  const crmLinked = Boolean(site?.crm_org_id)
+
   return NextResponse.json({
     bookings: bookings || [],
     masters: salonInfo?.masters || [],
     masterCategories: salonInfo?.masterCategories || [],
+    crmLinked,
+    servicePrices: crmLinked ? servicePriceMap((site?.salon as { services?: unknown } | null)?.services) : {},
   })
 }
 

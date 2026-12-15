@@ -127,7 +127,8 @@ const RULES: readonly PostingRule[] = [
   {
     id: 'sale.v1.cogs',
     docType: 'sale',
-    when: [],
+    // Услуга не списывается со склада: выручка проводится, себестоимости нет (12.2026, салон → CRM).
+    when: ['stockLine'],
     dr: side(fixed('7010')),
     cr: side({ kind: 'itemStock' }, { item: true, warehouse: true }),
     amount: 'movingAverageCost',

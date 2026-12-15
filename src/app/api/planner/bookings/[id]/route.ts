@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { requirePlannerSession } from '@/lib/plannerAuth'
 import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
+import { formatAmount } from '@/lib/salonCrm/saleDraft'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -13,19 +14,34 @@ const supabase = createClient(
 // history stays attached (smooth-wishing-pumpkin.md's own stated
 // reasoning). PATCH { status: 'cancelled' } to cancel. One action per
 // call, matching the two the plan actually asks for.
+//
+// PATCH { status: 'completed', amount } (evening reconciliation, 12.2026): the
+// owner confirms the client showed up and the visit's sum, which is what the
+// CRM link later turns into a draft sale. Only a past, still-confirmed
+// booking can be completed, and a completed one is final here: cancelling or
+// moving it would leave a CRM document behind a visit that "didn't happen".
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await requirePlannerSession(req)
   if ('error' in session) return NextResponse.json({ error: session.error }, { status: session.status })
   const { id } = await params
 
-  const { data: booking } = await supabase.from('salon_bookings').select('id, site_id').eq('id', id).maybeSingle()
+  const { data: booking } = await supabase.from('salon_bookings').select('id, site_id, status, starts_at').eq('id', id).maybeSingle()
   if (!booking || booking.site_id !== session.siteId) return NextResponse.json({ error: 'Запись не найдена' }, { status: 404 })
+  if (booking.status === 'completed') return NextResponse.json({ error: 'Визит уже подтверждён, его нельзя отменить или перенести' }, { status: 409 })
 
   const body = await req.json().catch(() => null)
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() }
 
   if (body?.status === 'cancelled') {
     update.status = 'cancelled'
+  } else if (body?.status === 'completed') {
+    if (booking.status !== 'confirmed') return NextResponse.json({ error: 'Подтвердить можно только действующую запись' }, { status: 409 })
+    if (new Date(booking.starts_at).getTime() > Date.now()) return NextResponse.json({ error: 'Запись ещё впереди' }, { status: 409 })
+    const amount = formatAmount(body?.amount)
+    if (amount === null) return NextResponse.json({ error: 'Укажите сумму визита' }, { status: 400 })
+    update.status = 'completed'
+    update.amount = amount
+    update.visit_confirmed_at = new Date().toISOString()
   } else if (typeof body?.date === 'string' && typeof body?.time === 'string') {
     const startsAt = resolveKzDateTime(body.date, body.time)
     if (!startsAt) return NextResponse.json({ error: 'Некорректные дата или время' }, { status: 400 })

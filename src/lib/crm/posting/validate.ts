@@ -94,7 +94,9 @@ export function validateDocument(
   const isOpening = doc.docType === 'opening_balance'
   const hasItems = lines.some((l) => l.itemId !== null)
   if (!isOpening && !doc.counterpartyId) add('missing_counterparty')
-  if ((!isOpening || hasItems) && !doc.warehouseId) add('missing_warehouse')
+  // Реализация одних услуг идёт без склада: у услуги нет остатка (салон → CRM, 12.2026).
+  const onlyServices = doc.docType === 'sale' && lines.every((l) => l.itemKind === 'service')
+  if ((!isOpening || hasItems) && !doc.warehouseId && !onlyServices) add('missing_warehouse')
   if (!isOpening && doc.vatMode === 'excl' && ctx.orgVatPayer === false) add('org_not_vat_payer')
 
   const sorted = [...lines].sort((a, b) => a.lineNo - b.lineNo)
@@ -112,16 +114,20 @@ export function validateDocument(
       continue
     }
 
-    if (l.itemKind === 'service') {
+    // Услуги проводятся только реализацией: поступление услуг и ввод остатков по ним не поддержаны.
+    const isService = l.itemKind === 'service'
+    if (isService && doc.docType !== 'sale') {
       add('service_item_not_supported', l.lineNo)
       continue
     }
-    if (!l.stockAccountCode || !l.itemKind) {
-      add('missing_item', l.lineNo)
-      continue
-    }
-    if (!Object.hasOwn(ctx.accounts, l.stockAccountCode)) {
-      add('unknown_account', l.lineNo, { account: l.stockAccountCode })
+    if (!isService) {
+      if (!l.stockAccountCode || !l.itemKind) {
+        add('missing_item', l.lineNo)
+        continue
+      }
+      if (!Object.hasOwn(ctx.accounts, l.stockAccountCode)) {
+        add('unknown_account', l.lineNo, { account: l.stockAccountCode })
+      }
     }
 
     const qty = num(l.qty, 3, MAX_QTY)
@@ -146,7 +152,7 @@ export function validateDocument(
     }
 
     // Остаток проверяем только у строк без других замечаний: иначе одна опечатка даёт два текста.
-    if (doc.docType === 'sale' && issues.length === before && doc.warehouseId) {
+    if (doc.docType === 'sale' && !isService && issues.length === before && doc.warehouseId && l.stockAccountCode) {
       const key = stockKey(l.stockAccountCode, l.itemId, doc.warehouseId)
       const available = pool.available(key)
       if (pool.take(key, toQty(l.qty as string)) === null) {

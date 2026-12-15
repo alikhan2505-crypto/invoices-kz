@@ -14,7 +14,10 @@ type SiteRow = {
   pattern: string
   status: 'draft' | 'published'
   published_at: string | null
+  crm_org_id?: string | null
 }
+
+type CrmOrg = { id: string; name: string; vatPayer: boolean }
 
 const EMPTY_SALON: SalonData = {
   name: '', city: '', address: '', phone: '',
@@ -28,6 +31,8 @@ export default function SiteGenerator() {
   const router = useRouter()
   const [ready, setReady] = useState(false)
   const [sites, setSites] = useState<SiteRow[]>([])
+  // Организации CRM для привязки салона к учёту (выручка → черновики реализации в CRM).
+  const [crmOrgs, setCrmOrgs] = useState<CrmOrg[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const [salon, setSalon] = useState<SalonData>(EMPTY_SALON)
@@ -82,6 +87,23 @@ export default function SiteGenerator() {
     const res = await fetch('/api/salon-sites', { headers: await authHeader() })
     const json = await res.json()
     if (res.ok) setSites(json.sites)
+    const orgsRes = await fetch('/api/salon-sites/crm-orgs', { headers: await authHeader() })
+    if (orgsRes.ok) setCrmOrgs((await orgsRes.json()).orgs)
+  }
+
+  async function linkCrmOrg(siteId: string, orgId: string) {
+    setError(null)
+    const res = await fetch(`/api/salon-sites/${siteId}/crm-org`, {
+      method: 'PATCH',
+      headers: await authHeader(),
+      body: JSON.stringify({ orgId: orgId || null }),
+    })
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}))
+      setError(errorText(json.error))
+      return
+    }
+    setSites((prev) => prev.map((s) => (s.id === siteId ? { ...s, crm_org_id: orgId || null } : s)))
   }
 
   // Гейт админа и первая загрузка списка: обе проверки требуют сессию из
@@ -495,6 +517,19 @@ export default function SiteGenerator() {
                     <div className="text-sm font-medium truncate">{site.salon?.name || site.slug}</div>
                     <div className="text-xs text-gray-400">{site.slug}.{BASE_DOMAIN}</div>
                   </div>
+                  <label className="flex items-center gap-2 text-xs text-gray-400 shrink-0">
+                    <span>Учёт CRM</span>
+                    <select
+                      value={site.crm_org_id ?? ''}
+                      onChange={(e) => void linkCrmOrg(site.id, e.target.value)}
+                      className="bg-gray-700 text-gray-100 rounded-lg px-2 py-1.5 text-xs max-w-[14rem]"
+                    >
+                      <option value="">не привязан</option>
+                      {crmOrgs.map((o) => (
+                        <option key={o.id} value={o.id}>{o.name}{o.vatPayer ? ' (плательщик НДС)' : ''}</option>
+                      ))}
+                    </select>
+                  </label>
                   <span className={`text-xs px-2 py-1 rounded-full whitespace-nowrap ${
                     site.status === 'published' ? 'bg-[#2DC48D]/15 text-[#2DC48D]' : 'bg-gray-700 text-gray-300'
                   }`}>
@@ -559,6 +594,7 @@ function errorText(code: string): string {
     bad_pattern: 'Выберите паттерн',
     generation_failed: 'Модель не смогла сгенерировать лендинг — попробуйте ещё раз',
     admin_only: 'Нужны права администратора',
+    bad_org: 'Такой организации CRM нет',
   }
   return messages[code] || code || 'Не получилось'
 }
