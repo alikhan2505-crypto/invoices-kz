@@ -94,7 +94,7 @@ export const KK_REVIEWED_PATHS: readonly string[] = [
   ...KK_REVIEWED_BIK_SLUGS.map(slug => `/bik/kk/${slug}`),
 ]
 
-/** Что сейчас на проверке: новые строки калькулятора маржи (05.11.2026) и гайд «Төлем шоты: үлгі» (30.11.2026); гайд ОЖА вычитан 29.11.2026. */
+/** Что сейчас на проверке: новые строки калькулятора маржи (05.11.2026) гайд «Төлем шоты: үлгі» (30.11.2026) и гайд «Коммерциялық ұсыныс: үлгі» (15.12.2026); гайд ОЖА вычитан 29.11.2026. */
 export const KK_REVIEW_ENTRIES: readonly KkReviewEntry[] = [
   {
     id: 'tool-margin',
@@ -107,6 +107,12 @@ export const KK_REVIEW_ENTRIES: readonly KkReviewEntry[] = [
     scope: 'page',
     paths: ['/guides/kk/schet-na-oplatu-obrazec'],
     note: 'Новый гайд 30.11.2026 «Төлем шоты: үлгі»: весь текст страницы, сектора и ТМК (src/lib/schetObrazec.ts), FAQ и название. Файл «Вопросы к основателю/Вычитка ТӨЛЕМ ШОТЫ 30.11.md».',
+  },
+  {
+    id: 'guide-kp',
+    scope: 'page',
+    paths: ['/guides/kk/kommercheskoe-predlozhenie-obrazec'],
+    note: 'Новый гайд 15.12.2026 «Коммерциялық ұсыныс: үлгі»: весь текст страницы, FAQ и название (src/lib/kpObrazec.ts). Файл «Вопросы к основателю/Вычитка КП 15.12.md».',
   },
 ]
 

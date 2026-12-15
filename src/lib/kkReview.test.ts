@@ -51,10 +51,12 @@ describe('makeKkReviewChecker', () => {
 })
 
 describe('реестр kkReview', () => {
-  it('на проверке калькулятор маржи (05.11.2026) и гайд «Төлем шоты» (30.11.2026), остальное вычитано', () => {
-    expect(KK_REVIEW_ENTRIES.map(e => e.id)).toEqual(['tool-margin', 'guide-schet'])
+  it('на проверке калькулятор маржи (05.11.2026), гайды «Төлем шоты» (30.11.2026) и «Коммерциялық ұсыныс» (15.12.2026), остальное вычитано', () => {
+    expect(KK_REVIEW_ENTRIES.map(e => e.id)).toEqual(['tool-margin', 'guide-schet', 'guide-kp'])
     expect(isKkUnderReview('/guides/kk/schet-na-oplatu-obrazec')).toBe(true)
     expect(isKkUnderReview('/guides/schet-na-oplatu-obrazec')).toBe(false)
+    expect(isKkUnderReview('/guides/kk/kommercheskoe-predlozhenie-obrazec')).toBe(true)
+    expect(isKkUnderReview('/guides/kommercheskoe-predlozhenie-obrazec')).toBe(false)
     expect(KK_REVIEW_ENTRIES[0].scope).toBe('page')
     expect(KK_REVIEW_ENTRIES[0].paths).toEqual(['/tools/kk/margin'])
     expect(KK_DOC_UNDER_REVIEW).toBe(false)

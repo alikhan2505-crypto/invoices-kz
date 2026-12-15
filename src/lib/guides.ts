@@ -23,6 +23,7 @@ import { MRP_GUIDE } from './mrp'
 import { NAKLADNAYA_Z2_GUIDE } from './nakladnayaZ2'
 import { AVR_GUIDE } from './avrR1'
 import { SCHET_GUIDE } from './schetObrazec'
+import { KP_GUIDE } from './kpObrazec'
 import { BIN_CHECK_GUIDE } from './binCheck'
 
 export type GuideLang = 'ru' | 'kk'
@@ -208,14 +209,14 @@ export const GUIDES: Guide[] = [
     slug: 'dokumenty-ip-kazakhstan',
     updated: '2026-10-22',
     relatedTools: ['schet', 'avr', 'nakladnaya', 'kp'],
-    relatedGuides: ['kak-vystavit-schet-ip', 'akt-vypolnennyh-rabot-obrazec', 'nakladnaya-na-otpusk-zapasov-obrazec', 'esf-kazakhstan-2026'],
+    relatedGuides: ['kak-vystavit-schet-ip', 'akt-vypolnennyh-rabot-obrazec', 'nakladnaya-na-otpusk-zapasov-obrazec', 'kommercheskoe-predlozhenie-obrazec', 'esf-kazakhstan-2026'],
     ru: {
       shortTitle: 'Счёт, АВР, накладная и КП',
       title: 'Счёт, АВР, накладная и КП: чем отличаются и когда нужны',
       description:
         'Счёт на оплату, акт выполненных работ, накладная и коммерческое предложение простыми словами: что подтверждает каждый документ и когда его выставляют.',
       summary:
-        'Счёт на оплату говорит, сколько и куда платить. АВР подтверждает, что работа выполнена и принята. Накладная подтверждает, что товар передан покупателю. КП показывает состав и цену до сделки и ни к чему не обязывает. Обычный порядок: КП, затем счёт, затем АВР для услуг или накладная для товара. ЭСФ — отдельный налоговый документ.',
+        'Счёт на оплату говорит, сколько и куда платить. АВР подтверждает, что работа выполнена и принята. Накладная подтверждает, что товар передан покупателю. КП показывает состав и цену до сделки, не является учётным документом, но может быть офертой. Обычный порядок: КП, затем счёт, затем АВР для услуг или накладная для товара. ЭСФ — отдельный налоговый документ.',
     },
     kk: {
       shortTitle: 'Шот, ОЖА, жүкқұжат және КҰ',
@@ -280,6 +281,8 @@ export const GUIDES: Guide[] = [
   AVR_GUIDE,
   // Счёт на оплату: образец, КБе и КНП по Правилам НБК № 203; данные в schetObrazec.ts (30.11.2026).
   SCHET_GUIDE,
+  // Коммерческое предложение: образец, структура, оферта по ст. 395 ГК; данные в kpObrazec.ts (15.12.2026).
+  KP_GUIDE,
   // Проверка компании по БИН: данные и тексты в binCheck.ts, страница не за флагом.
   BIN_CHECK_GUIDE,
   {
