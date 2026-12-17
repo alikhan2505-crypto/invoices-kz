@@ -11,7 +11,7 @@ vi.mock('@supabase/supabase-js', () => ({
 }))
 
 import {
-  hasKaspiShopAccess, kaspiShopPlanGate, KASPI_SHOP_NOT_PRO_BODY, KASPI_SHOP_PROFILE_COLUMNS,
+  hasKaspiShopAccess, kaspiShopPlanGate, kaspiShopStorefrontGate, KASPI_SHOP_NOT_PRO_BODY, KASPI_SHOP_PROFILE_COLUMNS,
   filterByOwnerAccess, loadOwnerPlanProfiles, ownerHasKaspiShopAccess, trackedProductOwnerId,
 } from './planGate'
 
@@ -83,6 +83,34 @@ describe('kaspiShopPlanGate', () => {
     const res = await kaspiShopPlanGate('user-4')
     expect(res?.status).toBe(403)
     expect(await res?.json()).toEqual(KASPI_SHOP_NOT_PRO_BODY)
+  })
+})
+
+describe('kaspiShopStorefrontGate', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('lets an admin through (storefront settings are admin-only until the rework)', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { is_admin: true, plan: 'free' }, error: null })
+    expect(await kaspiShopStorefrontGate('admin-1')).toBeNull()
+  })
+
+  it('a Pro user who is not an admin gets 403 storefront_soon', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { plan: 'pro', is_admin: false }, error: null })
+    const res = await kaspiShopStorefrontGate('user-1')
+    expect(res?.status).toBe(403)
+    expect((await res?.json()).errorCode).toBe('storefront_soon')
+  })
+
+  it('a non-Pro user still gets the usual not_pro answer', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: { plan: 'basic' }, error: null })
+    const res = await kaspiShopStorefrontGate('user-2')
+    expect(res?.status).toBe(403)
+    expect(await res?.json()).toEqual(KASPI_SHOP_NOT_PRO_BODY)
+  })
+
+  it('profile read failure: 500, fail closed', async () => {
+    mockMaybeSingle.mockResolvedValue({ data: null, error: { message: 'boom' } })
+    expect((await kaspiShopStorefrontGate('user-3'))?.status).toBe(500)
   })
 })
 

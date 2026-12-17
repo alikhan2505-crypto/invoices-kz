@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { kaspiShopPlanGate } from '@/lib/kaspiShop/planGate'
+import { kaspiShopStorefrontGate } from '@/lib/kaspiShop/planGate'
 import { loadStorefrontSettings, saveStorefrontAppearance } from '@/lib/kaspiShop/storefront'
 
 const supabaseAuth = createClient(
@@ -23,7 +23,7 @@ async function requireUser(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const user = await requireUser(req)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const notPro = await kaspiShopPlanGate(user.id)
+  const notPro = await kaspiShopStorefrontGate(user.id)
   if (notPro) return notPro
 
   const settings = await loadStorefrontSettings(user.id)

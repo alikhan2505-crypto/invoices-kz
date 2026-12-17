@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { kaspiShopPlanGate } from '@/lib/kaspiShop/planGate'
+import { kaspiShopStorefrontGate } from '@/lib/kaspiShop/planGate'
 import { loadStorefrontSettings } from '@/lib/kaspiShop/storefront'
 import { updateWholesaleModel, deleteWholesaleModel } from '@/lib/kaspiShop/wholesaleStorefront'
 
@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params
   const user = await requireUser(req)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const notPro = await kaspiShopPlanGate(user.id)
+  const notPro = await kaspiShopStorefrontGate(user.id)
   if (notPro) return notPro
 
   const settings = await loadStorefrontSettings(user.id)
@@ -51,7 +51,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const { id } = await params
   const user = await requireUser(req)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const notPro = await kaspiShopPlanGate(user.id)
+  const notPro = await kaspiShopStorefrontGate(user.id)
   if (notPro) return notPro
 
   const settings = await loadStorefrontSettings(user.id)

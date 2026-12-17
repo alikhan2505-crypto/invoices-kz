@@ -59,6 +59,26 @@ export async function kaspiShopPlanGate(userId: string): Promise<NextResponse | 
   return NextResponse.json(KASPI_SHOP_NOT_PRO_BODY, { status: 403 })
 }
 
+// Настройки витрины закрыты «Скоро» до переделки (решение D4, 16.11.2026). Раньше это держал
+// только интерфейс (StorefrontClosedGate), а API витрины пускал любого Про; решение основателя
+// 17.12.2026: закрыть и на сервере. Админ проходит, как в интерфейсе. Публичные витрины
+// (/shop/…) этот шлюз не трогает. Снять: вернуть в маршрутах витрины kaspiShopPlanGate.
+export const KASPI_SHOP_STOREFRONT_SOON_BODY = { error: 'Витрина пока дорабатывается', errorCode: 'storefront_soon' } as const
+
+export async function kaspiShopStorefrontGate(userId: string): Promise<NextResponse | null> {
+  const { data: profile, error } = await service()
+    .from('profiles')
+    .select(KASPI_SHOP_PROFILE_COLUMNS)
+    .eq('id', userId)
+    .maybeSingle()
+  if (error) return NextResponse.json({ error: 'Не удалось проверить тариф, попробуйте ещё раз' }, { status: 500 })
+  if (!hasKaspiShopAccess(profile)) return NextResponse.json(KASPI_SHOP_NOT_PRO_BODY, { status: 403 })
+  if ((profile as { is_admin?: unknown } | null)?.is_admin !== true) {
+    return NextResponse.json(KASPI_SHOP_STOREFRONT_SOON_BODY, { status: 403 })
+  }
+  return null
+}
+
 // ---------------------------------------------------------------------------
 // Owner-side gate for things that run WITHOUT the seller logged in
 // (founder decisions 3+4, 14.10.2026): the background repricer and the

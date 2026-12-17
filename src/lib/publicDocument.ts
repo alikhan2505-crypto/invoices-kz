@@ -46,10 +46,18 @@ export function splitPublicProfile(row: Record<string, unknown> | null): {
   showWatermark: boolean
 } {
   if (!row) return { profile: null, showWatermark: true }
-  const showWatermark = !getActivePlan(row).isActive
+  const plan = getActivePlan(row)
+  const showWatermark = !plan.isActive
   const profile: Record<string, unknown> = {}
   for (const col of PUBLIC_PROFILE_COLUMNS.split(',').map(c => c.trim())) {
     if (col in row) profile[col] = row[col]
+  }
+  // Подпись и печать в PDF — Базовый и выше (canSign), как в кабинете. Раньше публичная
+  // ссылка счёта отдавала их любому тарифу, хотя /profile/signature обещает бесплатным
+  // «в счёте их не будет» (решение основателя 17.12.2026: закрыть на сервере).
+  if (!plan.canSign) {
+    if ('signature_url' in profile) profile.signature_url = ''
+    if ('stamp_url' in profile) profile.stamp_url = ''
   }
   return { profile, showWatermark }
 }

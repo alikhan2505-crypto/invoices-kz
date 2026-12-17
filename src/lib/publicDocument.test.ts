@@ -22,6 +22,25 @@ describe('splitPublicProfile', () => {
     expect(splitPublicProfile({ company_name: 'A', plan: 'free', is_admin: true }).showWatermark).toBe(false)
   })
 
+  it('free seller: signature and stamp are not given to the public page (Basic and up only)', () => {
+    const { profile } = splitPublicProfile({ company_name: 'A', signature_url: 's.png', stamp_url: 'p.png', plan: 'free', is_admin: false })
+    expect(profile).toEqual({ company_name: 'A', signature_url: '', stamp_url: '' })
+  })
+
+  it('lapsed Basic: signature and stamp are blanked as well', () => {
+    const past = new Date(Date.now() - 86400_000).toISOString()
+    const { profile } = splitPublicProfile({ company_name: 'A', signature_url: 's.png', stamp_url: 'p.png', plan: 'basic', plan_expires_at: past, is_admin: false })
+    expect(profile?.signature_url).toBe('')
+    expect(profile?.stamp_url).toBe('')
+  })
+
+  it('active Basic and admin keep signature and stamp', () => {
+    const basic = splitPublicProfile({ company_name: 'A', signature_url: 's.png', stamp_url: 'p.png', plan: 'basic', plan_expires_at: future, is_admin: false })
+    expect(basic.profile).toMatchObject({ signature_url: 's.png', stamp_url: 'p.png' })
+    const admin = splitPublicProfile({ company_name: 'A', signature_url: 's.png', stamp_url: 'p.png', plan: 'free', is_admin: true })
+    expect(admin.profile).toMatchObject({ signature_url: 's.png', stamp_url: 'p.png' })
+  })
+
   it('missing profile: no profile, watermark on', () => {
     expect(splitPublicProfile(null)).toEqual({ profile: null, showWatermark: true })
   })
