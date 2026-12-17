@@ -22,7 +22,6 @@ vi.mock('@/lib/crm/server/auth', () => ({
   requireOrgRole: async () => h.role,
 }))
 vi.mock('@/lib/salonCrm/sync', () => ({
-  isPending: (v: { document: unknown }) => v.document === null,
   listVisits: h.list,
   orgIsVatPayer: async () => h.vat,
   syncVisits: h.sync,
@@ -45,7 +44,12 @@ beforeEach(() => {
   h.sync.mockReset()
   h.sync.mockResolvedValue([{ visitId: V1, ok: true, documentId: V1 }])
   h.list.mockReset()
-  h.list.mockResolvedValue({ salons: [{ id: 's', name: 'S' }], visits: [{ id: V1, document: null }, { id: 'x', document: { id: 'd' } }] })
+  h.list.mockResolvedValue({
+    salons: [{ id: 's', name: 'S' }],
+    pending: [{ id: V1, documentId: null, document: null }],
+    done: [{ id: 'x', documentId: 'd', document: { id: 'd' } }],
+    truncated: false,
+  })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -68,6 +72,12 @@ describe('/api/crm/salon-visits', () => {
     expect(body.vatPayer).toBe(false)
     expect(body.pending.map((v: { id: string }) => v.id)).toEqual([V1])
     expect(body.done.map((v: { id: string }) => v.id)).toEqual(['x'])
+    expect(body.truncated).toBe(false)
+  })
+
+  it('GET passes the cut-off flag when more visits wait than the page holds', async () => {
+    h.list.mockResolvedValue({ salons: [], pending: [], done: [], truncated: true })
+    expect((await (await get()).json()).truncated).toBe(true)
   })
 
   it.each([

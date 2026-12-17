@@ -28,7 +28,13 @@ export interface CrmSalonText {
   skipped: string
   draftStatus: string
   postedStatus: string
-  errors: Record<'not_found' | 'already' | 'bad_amount' | 'period_locked' | 'forbidden' | 'internal' | 'vat_payer' | 'bad_request', string>
+  deletedStatus: string
+  docElsewhere: string
+  truncated: string
+  errors: Record<
+    'not_found' | 'already' | 'bad_amount' | 'period_locked' | 'forbidden' | 'counterparty_deleted' | 'internal' | 'vat_payer' | 'bad_request',
+    string
+  >
   hint: string
 }
 
@@ -59,12 +65,16 @@ export const CRM_SALON_TEXT: Record<Lang, CrmSalonText> = {
     skipped: 'Не создано: {n}.',
     draftStatus: 'Черновик',
     postedStatus: 'Проведён',
+    deletedStatus: 'Помечен на удаление, снимите пометку',
+    docElsewhere: 'В другой организации',
+    truncated: 'Показаны {n} самых свежих визитов из ждущих документа. Более ранние появятся, когда по этим будут созданы документы.',
     errors: {
       not_found: 'визит не найден',
       already: 'документ уже создан',
       bad_amount: 'сумма визита некорректна',
       period_locked: 'период закрыт',
       forbidden: 'нет прав на создание документов',
+      counterparty_deleted: 'клиент с этим телефоном помечен на удаление в контрагентах, снимите пометку',
       internal: 'не удалось, попробуйте ещё раз',
       vat_payer: 'организация плательщик НДС',
       bad_request: 'неверный запрос',
@@ -97,12 +107,16 @@ export const CRM_SALON_TEXT: Record<Lang, CrmSalonText> = {
     skipped: 'Жасалмады: {n}.',
     draftStatus: 'Жоба',
     postedStatus: 'Өткізілген',
+    deletedStatus: 'Жоюға белгіленген, белгіні алып тастаңыз',
+    docElsewhere: 'Басқа ұйымда',
+    truncated: 'Құжат күтетін визиттердің ең соңғы {n} визиті көрсетілген. Ертеректегілері осылар бойынша құжат жасалғанда шығады.',
     errors: {
       not_found: 'визит табылмады',
       already: 'құжат бұрын жасалған',
       bad_amount: 'визит сомасы қате',
       period_locked: 'кезең жабық',
       forbidden: 'құжат жасауға құқық жоқ',
+      counterparty_deleted: 'осы телефоны бар клиент контрагенттерде жоюға белгіленген, белгіні алып тастаңыз',
       internal: 'болмады, қайталап көріңіз',
       vat_payer: 'ұйым ҚҚС төлеушісі',
       bad_request: 'қате сұраныс',
@@ -135,12 +149,16 @@ export const CRM_SALON_TEXT: Record<Lang, CrmSalonText> = {
     skipped: 'Not created: {n}.',
     draftStatus: 'Draft',
     postedStatus: 'Posted',
+    deletedStatus: 'Marked for deletion, unmark it',
+    docElsewhere: 'In another organization',
+    truncated: 'Showing the {n} most recent visits waiting for a document. Earlier ones appear once documents are created for these.',
     errors: {
       not_found: 'visit not found',
       already: 'document already exists',
       bad_amount: 'visit amount is invalid',
       period_locked: 'period is closed',
       forbidden: 'no right to create documents',
+      counterparty_deleted: 'the client with this phone is marked for deletion in counterparties, unmark it',
       internal: 'failed, try again',
       vat_payer: 'organization is a VAT payer',
       bad_request: 'bad request',

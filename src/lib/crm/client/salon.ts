@@ -9,6 +9,8 @@ export interface SalonVisitsView {
   salons: { id: string; name: string }[]
   pending: SalonVisit[]
   done: SalonVisit[]
+  /** Ждущих документа больше, чем отдал сервер: показаны самые свежие. */
+  truncated: boolean
 }
 
 async function authHeaders(): Promise<Record<string, string>> {

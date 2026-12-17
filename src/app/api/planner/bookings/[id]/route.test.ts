@@ -11,17 +11,24 @@ vi.hoisted(() => {
 const h = vi.hoisted(() => ({
   booking: null as null | { id: string; site_id: string; status: string; starts_at: string },
   updates: [] as Record<string, unknown>[],
+  // Условия последнего UPDATE: [метод, колонка, значение].
+  where: [] as [string, string, unknown][],
+  // Сколько строк «изменил» UPDATE: 0 значит, что запись успели поменять между чтением и записью.
+  changed: 1,
 }))
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     from() {
+      let updating = false
       const b: any = {
         select: () => b,
-        eq: () => b,
-        update: (p: Record<string, unknown>) => { h.updates.push(p); return b },
+        eq: (k: string, v: unknown) => { if (updating) h.where.push(['eq', k, v]); return b },
+        neq: (k: string, v: unknown) => { if (updating) h.where.push(['neq', k, v]); return b },
+        update: (p: Record<string, unknown>) => { updating = true; h.updates.push(p); h.where = []; return b },
         maybeSingle: async () => ({ data: h.booking, error: null }),
-        then: (res: any, rej: any) => Promise.resolve({ error: null }).then(res, rej),
+        then: (res: any, rej: any) =>
+          Promise.resolve({ data: Array.from({ length: h.changed }, () => ({ id: 'b1' })), error: null }).then(res, rej),
       }
       return b
     },
@@ -43,6 +50,8 @@ const FUTURE = new Date(Date.now() + 3 * 3600_000).toISOString()
 beforeEach(() => {
   h.booking = { id: 'b1', site_id: 'site1', status: 'confirmed', starts_at: PAST }
   h.updates = []
+  h.where = []
+  h.changed = 1
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -85,5 +94,31 @@ describe('PATCH /api/planner/bookings/[id] completed', () => {
   it("another salon's booking is not found", async () => {
     h.booking!.site_id = 'other'
     expect((await patch({ status: 'completed', amount: '5000' })).status).toBe(404)
+  })
+})
+
+describe('PATCH /api/planner/bookings/[id] race with a parallel change', () => {
+  it('completing writes only while the booking is still confirmed and belongs to this salon', async () => {
+    expect((await patch({ status: 'completed', amount: '5000' })).status).toBe(200)
+    expect(h.where).toEqual(expect.arrayContaining([['eq', 'id', 'b1'], ['eq', 'site_id', 'site1'], ['eq', 'status', 'confirmed']]))
+  })
+
+  it.each([
+    ['cancel', { status: 'cancelled' }],
+    ['reschedule', { date: '2026-12-20', time: '12:00' }],
+  ])('%s never touches a visit that got completed in the meantime', async (_n, body) => {
+    expect((await patch(body)).status).toBe(200)
+    expect(h.where).toEqual(expect.arrayContaining([['eq', 'id', 'b1'], ['eq', 'site_id', 'site1'], ['neq', 'status', 'completed']]))
+  })
+
+  it.each([
+    ['complete', { status: 'completed', amount: '5000' }],
+    ['cancel', { status: 'cancelled' }],
+    ['reschedule', { date: '2026-12-20', time: '12:00' }],
+  ])('%s answers 409 when the row changed between the read and the write', async (_n, body) => {
+    h.changed = 0
+    const res = await patch(body)
+    expect(res.status).toBe(409)
+    expect(typeof (await res.json()).error).toBe('string')
   })
 })

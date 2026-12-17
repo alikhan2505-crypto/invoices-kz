@@ -63,6 +63,8 @@ export default function CrmSalonPage() {
   }
 
   const errorText = (code: string) => (t.errors as Record<string, string>)[code] ?? t.errors.internal
+  const docStatusText = (status: string) =>
+    status === 'posted' ? t.postedStatus : status === 'marked_deleted' ? t.deletedStatus : t.draftStatus
 
   const sourceCell = (v: SalonVisit) =>
     v.source === 'ai_draft' ? <Badge tone="accent">{t.sourceAgent}</Badge> : <Badge>{t.sourceManual}</Badge>
@@ -104,11 +106,15 @@ export default function CrmSalonPage() {
     {
       key: 'doc',
       label: t.colDocument,
+      // Помеченный на удаление документ остаётся здесь со своим статусом: второй на тот же визит
+      // не создаётся, бухгалтер снимает пометку с прежнего.
       render: (v) =>
         v.document ? (
           <Link href={`/crm/ledger/documents/${v.document.id}`}>
-            {v.document.number ? `№ ${v.document.number}` : '№'} · {v.document.status === 'posted' ? t.postedStatus : t.draftStatus}
+            {v.document.number ? `№ ${v.document.number}` : '№'} · {docStatusText(v.document.status)}
           </Link>
+        ) : v.documentId ? (
+          <span className="crm-muted">{t.docElsewhere}</span>
         ) : null,
     },
   ]
@@ -139,7 +145,8 @@ export default function CrmSalonPage() {
             </Notice>
           )}
 
-          <div className="crm-h2">{t.pendingTitle} ({pending.length})</div>
+          {view.truncated && <Notice tone="warn">{fill(t.truncated, { n: pending.length })}</Notice>}
+          <div className="crm-h2">{t.pendingTitle} ({pending.length}{view.truncated ? '+' : ''})</div>
           {pending.length === 0 ? (
             <p className="crm-muted">{t.pendingEmpty}</p>
           ) : (

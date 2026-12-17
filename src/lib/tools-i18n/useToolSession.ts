@@ -21,6 +21,17 @@ export interface ToolSession {
   docAccess: boolean
 }
 
+// trial_docs нужен getActivePlan для canKpAvrNakl: без него пробный «с документами»
+// (пришёл из инструмента КП/АВР/накладной) видел предложение пакета за 990 ₸ на то,
+// что у него уже есть. Колонку читает и сам пользователь (RLS + грант на чтение).
+export const TOOL_SESSION_PROFILE_COLUMNS = `${KASPI_SHOP_PROFILE_COLUMNS}, trial_docs`
+
+/** Доступ к Kaspi Bot и к КП/АВР/накладным по строке профиля; нет строки — нет доступа. */
+export function toolAccessFromProfile(profile: unknown): { kaspi: boolean; docs: boolean } {
+  if (!profile) return { kaspi: false, docs: false }
+  return { kaspi: hasKaspiShopAccess(profile), docs: getActivePlan(profile).canKpAvrNakl }
+}
+
 export function useToolSession({ withKaspiAccess = false, withDocAccess = false }: { withKaspiAccess?: boolean; withDocAccess?: boolean } = {}): ToolSession {
   const [state, setState] = useState<ToolSession>({ signedIn: false, kaspiShopAccess: false, docAccess: false })
 
@@ -46,13 +57,10 @@ export function useToolSession({ withKaspiAccess = false, withDocAccess = false 
         try {
           const { data, error } = await supabase
             .from('profiles')
-            .select(KASPI_SHOP_PROFILE_COLUMNS)
+            .select(TOOL_SESSION_PROFILE_COLUMNS)
             .eq('id', session.user.id)
             .maybeSingle()
-          if (!error && data) {
-            kaspi = hasKaspiShopAccess(data)
-            docs = getActivePlan(data).canKpAvrNakl
-          }
+          if (!error && data) ({ kaspi, docs } = toolAccessFromProfile(data))
         } catch {
           kaspi = false
           docs = false

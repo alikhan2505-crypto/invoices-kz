@@ -3,6 +3,13 @@
 -- Флаг ставит только сервер (/api/onboarding/grant, service role) вместе с первым
 -- trial_expires_at; пользователь сам его не включит: protect_profile_privileged_columns
 -- обнуляет его при INSERT и возвращает старое значение при UPDATE.
+--
+-- 15.12.2026: тело функции ниже заменено живым определением из базы
+-- (pg_get_functiondef('public.protect_profile_privileged_columns'::regproc)). Раньше здесь
+-- лежала старая версия без doc_credits/doc_credits_expires_at (пакет 990 ₸): повторный
+-- прогон этого файла ослабил бы защиту, и пользователь смог бы сам начислить себе пакет.
+-- Колонки пакета добавляет doc_credits.sql (он же пересоздаёт функцию); plpgsql проверяет
+-- поля NEW только при срабатывании триггера, так что на чистой базе порядок файлов не важен.
 alter table public.profiles add column if not exists trial_docs boolean not null default false;
 
 create or replace function public.protect_profile_privileged_columns()
@@ -28,6 +35,8 @@ BEGIN
     NEW.bonus_expires_at := NULL;
     NEW.trial_expires_at := NULL;
     NEW.trial_docs := false;
+    NEW.doc_credits := 0;
+    NEW.doc_credits_expires_at := NULL;
     NEW.welcome_bonus_claimed_at := NULL;
     NEW.referred_by := NULL;
     NEW.promo_granted_at := NULL;
@@ -48,6 +57,8 @@ BEGIN
   NEW.bonus_expires_at := OLD.bonus_expires_at;
   NEW.trial_expires_at := OLD.trial_expires_at;
   NEW.trial_docs := OLD.trial_docs;
+  NEW.doc_credits := OLD.doc_credits;
+  NEW.doc_credits_expires_at := OLD.doc_credits_expires_at;
   NEW.welcome_bonus_claimed_at := OLD.welcome_bonus_claimed_at;
   NEW.referred_by := OLD.referred_by;
   NEW.promo_granted_at := OLD.promo_granted_at;

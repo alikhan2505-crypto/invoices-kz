@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { UUID_RE, requireCrmUser, requireOrgRole } from '@/lib/crm/server/auth'
 import { LEDGER_WRITE } from '@/lib/crm/server/membership'
-import { isPending, listVisits, orgIsVatPayer, syncVisits } from '@/lib/salonCrm/sync'
+import { listVisits, orgIsVatPayer, syncVisits } from '@/lib/salonCrm/sync'
 
 // «Из салона»: подтверждённые визиты салонов этой организации и создание по ним черновиков
 // реализации. Только админы (CRM закрыта до проверки основателем) и только owner/accountant
@@ -26,13 +26,9 @@ export async function GET(req: NextRequest) {
   if (a.res) return a.res
   try {
     const vatPayer = await orgIsVatPayer(a.auth.admin, org)
-    const { salons, visits } = await listVisits(a.auth.admin, org)
-    return NextResponse.json({
-      vatPayer: vatPayer === true,
-      salons,
-      pending: visits.filter(isPending),
-      done: visits.filter((v) => !isPending(v)),
-    })
+    // Ждущие и оформленные визиты список читает раздельно; truncated: ждущих больше, чем показано.
+    const { salons, pending, done, truncated } = await listVisits(a.auth.admin, org)
+    return NextResponse.json({ vatPayer: vatPayer === true, salons, pending, done, truncated })
   } catch (e) {
     console.error('salon-visits GET failed:', e instanceof Error ? e.message : e)
     return NextResponse.json({ error: 'internal' }, { status: 500 })

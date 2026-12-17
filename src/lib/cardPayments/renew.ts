@@ -20,6 +20,9 @@ const STALE_PENDING_MS = 3 * 60 * 60 * 1000
 /** Повторное списание той же подписки не раньше чем через это время после прошлой попытки. */
 const MIN_GAP_MS = 20 * 60 * 60 * 1000
 
+/** last_charge_at в таблице есть, но в общем типе подписки не описан. */
+type RenewableSubscription = SubscriptionRow & { last_charge_at?: string | null }
+
 export interface RenewalDecision { action: 'charge' | 'skip' | 'lapse' | 'price_changed'; reason?: string }
 
 /** Чистое правило «пора ли списывать». Вынесено для теста. */
@@ -69,7 +72,7 @@ export async function runCardRenewals(now: Date = new Date()): Promise<RenewalSu
     console.error('cardPayments/renew: could not read subscriptions:', error.message)
     return summary
   }
-  for (const sub of (subs || []) as SubscriptionRow[]) {
+  for (const sub of (subs || []) as RenewableSubscription[]) {
     summary.checked++
     const { data: profile } = await supabase.from('profiles').select('plan, plan_expires_at').eq('id', sub.user_id).maybeSingle()
     const decision = decideRenewal(sub, profile, now)
@@ -99,6 +102,29 @@ export async function runCardRenewals(now: Date = new Date()): Promise<RenewalSu
       .limit(1)
     if (recent && recent.length > 0) { summary.skipped++; continue }
 
+    // Атомарный захват подписки до списания: проверка выше не защищает от двух
+    // одновременных запусков (Vercel может доставить крон повторно), оба прочли бы
+    // «попыток нет» и списали дважды. Условный UPDATE выигрывает только один запуск;
+    // заодно перепроверяется, что подписку не отменили после чтения. Отметкой служит
+    // last_charge_at (ставится при создании подписки и при успешном продлении), отдельная
+    // колонка не нужна. Пустую отметку захватываем через is null, иначе по сроку.
+    const claimQuery = supabase
+      .from('card_subscriptions')
+      .update({ last_charge_at: now.toISOString() })
+      .eq('id', sub.id)
+      .eq('status', 'active')
+    const { data: claimed, error: claimError } = await (sub.last_charge_at
+      ? claimQuery.lt('last_charge_at', gapFrom)
+      : claimQuery.is('last_charge_at', null)
+    ).select('id')
+    if (claimError) {
+      // Без успешного захвата не списываем никогда: лучше пропустить день, чем списать дважды.
+      console.error('cardPayments/renew: could not claim subscription', sub.id, ', not charging:', claimError.message)
+      summary.failed++
+      continue
+    }
+    if (!claimed || claimed.length === 0) { summary.skipped++; continue }
+
     const amount = getPlanAmount(sub.plan, sub.billing_period)
     const { data: inserted, error: insertError } = await supabase
       .from('card_payments')
@@ -114,6 +140,7 @@ export async function runCardRenewals(now: Date = new Date()): Promise<RenewalSu
       .select('id')
       .single()
     if (insertError || !inserted) {
+      // Захват не снимаем: денег не списано, следующая попытка в следующий запуск после срока.
       console.error('cardPayments/renew: could not create a renewal row for', sub.id, ':', insertError?.message)
       summary.failed++
       continue

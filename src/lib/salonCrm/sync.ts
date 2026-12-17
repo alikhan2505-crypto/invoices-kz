@@ -2,8 +2,11 @@
 // черновики реализации. Читает и пишет метки салона служебный клиент (admin), а контрагента,
 // услугу и сам документ создаёт клиент ОТ ИМЕНИ ПОЛЬЗОВАТЕЛЯ (crm): так работают RLS, роли и
 // нумерация (crm_claim_number требует auth.uid()), а в учёт ничего не попадает под служебным ключом.
+//
+// Правило: один визит → не больше одного документа, навсегда. Визит со ссылкой crm_document_id
+// больше не ждёт документа, даже если документ помечен на удаление: бухгалтер снимает пометку
+// с прежнего, а не получает второй документ на тот же визит.
 
-import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { crmErrorCode } from '../crm/server/errors'
 import { normalizePhone } from './phone'
@@ -11,7 +14,14 @@ import { servicePriceMap, serviceKey } from './price'
 import { buildSaleDraft, type VisitForDraft } from './saleDraft'
 
 export const NO_PHONE_CLIENT = 'Клиенты салона (без телефона)'
-const LIST_LIMIT = 300
+// Уже оформленные визиты нужны только для справки: показываем последние.
+const DONE_LIMIT = 300
+// Ждущие документа нельзя терять: читаем страницами до большого потолка и честно сообщаем, если он достигнут.
+const PENDING_CAP = 5000
+// PostgREST отдаёт не больше 1000 строк за запрос (max_rows), поэтому страницы по 1000.
+const PAGE = 1000
+
+const VISIT_COLUMNS = 'id, site_id, master_name, service_name, client_name, client_phone, starts_at, amount, source, conversation_id, crm_document_id'
 
 export interface VisitDocument {
   id: string
@@ -31,16 +41,28 @@ export interface SalonVisit {
   amount: string
   source: 'ai_draft' | 'manual'
   conversationId: string | null
+  /** Ссылка визита на документ. Есть ссылка, значит визит больше не ждёт документа. */
+  documentId: string | null
+  /** Документ по ссылке, если он в этой организации; иначе null. */
   document: VisitDocument | null
 }
 
-export type SyncError = 'not_found' | 'already' | 'bad_amount' | 'period_locked' | 'forbidden' | 'internal'
+export interface VisitList {
+  salons: { id: string; name: string }[]
+  pending: SalonVisit[]
+  done: SalonVisit[]
+  /** Ждущих документа больше PENDING_CAP: показаны не все. */
+  truncated: boolean
+}
+
+export type SyncError = 'not_found' | 'already' | 'bad_amount' | 'period_locked' | 'forbidden' | 'counterparty_deleted' | 'internal'
 
 export type SyncResult =
   | { visitId: string; ok: true; documentId: string }
   | { visitId: string; ok: false; error: SyncError }
 
 interface SiteRow { id: string; salon: Record<string, unknown> | null }
+type BookingRow = Record<string, unknown>
 
 const salonNameOf = (s: SiteRow) => (typeof s.salon?.name === 'string' && s.salon.name.trim() ? s.salon.name.trim() : 'Салон')
 
@@ -57,32 +79,18 @@ export async function orgIsVatPayer(admin: SupabaseClient, orgId: string): Promi
   return data ? data.vat_payer === true : null
 }
 
-export async function listVisits(admin: SupabaseClient, orgId: string): Promise<{ salons: { id: string; name: string }[]; visits: SalonVisit[] }> {
-  const sites = await orgSites(admin, orgId)
-  const salons = sites.map((s) => ({ id: s.id, name: salonNameOf(s) }))
-  if (sites.length === 0) return { salons, visits: [] }
-
-  const { data, error } = await admin
+// Подтверждённые визиты с суммой в салонах организации: общая часть списка и синхронизации.
+const completedVisits = (admin: SupabaseClient, siteIds: string[]) =>
+  admin
     .from('salon_bookings')
-    .select('id, site_id, master_name, service_name, client_name, client_phone, starts_at, amount, source, conversation_id, crm_document_id')
-    .in('site_id', sites.map((s) => s.id))
+    .select(VISIT_COLUMNS)
+    .in('site_id', siteIds)
     .eq('status', 'completed')
     .not('amount', 'is', null)
-    .order('starts_at', { ascending: false })
-    .limit(LIST_LIMIT)
-  if (error) throw new Error(error.message)
-  const rows = data ?? []
 
-  const docIds = rows.map((r) => r.crm_document_id as string | null).filter((x): x is string => !!x)
-  const docs = new Map<string, VisitDocument>()
-  if (docIds.length > 0) {
-    const { data: d, error: dErr } = await admin.from('crm_documents').select('id, number, status').eq('org_id', orgId).in('id', docIds)
-    if (dErr) throw new Error(dErr.message)
-    for (const x of d ?? []) docs.set(x.id as string, { id: x.id as string, number: (x.number as string | null) ?? null, status: x.status as VisitDocument['status'] })
-  }
-  const nameById = new Map(salons.map((s) => [s.id, s.name]))
-
-  const visits = rows.map((r): SalonVisit => ({
+function toVisit(r: BookingRow, nameById: Map<string, string>, docs: Map<string, VisitDocument>): SalonVisit {
+  const documentId = (r.crm_document_id as string | null) ?? null
+  return {
     id: r.id as string,
     siteId: r.site_id as string,
     salonName: nameById.get(r.site_id as string) ?? 'Салон',
@@ -94,13 +102,64 @@ export async function listVisits(admin: SupabaseClient, orgId: string): Promise<
     amount: String(r.amount),
     source: r.source === 'ai_draft' ? 'ai_draft' : 'manual',
     conversationId: (r.conversation_id as string | null) ?? null,
-    document: r.crm_document_id ? docs.get(r.crm_document_id as string) ?? null : null,
-  }))
-  return { salons, visits }
+    documentId,
+    document: documentId ? docs.get(documentId) ?? null : null,
+  }
 }
 
-/** Визит ждёт документа: ссылки нет или документ помечен на удаление. */
-export const isPending = (v: SalonVisit) => v.document === null || v.document.status === 'marked_deleted'
+export async function listVisits(admin: SupabaseClient, orgId: string): Promise<VisitList> {
+  const sites = await orgSites(admin, orgId)
+  const salons = sites.map((s) => ({ id: s.id, name: salonNameOf(s) }))
+  if (sites.length === 0) return { salons, pending: [], done: [], truncated: false }
+  const siteIds = sites.map((s) => s.id)
+
+  // Ждущие документа читаются отдельно от оформленных: иначе сотни свежих документов вытесняли
+  // из окна старые визиты без документа, и те пропадали со страницы.
+  const pendingRows: BookingRow[] = []
+  for (let from = 0; from <= PENDING_CAP; from += PAGE) {
+    // Последний запрос берёт одну строку сверх потолка: по ней видно, что список обрезан.
+    const to = Math.min(from + PAGE, PENDING_CAP + 1) - 1
+    const { data, error } = await completedVisits(admin, siteIds)
+      .is('crm_document_id', null)
+      .order('starts_at', { ascending: false })
+      .order('id')
+      .range(from, to)
+    if (error) throw new Error(error.message)
+    const page = (data ?? []) as BookingRow[]
+    pendingRows.push(...page)
+    if (page.length < to - from + 1) break
+  }
+  const truncated = pendingRows.length > PENDING_CAP
+
+  const { data: doneData, error: doneErr } = await completedVisits(admin, siteIds)
+    .not('crm_document_id', 'is', null)
+    .order('starts_at', { ascending: false })
+    .limit(DONE_LIMIT)
+  if (doneErr) throw new Error(doneErr.message)
+  const doneRows = (doneData ?? []) as BookingRow[]
+
+  const docIds = doneRows.map((r) => r.crm_document_id as string)
+  const docs = new Map<string, VisitDocument>()
+  if (docIds.length > 0) {
+    const { data: d, error: dErr } = await admin.from('crm_documents').select('id, number, status').eq('org_id', orgId).in('id', docIds)
+    if (dErr) throw new Error(dErr.message)
+    for (const x of d ?? []) docs.set(x.id as string, { id: x.id as string, number: (x.number as string | null) ?? null, status: x.status as VisitDocument['status'] })
+  }
+  const nameById = new Map(salons.map((s) => [s.id, s.name]))
+
+  return {
+    salons,
+    pending: pendingRows.slice(0, PENDING_CAP).map((r) => toVisit(r, nameById, docs)),
+    done: doneRows.map((r) => toVisit(r, nameById, docs)),
+    truncated,
+  }
+}
+
+/** Визит ждёт документа, пока у него нет ссылки. Пометка документа на удаление его не возвращает. */
+export const isPending = (v: SalonVisit) => v.documentId === null
+
+// Клиент с этим телефоном есть, но помечен на удаление: второго с тем же телефоном база не даст.
+class CounterpartyDeleted extends Error {}
 
 async function ensureCounterparty(
   crm: SupabaseClient,
@@ -109,10 +168,14 @@ async function ensureCounterparty(
 ): Promise<string> {
   const phone = normalizePhone(v.clientPhone)
   const find = async (): Promise<string | null> => {
-    const q = crm.from('crm_counterparties').select('id').eq('org_id', orgId).eq('marked_deleted', false)
-    const { data, error } = await (phone ? q.eq('phone', phone) : q.eq('kind', 'person').eq('name', NO_PHONE_CLIENT)).limit(1)
+    const q = crm.from('crm_counterparties').select('id, marked_deleted').eq('org_id', orgId)
+    // По телефону ищем и среди помеченных на удаление: уникальный индекс (org_id, phone) держит и их.
+    const { data, error } = await (phone ? q.eq('phone', phone) : q.eq('marked_deleted', false).eq('kind', 'person').eq('name', NO_PHONE_CLIENT)).limit(1)
     if (error) throw new Error(error.message)
-    return (data?.[0]?.id as string | undefined) ?? null
+    const row = data?.[0]
+    if (!row) return null
+    if (row.marked_deleted === true) throw new CounterpartyDeleted()
+    return row.id as string
   }
   const found = await find()
   if (found) return found
@@ -164,6 +227,7 @@ async function ensureServiceItem(
 }
 
 function errorOf(e: unknown): SyncError {
+  if (e instanceof CounterpartyDeleted) return 'counterparty_deleted'
   const msg = e instanceof Error ? e.message : String(e)
   const code = crmErrorCode(msg)
   if (code === 'CRM_PERIOD_LOCKED') return 'period_locked'
@@ -179,12 +243,21 @@ export async function syncVisits(
   visitIds: string[],
 ): Promise<SyncResult[]> {
   const { admin, crm } = deps
-  const { visits } = await listVisits(admin, orgId)
-  const byId = new Map(visits.map((v) => [v.id, v]))
   const sites = await orgSites(admin, orgId)
   const prices = new Map<string, Record<string, number | null>>()
   for (const s of sites) prices.set(s.id, servicePriceMap(s.salon?.services))
   const siteName = new Map(sites.map((s) => [s.id, salonNameOf(s)]))
+
+  // Читаем ровно запрошенные визиты, а не окно списка: старый визит не должен стать «не найден».
+  const byId = new Map<string, SalonVisit>()
+  if (sites.length > 0 && visitIds.length > 0) {
+    const { data, error } = await completedVisits(admin, sites.map((s) => s.id)).in('id', visitIds)
+    if (error) throw new Error(error.message)
+    for (const r of (data ?? []) as BookingRow[]) {
+      const v = toVisit(r, siteName, new Map())
+      byId.set(v.id, v)
+    }
+  }
 
   const itemCache = await loadServiceItems(crm, orgId)
   const results: SyncResult[] = []
@@ -209,11 +282,9 @@ export async function syncVisits(
         results.push({ visitId: id, ok: false, error: 'bad_amount' })
         continue
       }
-      // Первый документ визита получает id визита: повтор после потерянного ответа находит его, а не создаёт второй.
-      // Если прежний документ помечен на удаление, id занят, берём новый.
-      const docId = v.document ? randomUUID() : v.id
+      // Документ визита получает id визита: повтор после потерянного ответа находит его ('exists'), а не создаёт второй.
       const { data, error } = await crm.rpc('crm_save_draft', {
-        p_doc_id: docId,
+        p_doc_id: v.id,
         p_expected_version: null,
         p_header: { org_id: orgId, ...payload.header },
         p_lines: payload.lines,
@@ -221,8 +292,15 @@ export async function syncVisits(
       if (error) throw new Error(error.message)
       const savedId = (data as { id: string }).id
 
-      const { error: linkErr } = await admin.from('salon_bookings').update({ crm_document_id: savedId }).eq('id', v.id)
+      // Ссылку ставим, только если её ещё нет: параллельный запрос не перезапишет уже поставленную.
+      const { data: linked, error: linkErr } = await admin
+        .from('salon_bookings')
+        .update({ crm_document_id: savedId })
+        .eq('id', v.id)
+        .is('crm_document_id', null)
+        .select('id')
       if (linkErr) throw new Error(linkErr.message)
+      if (!linked || linked.length === 0) { results.push({ visitId: id, ok: false, error: 'already' }); continue }
       results.push({ visitId: id, ok: true, documentId: savedId })
     } catch (e) {
       results.push({ visitId: id, ok: false, error: errorOf(e) })

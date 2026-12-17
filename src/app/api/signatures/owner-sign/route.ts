@@ -5,6 +5,7 @@ import { Resend } from 'resend'
 import crypto from 'crypto'
 import { sigexRegisterDocument, sigexUploadDocumentData, sigexBuildDDC, sigexGetDocument, parseSignerName } from '@/lib/sigex'
 import { getActivePlan } from '@/lib/plan'
+import { PLAN_PROFILE_COLUMNS } from '@/lib/publicDocument'
 import { escapeHtml } from '@/lib/htmlEscape'
 import { SIGNED_DOCUMENTS_BUCKET } from '@/lib/signedDocuments'
 import { downloadSignedDocument, resolveContractFilePath, resolveSignedDocumentPath } from '@/lib/signedDocumentsServer'
@@ -107,7 +108,8 @@ export async function POST(req: NextRequest) {
   // ЭЦП is a Pro-only feature — checked server-side since it's the actual
   // authority (the owner-mode UI already hides the signing button for
   // non-Pro accounts, but that's just UX, not enforcement).
-  const { data: signerProfile } = await supabase.from('profiles').select('plan, plan_expires_at, bonus_expires_at, trial_expires_at').eq('id', user.id).single()
+  // Колонки с is_admin: без него админ без Про получал 403, хотя интерфейс кнопку показывает.
+  const { data: signerProfile } = await supabase.from('profiles').select(PLAN_PROFILE_COLUMNS).eq('id', user.id).single()
   if (!getActivePlan(signerProfile).canEcp) {
     return NextResponse.json({ error: 'ЭЦП доступна только на тарифе Про' }, { status: 403 })
   }

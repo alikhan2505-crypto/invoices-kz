@@ -45,11 +45,31 @@ describe('GET /api/bin-lookup', () => {
     expect(h.claim).not.toHaveBeenCalled()
   })
 
-  it('a normal lookup takes an hourly and a daily slot and answers', async () => {
+  it('a normal lookup takes an hourly and a daily slot of the account, then one global signed-in slot, and answers', async () => {
     const res = await get()
     expect(res.status).toBe(200)
     expect((await res.json()).found).toBe(true)
-    expect(h.claim).toHaveBeenCalledTimes(2)
+    expect(h.claim).toHaveBeenCalledTimes(3)
+    expect(h.claim.mock.calls[0][1]).toMatch(/^binlookup-h:/)
+    expect(h.claim.mock.calls[1][1]).toMatch(/^binlookup-d:/)
+    expect(h.claim.mock.calls[2][1]).toMatch(/^binlookup-signed-day:\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it('the global signed-in ceiling of the day is reached: 429 busy and the registries are not asked', async () => {
+    h.claim
+      .mockResolvedValueOnce({ ok: true, used: 1 })
+      .mockResolvedValueOnce({ ok: true, used: 1 })
+      .mockResolvedValueOnce({ ok: false, reason: 'limit' })
+    const res = await get()
+    expect(res.status).toBe(429)
+    expect((await res.json()).error).toBe('busy')
+    expect(h.lookup).not.toHaveBeenCalled()
+  })
+
+  it('an account past its own ceiling does not spend the global slot', async () => {
+    h.claim.mockResolvedValueOnce({ ok: false, reason: 'limit' })
+    expect((await get()).status).toBe(429)
+    expect(h.claim.mock.calls.some(c => /^binlookup-signed-day:/.test(c[1]))).toBe(false)
   })
 
   it('past the hourly ceiling: 429 and the registries are not asked', async () => {
@@ -67,17 +87,28 @@ describe('GET /api/bin-lookup', () => {
     expect(h.lookup).not.toHaveBeenCalled()
   })
 
-  it('the lazy ?extras=1 request takes only its own hourly slot, so one BIN costs one main slot', async () => {
+  it('the lazy ?extras=1 request takes only its own hourly and daily slots (plus the global one), so one BIN costs one main slot', async () => {
     const res = await GET(new NextRequest('http://localhost/api/bin-lookup?bin=123456789012&extras=1', { headers: { authorization: 'Bearer t' } }))
     expect(res.status).toBe(200)
-    expect(h.claim).toHaveBeenCalledTimes(1)
+    expect(h.claim).toHaveBeenCalledTimes(3)
     expect(h.claim.mock.calls[0][1]).toMatch(/^binlookup-xh:/)
+    expect(h.claim.mock.calls[1][1]).toMatch(/^binlookup-xd:/)
+    expect(h.claim.mock.calls[2][1]).toMatch(/^binlookup-signed-day:/)
+    expect(h.claim.mock.calls.some(c => /^binlookup-(h|d):/.test(c[1]))).toBe(false)
   })
 
-  it('past the extras ceiling: 429 and the registries are not asked', async () => {
+  it('past the extras hourly ceiling: 429 and the registries are not asked', async () => {
     h.claim.mockResolvedValueOnce({ ok: false, reason: 'limit' })
     const res = await GET(new NextRequest('http://localhost/api/bin-lookup?bin=123456789012&extras=1', { headers: { authorization: 'Bearer t' } }))
     expect(res.status).toBe(429)
+    expect(h.lookup).not.toHaveBeenCalled()
+  })
+
+  it('past the extras daily ceiling: 429 rate_limited and the registries are not asked', async () => {
+    h.claim.mockResolvedValueOnce({ ok: true, used: 3 }).mockResolvedValueOnce({ ok: false, reason: 'limit' })
+    const res = await GET(new NextRequest('http://localhost/api/bin-lookup?bin=123456789012&extras=1', { headers: { authorization: 'Bearer t' } }))
+    expect(res.status).toBe(429)
+    expect((await res.json()).error).toBe('rate_limited')
     expect(h.lookup).not.toHaveBeenCalled()
   })
 
@@ -88,6 +119,15 @@ describe('GET /api/bin-lookup', () => {
 
   it('a broken counter does not break the lookup for a signed-in payer', async () => {
     h.claim.mockResolvedValue({ ok: false, reason: 'error' })
+    expect((await get()).status).toBe(200)
+    expect(h.lookup).toHaveBeenCalledTimes(1)
+  })
+
+  it('a broken global counter alone does not break the lookup either (fail-open here)', async () => {
+    h.claim
+      .mockResolvedValueOnce({ ok: true, used: 1 })
+      .mockResolvedValueOnce({ ok: true, used: 1 })
+      .mockResolvedValueOnce({ ok: false, reason: 'error' })
     expect((await get()).status).toBe(200)
     expect(h.lookup).toHaveBeenCalledTimes(1)
   })

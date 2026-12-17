@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { getActivePlan } from '@/lib/plan'
+import { PLAN_PROFILE_COLUMNS } from '@/lib/publicDocument'
 import { loadEsfConnectionByUserId } from '@/lib/esfXml/connection'
 import { buildInvoiceXml } from '@/lib/esfXml/buildInvoiceXml'
 import { buildEsfInvoiceInputForInvoice } from '@/lib/esfXml/buildEsfInvoiceInputForInvoice'
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest) {
     : { data: { user: null } }
   if (!user) return NextResponse.json({ error: 'Unauthorized', errorCode: 'unauthorized' }, { status: 401 })
 
-  const { data: profile } = await supabase.from('profiles').select('plan, plan_expires_at, bonus_expires_at, trial_expires_at').eq('id', user.id).maybeSingle()
+  // Колонки с is_admin: без него админ без Про получал 403, хотя интерфейс ЭСФ ему открыт.
+  const { data: profile } = await supabase.from('profiles').select(PLAN_PROFILE_COLUMNS).eq('id', user.id).maybeSingle()
   if (!getActivePlan(profile).canEsf) return NextResponse.json({ error: 'Требуется тариф Про', errorCode: 'not_pro' }, { status: 403 })
 
   const body = await req.json().catch(() => null)

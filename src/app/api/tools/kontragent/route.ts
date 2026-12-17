@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { isValidBin, normalizeBin } from '@/lib/binLookup'
 import { performBinLookup } from '@/lib/binLookupServer'
 import { publicRehabilitation } from '@/lib/kgdRehabilitation'
-import { claimBinLookupSlots } from '@/lib/binLookupLimits'
+import { claimBinLookupSlots, claimSignedRegistrySlot } from '@/lib/binLookupLimits'
 import { almatyQuarter, bearerUserId, claimQuotaSlot, clientIp, quotaIp, registryLoadToday, REGISTRY_DAILY_GLOBAL, releaseCounterSlot, sha256Hex } from '@/lib/toolQuota'
 
 const supabase = createClient(
@@ -47,8 +47,16 @@ export async function POST(req: NextRequest) {
   const userId = await bearerUserId(supabase, req.headers)
   let used = 0
   if (userId) {
-    if ((await claimBinLookupSlots(supabase, userId, false)) === 'limit') {
-      return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
+    const account = await claimBinLookupSlots(supabase, userId, false)
+    if (account === 'limit') return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
+    // Анонимный предохранитель вошедшего не считает, поэтому у вошедших свой общий
+    // суточный потолок (15.12.2026), иначе пачка бесплатных аккаунтов шла в реестры без
+    // предела. Сбой любого счётчика здесь, как и у гостя, даёт отказ: это публичный
+    // инструмент, а не авто-подстановка платящего в кабинете.
+    const global = account === 'ok' ? await claimSignedRegistrySlot(supabase) : 'error'
+    if (global === 'busy') return NextResponse.json({ error: 'busy' }, { status: 429 })
+    if (global === 'error') {
+      return NextResponse.json({ error: 'Сервис временно недоступен, попробуйте позже' }, { status: 503 })
     }
   } else {
     if ((await registryLoadToday(supabase)) >= REGISTRY_DAILY_GLOBAL) {

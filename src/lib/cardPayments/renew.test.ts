@@ -21,6 +21,48 @@ import { nextFailureState } from './subscriptions'
 
 const NOW = new Date('2026-12-10T05:45:00.000Z')
 const hours = (n: number) => new Date(NOW.getTime() + n * 3600_000).toISOString().replace('Z', '')
+const isoAt = (n: number) => new Date(NOW.getTime() + n * 3600_000).toISOString()
+
+type Res = { data: unknown; error: unknown }
+type Row = Record<string, unknown>
+
+// Чтение отдаёт копии строк, как настоящая база: второй запуск видит снимок до чужого захвата,
+// а не ту же строку в памяти.
+function copyRowsOnRead(db: InstanceType<typeof FakeDb>) {
+  const orig = db.from.bind(db)
+  db.from = (t: string) => {
+    const q = orig(t)
+    const origThen = q.then
+    q.then = (resolve: (v: Res) => void, reject?: (e: unknown) => void) =>
+      origThen((v: Res) => resolve(Array.isArray(v.data) ? { ...v, data: v.data.map((r: Row) => ({ ...r })) } : v), reject)
+    return q
+  }
+}
+
+// Захват подписки (update с last_charge_at) падает ошибкой базы.
+function failClaims(db: InstanceType<typeof FakeDb>) {
+  const orig = db.from.bind(db)
+  db.from = (t: string) => {
+    const q = orig(t)
+    if (t !== 'card_subscriptions') return q
+    const origUpdate = q.update
+    q.update = (p: Row) => {
+      if ('last_charge_at' in p) db.failNext[t] = { code: '42703', message: 'column does not exist' }
+      return origUpdate(p)
+    }
+    return q
+  }
+}
+
+// Вызвать действие при первом обращении к таблице (подменить состояние «между» шагами).
+function onFirstFrom(db: InstanceType<typeof FakeDb>, table: string, act: () => void) {
+  const orig = db.from.bind(db)
+  let done = false
+  db.from = (t: string) => {
+    if (t === table && !done) { done = true; act() }
+    return orig(t)
+  }
+}
 
 describe('decideRenewal', () => {
   const sub = { plan: 'pro' as const, consented_amount: 5990, billing_period: 'monthly' as const }
@@ -63,7 +105,8 @@ describe('runCardRenewals', () => {
     h.alerts = []
     h.emails = []
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    h.db.table('card_subscriptions').push({ id: 'sub1', user_id: 'u1', plan: 'pro', billing_period: 'monthly', consented_amount: 5990, recurring_profile_id: 'prof-1', status: 'active', fail_count: 0 })
+    // last_charge_at ставится при создании подписки (settle.ts): месяц назад.
+    h.db.table('card_subscriptions').push({ id: 'sub1', user_id: 'u1', plan: 'pro', billing_period: 'monthly', consented_amount: 5990, recurring_profile_id: 'prof-1', status: 'active', fail_count: 0, last_charge_at: isoAt(-24 * 30) })
     h.db.table('profiles').push({ id: 'u1', plan: 'pro', plan_expires_at: hours(10) })
   })
 
@@ -122,5 +165,53 @@ describe('runCardRenewals', () => {
     h.db.table('card_subscriptions')[0].status = 'cancelled'
     await runCardRenewals(NOW)
     expect(h.charge).not.toHaveBeenCalled()
+  })
+
+  it('захват подписки отмечает время попытки', async () => {
+    await runCardRenewals(NOW)
+    expect(h.db.table('card_subscriptions')[0].last_charge_at).toBe(NOW.toISOString())
+  })
+
+  it('два одновременных запуска по одной подписке: списание ровно одно', async () => {
+    copyRowsOnRead(h.db)
+    const [a, b] = await Promise.all([runCardRenewals(NOW), runCardRenewals(NOW)])
+    expect(h.charge).toHaveBeenCalledTimes(1)
+    expect(a.charged + b.charged).toBe(1)
+    expect(h.db.table('card_payments')).toHaveLength(1)
+  })
+
+  it('два одновременных запуска, у подписки ещё нет отметки времени: списание ровно одно', async () => {
+    h.db.table('card_subscriptions')[0].last_charge_at = null
+    copyRowsOnRead(h.db)
+    const [a, b] = await Promise.all([runCardRenewals(NOW), runCardRenewals(NOW)])
+    expect(h.charge).toHaveBeenCalledTimes(1)
+    expect(a.charged + b.charged).toBe(1)
+    expect(h.db.table('card_payments')).toHaveLength(1)
+  })
+
+  it('ошибка захвата (например, нет колонки): не списываем и строку не создаём', async () => {
+    failClaims(h.db)
+    const s = await runCardRenewals(NOW)
+    expect(h.charge).not.toHaveBeenCalled()
+    expect(h.db.table('card_payments')).toHaveLength(0)
+    expect(s.charged).toBe(0)
+    expect(s.failed).toBe(1)
+  })
+
+  it('подписку отменили между чтением и захватом: не списываем', async () => {
+    copyRowsOnRead(h.db)
+    onFirstFrom(h.db, 'profiles', () => { h.db.table('card_subscriptions')[0].status = 'cancelled' })
+    await runCardRenewals(NOW)
+    expect(h.charge).not.toHaveBeenCalled()
+    expect(h.db.table('card_payments')).toHaveLength(0)
+  })
+
+  it('попытка была меньше 20 часов назад: повторно не списываем, даже если прошлая отклонена', async () => {
+    h.charge.mockResolvedValue({ ok: false, code: '10000', description: 'temp' })
+    await runCardRenewals(NOW)
+    h.charge.mockReset().mockResolvedValue({ ok: true, paymentId: 'p-2' })
+    const s = await runCardRenewals(new Date(NOW.getTime() + 2 * 3600_000))
+    expect(h.charge).not.toHaveBeenCalled()
+    expect(s.charged).toBe(0)
   })
 })

@@ -50,10 +50,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: 'Нечего обновлять' }, { status: 400 })
   }
 
-  const { error } = await supabase.from('salon_bookings').update(update).eq('id', id)
+  // Запись меняется, только если она всё ещё в том состоянии, что проверено выше: иначе параллельная
+  // вечерняя сверка и отмена/перенос могли бы перезаписать уже подтверждённый визит.
+  const base = supabase.from('salon_bookings').update(update).eq('id', id).eq('site_id', session.siteId)
+  const guarded = update.status === 'completed' ? base.eq('status', 'confirmed') : base.neq('status', 'completed')
+  const { data: changed, error } = await guarded.select('id')
   if (error) {
     console.error('planner bookings PATCH failed:', error.message)
     return NextResponse.json({ error: 'Не удалось обновить запись' }, { status: 502 })
+  }
+  if (!changed || changed.length === 0) {
+    return NextResponse.json({ error: 'Запись уже изменилась, обновите страницу' }, { status: 409 })
   }
   return NextResponse.json({ ok: true })
 }

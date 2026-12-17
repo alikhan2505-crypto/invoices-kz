@@ -9,11 +9,12 @@ const h = vi.hoisted(() => ({
   registryLoadToday: vi.fn(),
   bearerUserId: vi.fn(),
   claimBin: vi.fn(),
+  claimGlobal: vi.fn(),
 }))
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({}) }))
 vi.mock('@/lib/binLookupServer', () => ({ performBinLookup: h.lookup }))
-vi.mock('@/lib/binLookupLimits', () => ({ claimBinLookupSlots: h.claimBin }))
+vi.mock('@/lib/binLookupLimits', () => ({ claimBinLookupSlots: h.claimBin, claimSignedRegistrySlot: h.claimGlobal }))
 vi.mock('@/lib/toolQuota', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/toolQuota')>()),
   claimQuotaSlot: h.claimQuotaSlot,
@@ -58,6 +59,7 @@ beforeEach(() => {
   h.registryLoadToday.mockResolvedValue(0)
   h.bearerUserId.mockResolvedValue(null)
   h.claimBin.mockResolvedValue('ok')
+  h.claimGlobal.mockResolvedValue('ok')
 })
 
 describe('POST /api/tools/kontragent', () => {
@@ -160,6 +162,41 @@ describe('POST /api/tools/kontragent', () => {
       expect(h.registryLoadToday).not.toHaveBeenCalled()
     })
 
+    it('counts in the global signed-in ceiling of the day (one slot per check)', async () => {
+      h.lookup.mockResolvedValue({ found: true, company })
+      expect((await POST(req('123456789012'))).status).toBe(200)
+      expect(h.claimGlobal).toHaveBeenCalledTimes(1)
+    })
+
+    it('global signed-in ceiling reached: 429 busy and the registries are not asked', async () => {
+      h.claimGlobal.mockResolvedValue('busy')
+      const res = await POST(req('123456789012'))
+      expect(res.status).toBe(429)
+      expect((await res.json()).error).toBe('busy')
+      expect(h.lookup).not.toHaveBeenCalled()
+    })
+
+    it('account ceiling reached: the global slot is not spent', async () => {
+      h.claimBin.mockResolvedValue('limit')
+      await POST(req('123456789012'))
+      expect(h.claimGlobal).not.toHaveBeenCalled()
+    })
+
+    it('the account counter cannot be claimed: 503 and the registries are not asked (fail closed, as for guests)', async () => {
+      h.claimBin.mockResolvedValue('error')
+      const res = await POST(req('123456789012'))
+      expect(res.status).toBe(503)
+      expect(h.lookup).not.toHaveBeenCalled()
+      expect(h.claimGlobal).not.toHaveBeenCalled()
+    })
+
+    it('the global counter cannot be claimed: 503 and the registries are not asked', async () => {
+      h.claimGlobal.mockResolvedValue('error')
+      const res = await POST(req('123456789012'))
+      expect(res.status).toBe(503)
+      expect(h.lookup).not.toHaveBeenCalled()
+    })
+
     it('keeps the thin public slice: no address or director even for a signed-in caller', async () => {
       h.lookup.mockResolvedValue({ found: true, company })
       const body = await (await POST(req('123456789012'))).json()
@@ -191,6 +228,7 @@ describe('POST /api/tools/kontragent', () => {
     it('a bad BIN still spends nothing', async () => {
       expect((await POST(req('123'))).status).toBe(400)
       expect(h.claimBin).not.toHaveBeenCalled()
+      expect(h.claimGlobal).not.toHaveBeenCalled()
     })
   })
 
@@ -201,5 +239,12 @@ describe('POST /api/tools/kontragent', () => {
     expect((await res.json()).error).toBe('busy')
     expect(h.claimQuotaSlot).not.toHaveBeenCalled()
     expect(h.lookup).not.toHaveBeenCalled()
+  })
+
+  it('a guest never touches the signed-in global ceiling', async () => {
+    h.lookup.mockResolvedValue({ found: true, company })
+    await POST(req('123456789012'))
+    expect(h.claimGlobal).not.toHaveBeenCalled()
+    expect(h.claimBin).not.toHaveBeenCalled()
   })
 })

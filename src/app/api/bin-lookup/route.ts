@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { isValidBin, normalizeBin } from '@/lib/binLookup'
 import { performBinLookup } from '@/lib/binLookupServer'
 import { publicRehabilitation } from '@/lib/kgdRehabilitation'
-import { claimBinLookupSlots } from '@/lib/binLookupLimits'
+import { claimBinLookupSlots, claimSignedRegistrySlot } from '@/lib/binLookupLimits'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -53,10 +53,15 @@ export async function GET(req: NextRequest) {
   // отдаём только тому, кто их показывает: /create просит их отдельным вторым
   // запросом (?extras=1) уже после подстановки названия. Реквизиты профиля и
   // первый запрос /create идут без них и не ждут Минюст. Этот второй запрос идёт
-  // в свой часовой потолок, чтобы один БИН не стоил два слота основного.
+  // в свои часовой и суточный потолки, чтобы один БИН не стоил два слота основного.
   const extras = req.nextUrl.searchParams.get('extras') === '1'
   if ((await claimBinLookupSlots(supabase, user.id, extras)) === 'limit') {
     return NextResponse.json({ error: 'rate_limited' }, { status: 429 })
+  }
+  // Общий суточный потолок всех вошедших (15.12.2026): пачка бесплатных аккаунтов не
+  // выжигает квоту реестров. Сбой счётчика и здесь пропускаем (см. выше).
+  if ((await claimSignedRegistrySlot(supabase)) === 'busy') {
+    return NextResponse.json({ error: 'busy' }, { status: 429 })
   }
   const result = await performBinLookup(supabase, bin, { extras })
   if (!result.found) return NextResponse.json({ found: false })
