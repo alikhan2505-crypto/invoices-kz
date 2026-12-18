@@ -4,6 +4,8 @@ import { requirePlannerSession } from '@/lib/plannerAuth'
 import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
 import { loadAgentSalonInfo } from '@/lib/aiAgent/salonContext'
 import { servicePriceMap } from '@/lib/salonCrm/price'
+import { salonSelfServeAvailableFor } from '@/lib/salonSelfServe/gate'
+import { loadJourneyFacts, plannerHint, type PlannerHint } from '@/lib/salonSelfServe/journey'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -56,8 +58,24 @@ export async function GET(req: NextRequest) {
   // Evening reconciliation (12.2026) exists only for a salon linked to a CRM
   // organization: its price list prefills each visit's sum. Best-effort -- a
   // failed read just hides the block, it never breaks the agenda.
-  const { data: site } = await supabase.from('salon_sites').select('salon, crm_org_id').eq('id', session.siteId).maybeSingle()
+  const { data: site } = await supabase.from('salon_sites').select('salon, crm_org_id, status').eq('id', session.siteId).maybeSingle()
   const crmLinked = Boolean(site?.crm_org_id)
+
+  // Подсказка следующего шага «Пути салона» (17.12.2026): только владельцу, которому путь открыт.
+  // Best-effort: сбой подсчёта прячет строку, расписание не ломает.
+  let nextStep: PlannerHint | null = null
+  try {
+    if (await salonSelfServeAvailableFor(supabase, session.ownerProfileId)) {
+      const facts = await loadJourneyFacts(
+        supabase,
+        { id: session.siteId, crm_org_id: (site?.crm_org_id as string | null) ?? null, status: (site?.status as string | undefined) ?? 'draft' },
+        session.ownerProfileId,
+      )
+      nextStep = plannerHint(facts)
+    }
+  } catch (e) {
+    console.error('planner bookings nextStep failed:', e instanceof Error ? e.message : e)
+  }
 
   return NextResponse.json({
     bookings: bookings || [],
@@ -65,6 +83,7 @@ export async function GET(req: NextRequest) {
     masterCategories: salonInfo?.masterCategories || [],
     crmLinked,
     servicePrices: crmLinked ? servicePriceMap((site?.salon as { services?: unknown } | null)?.services) : {},
+    nextStep,
   })
 }
 

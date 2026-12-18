@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation'
 import QRCode from 'qrcode'
 import type { AnalyticsSummary } from '@/lib/planner/analytics'
 import { serviceKey } from '@/lib/salonCrm/price'
+import { supabase } from '@/lib/supabase'
 
 type LoginState = { code: string; botUsername: string; qrDataUrl: string | null }
 
@@ -52,6 +53,12 @@ const STRINGS = {
     loginBody: 'Откройте Telegram на телефоне и отсканируйте QR-код — это подтвердит, что вы владелец салона.',
     qrAlt: 'QR для входа в планировщик',
     qrPreparing: 'Готовлю QR…',
+    cabinetLogin: 'Войти через кабинет invoices.kz',
+    cabinetLoginHint: 'Вы уже вошли в invoices.kz на этом устройстве.',
+    notYourSalon: 'Этот планировщик принадлежит другому аккаунту',
+    hintAgent: 'Записей уже {n}. ИИ-агент будет записывать клиентов из WhatsApp и Instagram сам.',
+    hintMore: 'Подробнее',
+    hintHide: 'Скрыть',
     plannerTitle: 'Планировщик',
     addBooking: 'Добавить бронь',
     draftsHeading: 'Черновики записей',
@@ -129,6 +136,12 @@ const STRINGS = {
     loginBody: 'Телефоныңызда Telegram-ды ашып, QR-кодты сканерлеңіз — бұл сіздің салон иесі екеніңізді растайды.',
     qrAlt: 'Жоспарлағышқа кіру үшін QR-код',
     qrPreparing: 'QR дайындалуда…',
+    cabinetLogin: 'invoices.kz кабинеті арқылы кіру',
+    cabinetLoginHint: 'Сіз осы құрылғыда invoices.kz-ке кірдіңіз.',
+    notYourSalon: 'Бұл жоспарлағыш басқа аккаунтқа тиесілі',
+    hintAgent: 'Жазылулар саны {n}. ЖИ-агент клиенттерді WhatsApp пен Instagram-нан өзі жазады.',
+    hintMore: 'Толығырақ',
+    hintHide: 'Жасыру',
     plannerTitle: 'Жоспарлағыш',
     addBooking: 'Жазылу қосу',
     draftsHeading: 'Жазылу жобалары',
@@ -247,6 +260,31 @@ export default function PlannerPage() {
   const [authed, setAuthed] = useState<{ salonName: string } | null>(null)
   const [login, setLogin] = useState<LoginState | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Есть ли на этом устройстве вход в invoices.kz: тогда рядом с QR кнопка входа через кабинет.
+  const [cabinetToken, setCabinetToken] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    supabase.auth.getSession()
+      .then(({ data }) => { if (alive) setCabinetToken(data.session?.access_token ?? null) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+
+  async function loginViaCabinet() {
+    if (!cabinetToken) return
+    setError(null)
+    const res = await fetch('/api/planner/session/cabinet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cabinetToken}` },
+      body: JSON.stringify({ slug }),
+    })
+    if (res.ok) {
+      void checkSession()
+      return
+    }
+    setError(res.status === 404 ? t(lang, 'notYourSalon') : t(lang, 'loginFailed'))
+  }
 
   async function startLogin() {
     setError(null)
@@ -329,6 +367,18 @@ export default function PlannerPage() {
           <img src={login.qrDataUrl} alt={t(lang, 'qrAlt')} className="mx-auto rounded-xl bg-white p-3" />
         ) : (
           <div className="text-sm plnr-text-3">{t(lang, 'qrPreparing')}</div>
+        )}
+        {cabinetToken && (
+          <div className="space-y-2 pt-2">
+            <p className="text-xs plnr-text-3">{t(lang, 'cabinetLoginHint')}</p>
+            <button
+              type="button"
+              onClick={() => void loginViaCabinet()}
+              className="plnr-accent w-full min-h-11 rounded-lg px-4 py-2.5 text-sm font-medium"
+            >
+              {t(lang, 'cabinetLogin')}
+            </button>
+          </div>
         )}
       </div>
     </main>
@@ -806,6 +856,8 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
   const [masters, setMasters] = useState<string[]>([])
   const [masterCategories, setMasterCategories] = useState<{ name: string; masters: string[] }[]>([])
   const [crmLinked, setCrmLinked] = useState(false)
+  const [nextStep, setNextStep] = useState<{ key: 'agent'; count: number } | null>(null)
+  const [hintHidden, setHintHidden] = useState(false)
   // «Сейчас» для вечерней сверки: фиксируется при загрузке расписания, а не в рендере.
   const [nowMs, setNowMs] = useState(0)
   const [servicePrices, setServicePrices] = useState<Record<string, number | null>>({})
@@ -873,9 +925,20 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
       setCrmLinked(Boolean(data.crmLinked))
       setNowMs(Date.now())
       setServicePrices(data.servicePrices || {})
+      const step = data.nextStep && data.nextStep.key === 'agent' ? data.nextStep : null
+      setNextStep(step)
+      if (step) {
+        try { setHintHidden(localStorage.getItem(`planner_hint_hidden_${step.key}`) === '1') } catch { setHintHidden(false) }
+      }
     }
     setLoading(false)
   }, [])
+
+  function hideHint() {
+    setHintHidden(true)
+    if (!nextStep) return
+    try { localStorage.setItem(`planner_hint_hidden_${nextStep.key}`, '1') } catch { /* приватный режим: скрыто до перезагрузки */ }
+  }
 
   useEffect(() => { void load() }, [load])
 
@@ -1044,6 +1107,18 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
                 </div>
               ))}
             </div>
+          </section>
+        )}
+
+        {nextStep && !hintHidden && (
+          <section className="plnr-card rounded-xl p-3 flex items-center gap-3 flex-wrap">
+            <p className="text-sm min-w-0 flex-1 basis-56">{t(lang, 'hintAgent').replace('{n}', String(nextStep.count))}</p>
+            <a href="/salon" className="text-sm font-medium underline underline-offset-2 min-h-11 inline-flex items-center">
+              {t(lang, 'hintMore')}
+            </a>
+            <button type="button" onClick={hideHint} className="text-sm plnr-quiet rounded-lg px-3 min-h-11">
+              {t(lang, 'hintHide')}
+            </button>
           </section>
         )}
 
