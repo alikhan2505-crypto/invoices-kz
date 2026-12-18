@@ -1,5 +1,5 @@
-import { NextRequest } from 'next/server'
-import { verifyPlannerCookie, type PlannerSessionPayload } from './plannerSession'
+import { NextRequest, NextResponse } from 'next/server'
+import { signPlannerCookie, verifyPlannerCookie, type PlannerSessionPayload } from './plannerSession'
 
 // __Host- закреплённые куки требуют Secure и не работают на голом http (то
 // есть на localhost при локальной разработке) -- поэтому префикс и флаг
@@ -21,4 +21,16 @@ export async function requirePlannerSession(
   if (!session) return { error: 'Unauthorized', status: 401 }
 
   return session
+}
+
+// Кука планировщика при входе из кабинета и сразу после создания салона (17.12.2026):
+// те же имя и флаги, что при входе по Telegram-QR (/api/planner/login/status).
+export function setPlannerCookie(res: NextResponse, payload: PlannerSessionPayload): void {
+  res.cookies.set(PLANNER_COOKIE_NAME, signPlannerCookie(payload), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 24 * 60 * 60,
+  })
 }
