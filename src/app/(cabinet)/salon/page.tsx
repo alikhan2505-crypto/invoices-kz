@@ -83,12 +83,10 @@ export default function SalonHomePage() {
   const stateColor = (s: JourneyStep['state']) =>
     s === 'done' ? 'var(--nav-success)' : s === 'next' ? 'var(--nav-accent)' : 'var(--nav-text-muted)'
 
-  // Кнопка только у незавершённых открытых шагов: «Открыть планировщик» уже есть в карточке салона.
+  // Кнопка только у незавершённых открытых шагов. Шаг «Планировщик» своей кнопки не имеет:
+  // «Создать» и «Открыть» уже есть в карточке над списком, второй такой же кнопки не нужно.
   function stepAction(step: JourneyStep) {
-    if (step.state === 'soon' || step.state === 'done') return null
-    if (step.key === 'planner') {
-      return <Link href="/salon/new" className={primaryCls} style={primaryStyle}>{t.emptyCta}</Link>
-    }
+    if (step.state === 'soon' || step.state === 'done' || step.key === 'planner') return null
     if (step.key === 'first_booking' && site) {
       return <button type="button" disabled={opening} onClick={() => void goPlanner(site.slug)} className={step.state === 'next' ? primaryCls : ghostCls}
         style={step.state === 'next' ? primaryStyle : undefined}>{t.openPlanner}</button>

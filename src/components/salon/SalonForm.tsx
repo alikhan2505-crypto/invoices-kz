@@ -89,7 +89,7 @@ export default function SalonForm({
               <input id="salon-slug" className={salonInputCls} value={slug.value} maxLength={32} readOnly={slug.readOnly}
                 spellCheck={false} autoCapitalize="none" autoComplete="off"
                 onChange={(e) => slug.onChange(e.target.value.toLowerCase())} />
-              <p className="mt-1 text-xs text-[color:var(--nav-text-muted)]">{t.slugHint.replace('{slug}', slug.value || '…')}</p>
+              <p className="mt-1 text-xs text-[color:var(--nav-text-muted)]">{t.slugHint.replace('{slug}', slug.value || 'salon-name')}</p>
             </div>
           )}
         </div>
