@@ -14,7 +14,19 @@ export interface DailyFunnelInput {
   igPosts: { kind: string; at: string }[] | null
   // Новых переписок в директе Instagram за день (07.11.2026: реклама ведёт в директ); undefined: блок не нужен.
   igDmChats?: number | null
+  // Оплаты за день (19.12.2026: основатель узнал об оплатах случайно). null: не удалось прочитать; undefined: блок не нужен.
+  payments?: DailyPayment[] | null
 }
+
+export interface DailyPayment {
+  who: string // название компании или почта
+  plan: string // код тарифа из payment_requests.plan или card_payments.plan
+  amount: number
+  via: 'kaspi' | 'card'
+}
+
+const PLAN_LABELS: Record<string, string> = { basic: 'Базовый', pro: 'Про', docs10: 'Пакет 10 документов' }
+const money = (v: number) => `${Math.round(v).toLocaleString('ru-RU').replace(/ | /g, ' ')} ₸`
 
 const n = (v: number | null) => (v === null ? 'н/д' : String(v))
 
@@ -27,6 +39,15 @@ export function buildDailyFunnelText(d: DailyFunnelInput): string {
   lines.push(`Регистрации: ${n(d.signups)} (днём раньше ${n(d.signupsPrev)})`)
   lines.push(`Новых счетов у клиентов: ${n(d.invoices)}`)
   lines.push(`Слежений за БИН добавлено: ${n(d.binWatch)}`)
+  if (d.payments !== undefined) {
+    if (d.payments === null) lines.push('Оплаты: н/д')
+    else if (d.payments.length === 0) lines.push('Оплаты: не было.')
+    else {
+      const sum = d.payments.reduce((s, p) => s + p.amount, 0)
+      lines.push(`Оплаты: ${d.payments.length} на ${money(sum)}`)
+      for (const p of d.payments) lines.push(`  ${p.who}: ${PLAN_LABELS[p.plan] ?? p.plan}, ${money(p.amount)} (${p.via === 'card' ? 'карта' : 'Kaspi'})`)
+    }
+  }
   lines.push('')
 
   if (t.visitors === 0 && t.docs === 0) {

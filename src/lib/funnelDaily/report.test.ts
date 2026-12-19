@@ -53,4 +53,20 @@ describe('buildDailyFunnelText', () => {
     expect(t).toContain('Регистрации: н/д')
     expect(t).toContain('Instagram: н/д')
   })
-})
+
+  it('оплаты: без поля блока нет; пусто, список с суммой, н/д', () => {
+    expect(buildDailyFunnelText({ ...base, funnel: funnel([]) })).not.toContain('Оплаты')
+    expect(buildDailyFunnelText({ ...base, funnel: funnel([]), payments: [] })).toContain('Оплаты: не было.')
+    expect(buildDailyFunnelText({ ...base, funnel: funnel([]), payments: null })).toContain('Оплаты: н/д')
+    const t = buildDailyFunnelText({
+      ...base,
+      funnel: funnel([]),
+      payments: [
+        { who: 'ИП Арай', plan: 'basic', amount: 2990, via: 'kaspi' },
+        { who: 'a@b.kz', plan: 'docs10', amount: 990, via: 'card' },
+      ],
+    })
+    expect(t).toContain('Оплаты: 2 на 3 980 ₸')
+    expect(t).toContain('ИП Арай: Базовый, 2 990 ₸ (Kaspi)')
+    expect(t).toContain('a@b.kz: Пакет 10 документов, 990 ₸ (карта)')
+  })})

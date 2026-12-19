@@ -5,7 +5,7 @@ import { isCronAuthorized } from '@/lib/cronAuth'
 import { almatyDay, formatAlmatyDay, ALMATY_OFFSET_MS } from '@/lib/visits/almatyDay'
 import { isMissingTableError } from '@/lib/visits/server'
 import { aggregateToolFunnel, type ToolEventDbRow } from '@/lib/toolEvents/funnel'
-import { buildDailyFunnelText } from '@/lib/funnelDaily/report'
+import { buildDailyFunnelText, type DailyPayment } from '@/lib/funnelDaily/report'
 import { loadWhatsAppConnection } from '@/lib/aiAgent/whatsappWebhookHandler'
 import { checkWhatsAppLoginHealth } from '@/lib/whatsappLogin/health'
 
@@ -32,6 +32,38 @@ async function count(table: string, from: string, to: string, filter?: (q: any) 
     if (filter) q = filter(q)
     const { count: c, error } = await q
     return error || typeof c !== 'number' ? null : c
+  } catch { return null }
+}
+
+// Оплаты подписок и пакетов за сутки: Kaspi (payment_requests, оплачено и активировано) и карта
+// (card_payments, не тестовые). Админов и тестовые ящики основателя (alikhan2505+...) не считаем.
+// null: чтение не удалось, в сводке будет «н/д», а не «не было».
+async function loadPayments(from: string, to: string): Promise<DailyPayment[] | null> {
+  try {
+    const [kaspi, card] = await Promise.all([
+      supabase.from('payment_requests').select('user_id, email, plan, amount')
+        .in('status', ['paid', 'activated']).gte('activated_at', from).lt('activated_at', to),
+      supabase.from('card_payments').select('user_id, plan, amount')
+        .eq('status', 'paid').eq('testing', false).gte('paid_at', from).lt('paid_at', to),
+    ])
+    if (kaspi.error || card.error) return null
+    const raw = [
+      ...(kaspi.data ?? []).map(r => ({ ...r, via: 'kaspi' as const })),
+      ...(card.data ?? []).map(r => ({ ...r, email: null as string | null, via: 'card' as const })),
+    ]
+    if (raw.length === 0) return []
+    const ids = [...new Set(raw.map(r => r.user_id).filter(Boolean))]
+    const { data: profs, error } = await supabase.from('profiles').select('id, company_name, email, is_admin').in('id', ids)
+    if (error) return null
+    const byId = new Map((profs ?? []).map(p => [p.id as string, p]))
+    const out: DailyPayment[] = []
+    for (const r of raw) {
+      const p = byId.get(r.user_id as string)
+      const email = String(p?.email ?? r.email ?? '')
+      if (p?.is_admin || /^alikhan2505/i.test(email)) continue
+      out.push({ who: String(p?.company_name ?? '').trim() || email || 'без названия', plan: String(r.plan), amount: Number(r.amount) || 0, via: r.via })
+    }
+    return out
   } catch { return null }
 }
 
@@ -88,7 +120,9 @@ async function run(request: Request) {
 
   const igDmChats = await count('ai_agent_conversations', target.startIso, target.endIso, q => q.eq('channel', 'instagram'))
 
-  let text = buildDailyFunnelText({ label: formatAlmatyDay(target.day), funnel, signups, signupsPrev, invoices, binWatch, igPosts, igDmChats })
+  const payments = await loadPayments(target.startIso, target.endIso)
+
+  let text = buildDailyFunnelText({ label: formatAlmatyDay(target.day), funnel, signups, signupsPrev, invoices, binWatch, igPosts, igDmChats, payments })
   // Вход через WhatsApp держится на связи номера с API: обрыв (например, приложение не открывали 13 дней) заметен только здесь.
   const waHealth = await checkWhatsAppLoginHealth({ loadConnection: loadWhatsAppConnection }).catch(() => null)
   if (waHealth?.state === 'down') text += `
