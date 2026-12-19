@@ -31,7 +31,7 @@ export default function SalonSettingsPage() {
   }
 
   function applyError(e: unknown) {
-    if (e instanceof NotSignedIn) { router.replace('/login'); return }
+    if (e instanceof NotSignedIn) { router.replace('/login?next=/salon'); return }
     setState('error')
   }
 
@@ -53,7 +53,7 @@ export default function SalonSettingsPage() {
       const json = await res.json().catch(() => ({}))
       setMessage(res.ok ? { ok: true, text: t.saved } : { ok: false, text: salonErrorText(t, json.error) })
     } catch (e) {
-      if (e instanceof NotSignedIn) { router.replace('/login'); return }
+      if (e instanceof NotSignedIn) { router.replace('/login?next=/salon'); return }
       setMessage({ ok: false, text: t.errors.internal })
     } finally {
       setBusy(false)

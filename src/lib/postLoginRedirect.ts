@@ -30,7 +30,8 @@ export const POST_LOGIN_REDIRECT_KEY = 'invoices.postLoginRedirect'
 // '/create' (29.11.2026): кнопка «Попробовать 7 дней бесплатно» в блоке лимита КП/АВР/накладной
 // ведёт через /login?next=/create сразу к работе (пробный с документами).
 // '/crm/desk' (29.11.2026): CrmWorkspace без сессии отправляет на /login и возвращает на рабочий стол CRM.
-export const ALLOWED_POST_LOGIN_REDIRECTS = ['/kaspi-api/docs', '/kaspi-api', '/upgrade', '/kaspi-shop', '/kaspi-shop/overview', '/ai-agent', '/ai-agent/overview', '/admin/site-generator', '/cfo/overview', '/profile/bin-watch', '/dashboard', '/create', '/crm/desk'] as const
+// '/salon' (17.12.2026): самостоятельный салон; новый человек по ссылке /salon после входа возвращается туда же.
+export const ALLOWED_POST_LOGIN_REDIRECTS = ['/kaspi-api/docs', '/kaspi-api', '/upgrade', '/kaspi-shop', '/kaspi-shop/overview', '/ai-agent', '/ai-agent/overview', '/admin/site-generator', '/cfo/overview', '/profile/bin-watch', '/dashboard', '/create', '/crm/desk', '/salon'] as const
 
 export type PostLoginRedirectPath = typeof ALLOWED_POST_LOGIN_REDIRECTS[number]
 
