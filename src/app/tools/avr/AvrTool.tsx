@@ -24,7 +24,7 @@ import RequisitesNote from '@/lib/tools-i18n/RequisitesNote'
 import { hasAnyValue, moreHint } from '@/lib/tools-i18n/moreFields'
 import { applyRequisites, loadRequisites, pickRequisites, type RequisiteKey } from '@/lib/tools-i18n/requisites'
 import { useRequisites } from '@/lib/tools-i18n/useRequisites'
-import { claimDocSlot, DOC_QUOTA_DEFAULT_LIMIT, mergeQuota, quotaExhausted, useDocQuota } from '@/lib/tools-i18n/docQuota'
+import { claimDocSlot, DOC_QUOTA_DEFAULT_LIMIT, mergeQuota, quotaExhausted, toolAccessToken, useDocQuota } from '@/lib/tools-i18n/docQuota'
 import { DocPackButton, packLeftText } from '@/lib/tools-i18n/DocPackOffer'
 import { avrDict } from './dict'
 import {
@@ -216,7 +216,9 @@ export default function AvrTool({ lang, children }: { lang: ToolLang; children?:
           director_name: f.director.trim() || undefined,
         },
       }, win)
-      logToolEvent('doc', 'avr', { lang })
+      // С токеном вошедшего (21.12.2026): user_id в событии нужен подсказке «Акт к счёту»
+      // в кабинете и замеру «сделал акт за 7 дней». У анонима токена нет, событие то же.
+      void toolAccessToken().then(accessToken => logToolEvent('doc', 'avr', { lang, accessToken }))
       setDocMade(true)
       // Email продавца — в базу контактов только с согласием и только после того,
       // как документ открылся. Данные покупателя не отправляются никогда. Ошибка

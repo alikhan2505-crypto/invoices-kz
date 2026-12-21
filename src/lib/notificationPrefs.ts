@@ -45,7 +45,7 @@ export type NotificationEventKey =
   // Настраивается в другом месте / отдельная колонка
   | 'cfo_morning_digest'
   | 'welcome_series'
-  // Владельцу - слежение за БИН (пока только админам, см. src/lib/binWatch/config.ts)
+  // Владельцу - слежение за БИН (открыто всем с 29.10.2026, гейт в src/lib/binWatch/config.ts)
   | 'bin_watch_changed'
   // Что получают клиенты продавца
   | 'client_invoice_email'

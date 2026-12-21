@@ -59,13 +59,23 @@ export function quotaExhausted(q: DocQuota | null): boolean {
  * без токена сервер просто считает только бесплатные.
  */
 export async function toolAuthHeaders(): Promise<Record<string, string>> {
+  const token = await toolAccessToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+/**
+ * Токен сессии вошедшего или undefined (аноним, сбой). Тот же разбор, что у
+ * toolAuthHeaders. Нужен событию doc из инструмента (21.12.2026): с токеном сервер
+ * пишет user_id, и подсказка «Акт к счёту» видит, что человек уже сделал акт.
+ */
+export async function toolAccessToken(): Promise<string | undefined> {
   try {
-    if (!mightHaveStoredSession()) return {}
+    if (!mightHaveStoredSession()) return undefined
     const { supabase } = await import('@/lib/supabase')
     const { data: { session } } = await supabase.auth.getSession()
-    return session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}
+    return session?.access_token || undefined
   } catch {
-    return {}
+    return undefined
   }
 }
 
