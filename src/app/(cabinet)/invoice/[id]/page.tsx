@@ -20,6 +20,7 @@ import SignatureSection from '@/components/SignatureSection'
 import { runSigexQrSigning, SigexQrState } from '@/lib/signDocument'
 import { useAppDialog } from '@/components/AppDialog'
 import PageHeader from '@/components/PageHeader'
+import CabinetHint from '@/components/CabinetHint'
 import PageContainer from '@/components/PageContainer'
 
 // Common ОКЕИ unit codes -- confirmed against the SDK's own "796" example
@@ -822,6 +823,8 @@ export default function InvoicePage() {
       <PageHeader title={t.invoiceHeaderTitle(invoice.number)} backHref="/history" animate={false} />
       <div className="lg:flex lg:gap-6 lg:items-start">
       <div className="lg:flex-1 lg:min-w-0 space-y-4">
+
+        <CabinetHint page="invoice" invoiceId={String(id)} onRemind={sendReminder} />
 
         <motion.div
           className={`nav-glass nav-card-accent rounded-2xl p-5 text-center ${CARD_HOVER}`}

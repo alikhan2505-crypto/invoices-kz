@@ -13,6 +13,7 @@ import Skeleton from '@/components/Skeleton'
 import { useAppDialog } from '@/components/AppDialog'
 import PageHeader, { PageHeaderButton } from '@/components/PageHeader'
 import PageContainer from '@/components/PageContainer'
+import CabinetHint from '@/components/CabinetHint'
 
 // Same easing curve used across the redesigned app (see src/app/dashboard/page.tsx) --
 // kept identical rather than inventing a second "house" ease.
@@ -265,6 +266,8 @@ export default function History() {
               </div>
             }
           />
+
+          <CabinetHint page="history" className="mb-3 lg:max-w-2xl" />
 
           {/* Search */}
           <motion.div
