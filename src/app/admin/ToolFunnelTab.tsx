@@ -41,6 +41,7 @@ const MEDIUM_LABELS: Record<string, string> = {
   upgrade: 'подключить',
   export: 'Excel',
   after_doc: 'после документа',
+  after_doc_repeat: 'после документа, повторный гость',
   sample_form: 'образец к форме',
   sample_download: 'скачали образец',
   next_doc: 'следующий документ',

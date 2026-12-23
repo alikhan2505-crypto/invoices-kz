@@ -77,6 +77,12 @@ function visitorId(): string | undefined {
   return storageSet(VISITOR_KEY, id) ? id : undefined
 }
 
+/** Id браузера без создания нового (undefined — ещё нет или хранилище закрыто). */
+export function readVisitorId(): string | undefined {
+  const existing = storageGet(VISITOR_KEY)
+  return existing && VISITOR_ID_RE.test(existing) ? existing : undefined
+}
+
 // utm сессии: метка из адреса читается один раз (первая страница с utm_*) и
 // кладётся в sessionStorage; дальше, пока человек ходит по инструментам без
 // метки в адресе (меню, «другие инструменты»), события несут ту же метку.
