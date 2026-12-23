@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { AFTER_DOC_REPEAT_ON } from '@/lib/tools-i18n/afterDocRepeat'
+import { AFTER_DOC_REPEAT_ON } from '@/lib/tools-i18n/afterDocRepeatGate'
 import { isRepeatDocVisitor } from '@/lib/toolEvents/repeatVisitor'
 import { toolEventsDb } from '@/lib/toolEvents/serviceDb'
 

@@ -13,7 +13,7 @@ import type { ToolLang } from './index'
 //
 // Выключено до слова основателя. Предпросмотр: ?after_doc=repeat на странице инструмента
 // показывает карточку сразу, без документа (квота не тратится).
-export const AFTER_DOC_REPEAT_ON = false
+export { AFTER_DOC_REPEAT_ON } from './afterDocRepeatGate'
 export const AFTER_DOC_REPEAT_PARAM = 'after_doc'
 
 export type RepeatDocTool = 'avr' | 'kp' | 'nakladnaya' | 'schet'

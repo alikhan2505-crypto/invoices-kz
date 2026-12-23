@@ -3,10 +3,7 @@ import { NextRequest } from 'next/server'
 import { FakeDb } from '@/lib/salonSelfServe/fakeDb.test-util'
 
 const h = vi.hoisted(() => ({ on: false, db: null as unknown }))
-vi.mock('@/lib/tools-i18n/afterDocRepeat', async (orig) => {
-  const real = await orig<typeof import('@/lib/tools-i18n/afterDocRepeat')>()
-  return { ...real, get AFTER_DOC_REPEAT_ON() { return h.on } }
-})
+vi.mock('@/lib/tools-i18n/afterDocRepeatGate', () => ({ get AFTER_DOC_REPEAT_ON() { return h.on } }))
 vi.mock('@/lib/toolEvents/serviceDb', () => ({ toolEventsDb: () => h.db }))
 
 import { GET } from './route'
