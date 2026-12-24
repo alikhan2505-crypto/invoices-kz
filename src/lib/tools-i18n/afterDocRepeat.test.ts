@@ -11,8 +11,8 @@ import { parseToolEventPayload } from '@/lib/toolEvents/validate'
 import ToolAfterDocCard from './ToolAfterDocCard'
 
 describe('карточка после документа для повторного гостя (Г1, 23.12.2026)', () => {
-  it('до слова основателя выключена: показывается только предпросмотр', () => {
-    expect(AFTER_DOC_REPEAT_ON).toBe(false)
+  it('включена словом основателя 24.12.2026', () => {
+    expect(AFTER_DOC_REPEAT_ON).toBe(true)
   })
 
   it('акт, КП и накладная: лимит и пакет берутся из констант, а не вписаны руками', () => {
@@ -48,6 +48,12 @@ describe('карточка после документа для повторно
     }
   })
 
+  it('kk сразу рисует прежнюю карточку: проверка повторности не нужна', () => {
+    const html = renderToStaticMarkup(createElement(ToolAfterDocCard, { source: 'avr', lang: 'kk', show: true }))
+    expect(html).toContain('data-variant="base"')
+    expect(html).toContain('utm_medium=after_doc&amp;')
+  })
+
   it('kk и en не показываем до вычитки: там остаётся прежняя карточка', () => {
     expect(afterDocRepeatCopy('kk', 'avr')).toBeNull()
     expect(afterDocRepeatCopy('en', 'avr')).toBeNull()
@@ -66,10 +72,8 @@ describe('карточка после документа для повторно
     expect(isAfterDocRepeatPreview('')).toBe(false)
   })
 
-  it('без проверки (выключено) карточка рисуется сразу прежним текстом', () => {
+  it('до ответа сервера (первый кадр) карточку не рисуем, чтобы текст не сменился на глазах', () => {
     const html = renderToStaticMarkup(createElement(ToolAfterDocCard, { source: 'avr', lang: 'ru', show: true }))
-    expect(html).toContain('data-variant="base"')
-    expect(html).toContain('utm_medium=after_doc&amp;')
-    expect(html).not.toContain('Вы снова здесь')
+    expect(html).not.toContain('tool-after-doc')
   })
 })
