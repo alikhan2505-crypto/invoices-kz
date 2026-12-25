@@ -308,6 +308,28 @@ describe('письма', () => {
     expect(out.mailsSkipped).toBe(1)
   })
 
+  it('служебный адрес WhatsApp (wa.invalid) и в auth, и в профиле: не пишем в никуда', async () => {
+    const s = setup([row()], {
+      lookups: worse,
+      identity: () => ({ confirmed: true, email: 'wa77011234567@wa.invalid' }),
+      profiles: { [U1]: adminProfile({ email: 'wa77011234567@wa.invalid' }) },
+    })
+    const out = await runBinWatch(s.deps)
+    expect(s.sendMail).not.toHaveBeenCalled()
+    expect(out.mailsSkipped).toBe(1)
+  })
+
+  it('служебный адрес в auth, настоящий в профиле: пишем на профильный', async () => {
+    const s = setup([row()], {
+      lookups: worse,
+      identity: () => ({ confirmed: true, email: 'wa77011234567@wa.invalid' }),
+      profiles: { [U1]: adminProfile({ email: 'real@example.kz' }) },
+    })
+    await runBinWatch(s.deps)
+    expect(s.sendMail).toHaveBeenCalledTimes(1)
+    expect(s.sendMail.mock.calls[0][0]).toMatchObject({ email: 'real@example.kz' })
+  })
+
   it('письмо выключено в настройках: не шлём и не копим старьё', async () => {
     const s = setup([row()], {
       lookups: worse,

@@ -16,3 +16,12 @@ export function isPlaceholderEmail(email: unknown): boolean {
 export function realEmailOrNull(email: unknown): string | null {
   return typeof email === 'string' && email && !isPlaceholderEmail(email) ? email : null
 }
+
+/** Первый настоящий адрес из списка (служебные wa.invalid и пустые пропускаются) или null. */
+export function firstRealEmail(...emails: unknown[]): string | null {
+  for (const e of emails) {
+    const real = realEmailOrNull(e)
+    if (real) return real
+  }
+  return null
+}

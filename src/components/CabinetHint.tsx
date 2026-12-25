@@ -6,6 +6,7 @@ import { useLanguage } from '@/components/LanguageProvider'
 import { CABINET_HINTS_TEXT as T } from '@/lib/i18n/cabinetHints'
 import { BIN_WATCH_PAGE_PATH } from '@/lib/binWatch/pendingIntent'
 import type { HintKey, HintVariant } from '@/lib/cabinetHints/rules'
+import { ADD_EMAIL_HREF } from '@/components/AddEmailCard'
 
 // Подсказка «попробуйте соседний сервис» на /history и /invoice/[id] (спека
 // docs/superpowers/specs/2026-12-21-cabinet-hints-design.md). Что показать, решает
@@ -122,9 +123,13 @@ export default function CabinetHint(props: Props) {
     : current.key === 'bin_watch'
       ? T.watchTitle
       : current.variant === 'overdue' ? T.reminderOverdueTitle : T.reminderViewedTitle
+  // Вошедшему через WhatsApp без почты письмо слать некуда: сначала добавить почту (карточка на дашборде).
+  const noEmail = current.key === 'bin_watch' && current.variant === 'no_email'
   const body = current.key === 'avr'
     ? T.avrBody
-    : current.key === 'bin_watch' ? T.watchBody(current.watchLimit ?? 5) : T.reminderBody
+    : current.key === 'bin_watch'
+      ? (noEmail ? T.watchNoEmailBody : T.watchBody(current.watchLimit ?? 5))
+      : T.reminderBody
 
   const primaryClass = 'rounded-xl px-4 min-h-11 inline-flex items-center justify-center text-sm font-semibold disabled:opacity-60'
   const primaryStyle = { background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }
@@ -160,7 +165,12 @@ export default function CabinetHint(props: Props) {
         {current.key === 'reminder' && (
           <button type="button" onClick={remind} className={primaryClass} style={primaryStyle}>{T.reminderAction}</button>
         )}
-        {current.key === 'bin_watch' && (watch.kind === 'done' ? (
+        {noEmail && (
+          <Link href={ADD_EMAIL_HREF} prefetch={false} onClick={() => sendEvent(current, 'click')} className={primaryClass} style={primaryStyle}>
+            {T.watchNoEmailAction}
+          </Link>
+        )}
+        {current.key === 'bin_watch' && !noEmail && (watch.kind === 'done' ? (
           <Link href={BIN_WATCH_PAGE_PATH} prefetch={false} className={primaryClass} style={primaryStyle}>{T.watchOpenList}</Link>
         ) : (
           <button type="button" onClick={startWatch} disabled={watch.kind === 'busy'} className={primaryClass} style={primaryStyle}>

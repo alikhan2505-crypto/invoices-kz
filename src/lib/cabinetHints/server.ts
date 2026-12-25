@@ -10,10 +10,16 @@ export function hintsDb(): SupabaseClient {
   return client
 }
 
-export async function hintsUserId(req: NextRequest): Promise<string | null> {
+export interface HintsUser { id: string; email: string | null }
+
+export async function hintsUser(req: NextRequest): Promise<HintsUser | null> {
   const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim()
   if (!token) return null
   const { data, error } = await hintsDb().auth.getUser(token)
-  if (error) return null
-  return data.user?.id ?? null
+  if (error || !data.user?.id) return null
+  return { id: data.user.id, email: data.user.email ?? null }
+}
+
+export async function hintsUserId(req: NextRequest): Promise<string | null> {
+  return (await hintsUser(req))?.id ?? null
 }

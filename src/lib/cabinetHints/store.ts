@@ -4,10 +4,11 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { binWatchLimit, canUseBinWatch } from '@/lib/binWatch/config'
+import { firstRealEmail } from '@/lib/whatsappLogin/placeholderEmail'
 import type { HintFacts, HintInvoice, HintKey, HintPage, HintState } from './rules'
 
-/** Колонки тарифа, которые читают getActivePlan и правило «акт» (trial_docs открывает акты в триале). */
-export const HINT_PROFILE_COLUMNS = 'plan, plan_expires_at, bonus_expires_at, trial_expires_at, trial_docs, is_admin'
+/** Колонки тарифа, которые читают getActivePlan и правило «акт» (trial_docs открывает акты в триале), и почта для слежения. */
+export const HINT_PROFILE_COLUMNS = 'plan, plan_expires_at, bonus_expires_at, trial_expires_at, trial_docs, is_admin, email'
 
 export const HINT_EVENTS = ['view', 'click', 'dismiss'] as const
 export type HintEvent = (typeof HINT_EVENTS)[number]
@@ -40,6 +41,8 @@ export async function loadHintFacts(
   page: HintPage,
   invoiceId: string | null,
   now: Date,
+  /** Адрес из auth.users (у вошедших через WhatsApp служебный wa.invalid). */
+  authEmail: string | null = null,
 ): Promise<HintFacts> {
   const isAdmin = profile?.is_admin === true
   const statesQuery = db.from('cabinet_hints').select('hint, first_shown_at, clicked_at, dismissed_at').eq('user_id', userId)
@@ -76,6 +79,7 @@ export async function loadHintFacts(
     watchCount,
     watchAvailable: canUseBinWatch(isAdmin),
     watchLimit: binWatchLimit(profile, now),
+    mailable: !!firstRealEmail(authEmail, profile?.email),
     invoice,
     states: (states.data as HintState[] | null) ?? [],
   }

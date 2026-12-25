@@ -8,8 +8,8 @@ export const HINT_KEYS = ['avr', 'bin_watch', 'reminder'] as const
 export type HintKey = (typeof HINT_KEYS)[number]
 export type HintPage = 'history' | 'invoice'
 
-/** Ключи предпросмотра для админа (?hint= в адресе): у напоминания два заголовка. */
-export const PREVIEW_KEYS = ['avr', 'bin_watch', 'reminder', 'reminder_overdue'] as const
+/** Ключи предпросмотра для админа (?hint= в адресе): у напоминания два заголовка, у слежения вариант без почты. */
+export const PREVIEW_KEYS = ['avr', 'bin_watch', 'bin_watch_no_email', 'reminder', 'reminder_overdue'] as const
 export type PreviewKey = (typeof PREVIEW_KEYS)[number]
 
 /** Подсказка видна столько от первого показа (если не нажали ни одной кнопки), потом не возвращается. */
@@ -54,12 +54,17 @@ export interface HintFacts {
   watchCount: number
   watchAvailable: boolean
   watchLimit: number
+  /**
+   * Есть ли куда слать письмо слежения: тот же выбор адреса, что в кроне (src/lib/binWatch/run.ts,
+   * firstRealEmail). false у вошедших через WhatsApp без почты: им вариант «Сначала добавьте почту».
+   */
+  mailable: boolean
   /** Свой счёт страницы invoice; на history null. */
   invoice: HintInvoice | null
   states: HintState[]
 }
 
-export type HintVariant = 'viewed' | 'overdue' | null
+export type HintVariant = 'viewed' | 'overdue' | 'no_email' | null
 
 export interface PickedHint {
   key: HintKey
@@ -119,7 +124,10 @@ function eligible(key: HintKey, f: HintFacts, now: Date): PickedHint | null {
   }
   const bin = normalizedBin(inv.client_bin)
   if (!bin || !f.watchAvailable || f.watchCount > 0) return null
-  return { key, ...EMPTY, invoiceId: inv.id, clientName: inv.client_name, bin, watchLimit: f.watchLimit }
+  return {
+    key, ...EMPTY, variant: f.mailable ? null : 'no_email',
+    invoiceId: inv.id, clientName: inv.client_name, bin, watchLimit: f.watchLimit,
+  }
 }
 
 function ageMs(iso: string | null, now: Date): number | null {
@@ -159,9 +167,9 @@ export function previewPage(key: PreviewKey): HintPage {
 export function previewHint(key: PreviewKey, facts: HintFacts): PickedHint {
   const inv = facts.invoice
   if (key === 'avr') return { key: 'avr', ...EMPTY }
-  if (key === 'bin_watch') {
+  if (key === 'bin_watch' || key === 'bin_watch_no_email') {
     return {
-      key: 'bin_watch', ...EMPTY,
+      key: 'bin_watch', ...EMPTY, variant: key === 'bin_watch_no_email' ? 'no_email' : null,
       invoiceId: inv?.id ?? null, clientName: inv?.client_name ?? null,
       bin: normalizedBin(inv?.client_bin), watchLimit: facts.watchLimit,
     }

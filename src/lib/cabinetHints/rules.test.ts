@@ -22,6 +22,7 @@ const facts = (patch: Partial<HintFacts> = {}): HintFacts => ({
   watchCount: 0,
   watchAvailable: true,
   watchLimit: 5,
+  mailable: true,
   invoice: null,
   states: [],
   ...patch,
@@ -105,6 +106,13 @@ describe('bin_watch on /invoice', () => {
   it('watching unavailable: nothing', () => {
     expect(pickHint('invoice', facts({ watchAvailable: false, invoice: inv() }), NOW)).toBeNull()
   })
+  it('has an address for the mail: no variant', () => {
+    expect(pickHint('invoice', facts({ invoice: inv() }), NOW)?.variant).toBeNull()
+  })
+  it('no address for the mail (WhatsApp login): no_email variant with the same BIN', () => {
+    const h = pickHint('invoice', facts({ mailable: false, invoice: inv() }), NOW)
+    expect(h).toMatchObject({ key: 'bin_watch', variant: 'no_email', bin: '123456789012' })
+  })
   it('reminder dismissed: bin_watch takes its place', () => {
     const h = pickHint('invoice', facts({
       invoice: inv({ status: 'overdue' }),
@@ -152,6 +160,10 @@ describe('preview and helpers', () => {
   })
   it('bin_watch preview carries the BIN and the limit', () => {
     expect(previewHint('bin_watch', facts({ invoice: inv() }))).toMatchObject({ key: 'bin_watch', bin: '123456789012', watchLimit: 5 })
+  })
+  it('bin_watch_no_email preview: no_email variant', () => {
+    expect(previewHint('bin_watch_no_email', facts({ invoice: inv() }))).toMatchObject({ key: 'bin_watch', variant: 'no_email' })
+    expect(previewPage('bin_watch_no_email')).toBe('invoice')
   })
   it('preview pages', () => {
     expect(previewPage('avr')).toBe('history')

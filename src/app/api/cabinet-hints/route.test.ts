@@ -3,8 +3,12 @@ import { NextRequest } from 'next/server'
 import { FakeDb } from '@/lib/salonSelfServe/fakeDb.test-util'
 import { CABINET_HINTS_ADMIN_ONLY } from '@/lib/cabinetHints/config'
 
-const h = vi.hoisted(() => ({ db: null as unknown, user: 'admin' as string | null }))
-vi.mock('@/lib/cabinetHints/server', () => ({ hintsDb: () => h.db, hintsUserId: async () => h.user }))
+const h = vi.hoisted(() => ({ db: null as unknown, user: 'admin' as string | null, email: null as string | null }))
+vi.mock('@/lib/cabinetHints/server', () => ({
+  hintsDb: () => h.db,
+  hintsUserId: async () => h.user,
+  hintsUser: async () => (h.user ? { id: h.user, email: h.email ?? `${h.user}@example.kz` } : null),
+}))
 
 import { GET, POST } from './route'
 
@@ -22,6 +26,7 @@ beforeEach(() => {
   fake = new FakeDb()
   h.db = fake
   h.user = 'admin'
+  h.email = null
   fake.tables.profiles = [
     { id: 'admin', plan: 'free', is_admin: true },
     { id: 'u1', plan: 'free', is_admin: false },
@@ -67,7 +72,18 @@ describe('GET /api/cabinet-hints', () => {
   })
   it('invoice page: bin_watch for the own invoice with a BIN', async () => {
     const json = await (await get(`page=invoice&invoice=${INV}`)).json()
-    expect(json.hint).toMatchObject({ key: 'bin_watch', bin: '123456789012', preview: false })
+    expect(json.hint).toMatchObject({ key: 'bin_watch', variant: null, bin: '123456789012', preview: false })
+  })
+  it('invoice page, WhatsApp login without a real address: bin_watch with no_email', async () => {
+    h.email = 'wa77011234567@wa.invalid'
+    const json = await (await get(`page=invoice&invoice=${INV}`)).json()
+    expect(json.hint).toMatchObject({ key: 'bin_watch', variant: 'no_email' })
+  })
+  it('WhatsApp login but a real address in the profile: plain bin_watch (the cron writes there)', async () => {
+    h.email = 'wa77011234567@wa.invalid'
+    fake.tables.profiles[0].email = 'real@example.kz'
+    const json = await (await get(`page=invoice&invoice=${INV}`)).json()
+    expect(json.hint).toMatchObject({ key: 'bin_watch', variant: null })
   })
 })
 

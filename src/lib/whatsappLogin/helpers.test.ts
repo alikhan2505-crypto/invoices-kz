@@ -3,7 +3,7 @@ import {
   buildWaMeUrl, generateLinkToken, generateLoginCode, isPlaceholderEmail, loginConfig, normalizeWaId, parseLoginMessage,
   placeholderEmailFor, sanitizeMeta, LOGIN_CODE_LENGTH,
 } from './helpers'
-import { realEmailOrNull } from './placeholderEmail'
+import { firstRealEmail, realEmailOrNull } from './placeholderEmail'
 
 describe('parseLoginMessage', () => {
   const code = generateLoginCode()
@@ -51,6 +51,12 @@ describe('номер, служебный адрес, настройки', () => 
     expect(realEmailOrNull(e)).toBeNull()
     expect(realEmailOrNull('user@gmail.com')).toBe('user@gmail.com')
     expect(realEmailOrNull(null)).toBeNull()
+  })
+  it('firstRealEmail: первый настоящий адрес, служебные и пустые пропускает', () => {
+    expect(firstRealEmail('wa1@wa.invalid', 'user@gmail.com')).toBe('user@gmail.com')
+    expect(firstRealEmail('a@b.kz', 'user@gmail.com')).toBe('a@b.kz')
+    expect(firstRealEmail(null, '', 'wa1@wa.invalid')).toBeNull()
+    expect(firstRealEmail()).toBeNull()
   })
   it('loginConfig выключен, пока не заданы обе переменные', () => {
     expect(loginConfig({})).toBeNull()

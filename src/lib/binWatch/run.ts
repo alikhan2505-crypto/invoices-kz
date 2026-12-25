@@ -19,6 +19,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { almatyDay, claimCounterSlot, readCounter, registryLoadToday, REGISTRY_DAILY_GLOBAL } from '@/lib/toolQuota'
 import { wantsNotification, type NotifyProfile } from '@/lib/notificationPrefs'
+import { firstRealEmail } from '@/lib/whatsappLogin/placeholderEmail'
 import {
   BIN_WATCH_COUNTER_PREFIX, BIN_WATCH_DAILY_MAX, BIN_WATCH_EMAIL_DEADLINE_MS, BIN_WATCH_LOOKUP_DEADLINE_MS,
   BIN_WATCH_MAIL_EVENT, BIN_WATCH_MIN_RECHECK_MS, BIN_WATCH_PACE_MS, BIN_WATCH_ROWS_PER_RUN, BIN_WATCH_TOOL_RESERVE,
@@ -289,7 +290,9 @@ export async function runBinWatch(rawDeps: RunDeps): Promise<RunSummary> {
       }
       const identity = await deps.resolveIdentity(userId)
       if (!identity.confirmed) { summary.mailsSkipped!++; continue }
-      const email = identity.email || profile.email
+      // Служебный адрес входа через WhatsApp (wa.invalid) не адрес: письмо в никуда не шлём,
+      // предупреждения ждут, пока человек добавит почту.
+      const email = firstRealEmail(identity.email, profile.email)
       if (!email) { summary.mailsSkipped!++; continue }
 
       // Слот суток занимаем ДО отправки: параллельный/повторный прогон второго письма не пошлёт.

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useLanguage } from '@/components/LanguageProvider'
 import { accountEmailDict } from '@/lib/i18n/accountEmail'
@@ -9,6 +9,17 @@ import { isPlaceholderEmail } from '@/lib/whatsappLogin/placeholderEmail'
 // подтвердить. Для всех остальных не рисуется. «Позже» прячет карточку на эту вкладку (sessionStorage), потом она вернётся.
 
 const DISMISS_KEY = 'ikz-add-email-dismissed'
+const ADD_EMAIL_PARAM = 'add_email'
+/** Ссылка сюда из других мест кабинета (подсказка про слежение по БИН): карточка видна даже после «Позже». */
+export const ADD_EMAIL_HREF = `/dashboard?${ADD_EMAIL_PARAM}=1`
+
+function requestedByLink(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get(ADD_EMAIL_PARAM) === '1'
+  } catch {
+    return false
+  }
+}
 
 type Step = 'email' | 'code'
 
@@ -22,17 +33,29 @@ export default function AddEmailCard() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const rootRef = useRef<HTMLElement>(null)
+  const [focusOnShow, setFocusOnShow] = useState(false)
 
   useEffect(() => {
     let alive = true
     supabase.auth.getUser().then(({ data }) => {
       if (!alive || !isPlaceholderEmail(data.user?.email)) return
+      const byLink = requestedByLink()
       let dismissed = false
-      try { dismissed = sessionStorage.getItem(DISMISS_KEY) === '1' } catch {}
-      if (!dismissed) setVisible(true)
+      try {
+        if (byLink) sessionStorage.removeItem(DISMISS_KEY)
+        else dismissed = sessionStorage.getItem(DISMISS_KEY) === '1'
+      } catch {}
+      if (!dismissed) { setVisible(true); setFocusOnShow(byLink) }
     })
     return () => { alive = false }
   }, [])
+
+  useEffect(() => {
+    if (!visible || !focusOnShow) return
+    rootRef.current?.scrollIntoView({ block: 'center' })
+    rootRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  }, [visible, focusOnShow])
 
   if (!visible) return null
 
@@ -97,7 +120,7 @@ export default function AddEmailCard() {
   const primaryStyle = { background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }
 
   return (
-    <section className="nav-glass rounded-xl px-4 py-4 mb-5" aria-label={t.title}>
+    <section ref={rootRef} className="nav-glass rounded-xl px-4 py-4 mb-5" aria-label={t.title}>
       {done ? (
         <p role="status" className="text-sm font-medium" style={{ color: 'var(--nav-success)' }}>{t.done}</p>
       ) : (

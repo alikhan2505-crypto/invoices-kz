@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { hintsDb, hintsUserId } from '@/lib/cabinetHints/server'
+import { hintsDb, hintsUser, hintsUserId } from '@/lib/cabinetHints/server'
 import { cabinetHintsOpenFor } from '@/lib/cabinetHints/config'
 import { isHintKey, isPreviewKey, pickHint, previewHint, previewPage, type HintPage } from '@/lib/cabinetHints/rules'
 import { isHintEvent, loadHintFacts, loadHintProfile, recordHintEvent } from '@/lib/cabinetHints/store'
@@ -17,8 +17,9 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.tes
 const none = () => NextResponse.json({ hint: null }, { headers: NO_STORE })
 
 export async function GET(req: NextRequest) {
-  const userId = await hintsUserId(req)
-  if (!userId) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE })
+  const user = await hintsUser(req)
+  const userId = user?.id
+  if (!user || !userId) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE })
 
   const sp = req.nextUrl.searchParams
   const pageRaw = sp.get('page')
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
     if (!cabinetHintsOpenFor(isAdmin)) return none()
     if (preview && (!isAdmin || !isPreviewKey(preview) || previewPage(preview) !== page)) return none()
 
-    const facts = await loadHintFacts(db, userId, profile, page, invoiceId, now)
+    const facts = await loadHintFacts(db, userId, profile, page, invoiceId, now, user.email)
     if (preview && isPreviewKey(preview)) {
       if (page === 'invoice' && !facts.invoice) return none()
       return NextResponse.json({ hint: { ...previewHint(preview, facts), preview: true } }, { headers: NO_STORE })
