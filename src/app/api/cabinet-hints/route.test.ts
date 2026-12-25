@@ -58,7 +58,7 @@ describe('GET /api/cabinet-hints', () => {
   })
   it('non-admin while gated: nothing even when the data fits', async () => {
     h.user = 'u1'
-    expect((await (await get('page=history')).json()).hint).toBe(CABINET_HINTS_ADMIN_ONLY ? null : expect.objectContaining({ key: 'avr' }))
+    expect((await (await get('page=history')).json()).hint).toEqual(CABINET_HINTS_ADMIN_ONLY ? null : expect.objectContaining({ key: 'avr' }))
   })
   it('admin preview on the own invoice', async () => {
     const json = await (await get(`page=invoice&invoice=${INV}&preview=reminder_overdue`)).json()
