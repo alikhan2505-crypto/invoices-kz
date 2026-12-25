@@ -1,0 +1,46 @@
+/* Новогоднее оформление (src/components/seasonal/NewYear.tsx). Отдельный файл,
+   импортируется из компонента: новый CSS-чанк не залипает на edge со старыми
+   правилами (ловушка 13.10). Цвета текста с весом (0,2,0) и выше: на /tools
+   их иначе перекрасит [data-theme="dark"] span (0,1,1), на главной ресет
+   .prd-root :is(span) (0,1,1). */
+
+.ny-strip {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 16px; text-align: center;
+  font-size: 13px; line-height: 1.3; font-weight: 500;
+}
+.ny-strip .ny-text { color: var(--nav-text-secondary); }
+.ny-strip .ny-ico { color: var(--nav-accent); flex: none; }
+
+.ny-strip-tools {
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--nav-border-soft);
+}
+
+.prd-root .ny-strip-hub { padding: 14px 0 0; font-family: var(--font-onest), Arial, sans-serif; }
+.prd-root .ny-strip-hub .ny-text { color: var(--prd-ink2); }
+.prd-root .ny-strip-hub .ny-ico { color: var(--prd-ink2); }
+
+.ny-snow {
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 100vh; max-height: 1000px;
+  overflow: hidden; pointer-events: none; z-index: -1;
+}
+.ny-snow span {
+  position: absolute; top: -12px; border-radius: 50%;
+  background: color-mix(in srgb, var(--prd-ink2) 55%, transparent);
+  animation-name: ny-fall; animation-timing-function: linear; animation-iteration-count: infinite;
+}
+@keyframes ny-fall {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  10% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate3d(var(--ny-drift, 0px), 100vh, 0); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ny-snow { display: none; }
+}
+@media print {
+  .ny-strip, .ny-snow { display: none !important; }
+}

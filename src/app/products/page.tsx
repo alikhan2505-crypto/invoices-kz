@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { Unbounded, Onest, Caveat } from 'next/font/google'
+import { serverNewYearPhase } from '@/lib/seasonal/newYear'
 import ProductsHub from './ProductsHub'
 
 // Marketing-surface fonts (DESIGN.md §7). Loaded here, on the one route that
@@ -32,5 +33,5 @@ export const metadata: Metadata = {
 }
 
 export default function ProductsPage() {
-  return <ProductsHub fontClass={`${unbounded.variable} ${onest.variable} ${caveat.variable}`} />
+  return <ProductsHub fontClass={`${unbounded.variable} ${onest.variable} ${caveat.variable}`} newYear={serverNewYearPhase(new Date())} />
 }

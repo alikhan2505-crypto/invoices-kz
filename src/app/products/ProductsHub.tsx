@@ -14,6 +14,8 @@ import { BrandWordmarkSvg } from '@/components/BrandWordmark'
 import './hub-extras.css'
 import { useDropStaleFocus } from '@/lib/useDropStaleFocus'
 import PaymentMarks from '@/components/PaymentMarks'
+import { NewYearSnow, NewYearStrip, useNewYearPhase } from '@/components/seasonal/NewYear'
+import type { NewYearPhase } from '@/lib/seasonal/newYear'
 
 type Who = { state: 'loading' } | { state: 'guest' } | { state: 'user'; isAdmin: boolean; isPro: boolean }
 
@@ -42,7 +44,8 @@ const LANGS: { key: Lang; label: string }[] = [
   { key: 'en', label: 'Eng' },
 ]
 
-export default function ProductsHub({ fontClass }: { fontClass: string }) {
+export default function ProductsHub({ fontClass, newYear = null }: { fontClass: string; newYear?: NewYearPhase | null }) {
+  const nyPhase = useNewYearPhase(newYear)
   const [who, setWho] = useState<Who>({ state: 'loading' })
   const [mine, saveMine] = useMyProducts()
   // Answers to "what do you do?" — several at once since 13.10.2026 (their
@@ -125,6 +128,7 @@ export default function ProductsHub({ fontClass }: { fontClass: string }) {
       <span className="prd-blob prd-b1" />
       <span className="prd-blob prd-b2" />
       <span className="prd-blob prd-b3" />
+      <NewYearSnow phase={nyPhase} />
       {/* Цифра — число видимых карточек. SVG-текст вместо span: только у него
           штрих можно «прорисовать» (stroke-dasharray); key перезапускает
           анимацию при каждой смене числа — выбор персоны перерисовывает цифру. */}
@@ -133,6 +137,7 @@ export default function ProductsHub({ fontClass }: { fontClass: string }) {
       </svg>
 
       <div className="prd-wrap">
+        <NewYearStrip phase={nyPhase} lang={lang} variant="hub" />
         <div className="prd-top" data-stuck={stuck}>
           <Link href="/" className="prd-mark" aria-label="invoices.kz"><BrandWordmarkSvg height={17} /></Link>
           <span style={{ flex: 1 }} />

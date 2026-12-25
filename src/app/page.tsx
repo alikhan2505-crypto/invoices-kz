@@ -3,6 +3,7 @@ import { Unbounded, Onest, Caveat } from 'next/font/google'
 import ProductsHub from './products/ProductsHub'
 import { ROOT_HUB_LIVE } from '@/lib/rootHub'
 import VisitBeacon from '@/components/VisitBeacon'
+import { serverNewYearPhase } from '@/lib/seasonal/newYear'
 
 // Marketing-surface fonts (DESIGN.md §7), only actually used once the Hub is
 // live here -- module-scope is the only place next/font/google can be
@@ -57,5 +58,5 @@ export default function Home() {
     const InvoicesLandingPage = require('@/components/marketing/InvoicesLandingPage').default
     return <><VisitBeacon /><InvoicesLandingPage /></>
   }
-  return <><VisitBeacon /><ProductsHub fontClass={`${unbounded.variable} ${onest.variable} ${caveat.variable}`} /></>
+  return <><VisitBeacon /><ProductsHub fontClass={`${unbounded.variable} ${onest.variable} ${caveat.variable}`} newYear={serverNewYearPhase(new Date())} /></>
 }
