@@ -76,6 +76,9 @@ describe('newcomer gets the dashboard tour first (15.10.2026)', () => {
     expect(choosePostLoginDestination({ hasPendingUpgrade: false, postLoginRedirect: '/kaspi-shop/overview' }, null, false)).toBe('/kaspi-shop/overview')
     expect(choosePostLoginDestination({ hasPendingUpgrade: false, postLoginRedirect: '/kaspi-shop' }, null, false)).toBe('/kaspi-shop')
   })
+  it('владелец салона, пришедший на /salon, попадает в мастер салона, а не в тур по счетам (проход основателя 25.12.2026)', () => {
+    expect(choosePostLoginDestination({ hasPendingUpgrade: false, postLoginRedirect: '/salon' }, null, false)).toBe('/salon')
+  })
   it('an explicit wish to pay still wins over the tour', () => {
     expect(choosePostLoginDestination({ hasPendingUpgrade: true, postLoginRedirect: null }, null, false)).toBe('/upgrade')
     expect(choosePostLoginDestination({ hasPendingUpgrade: false, postLoginRedirect: '/upgrade' }, null, false)).toBe('/upgrade')

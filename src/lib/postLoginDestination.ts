@@ -33,11 +33,13 @@ export interface PostLoginIntents {
 // иначе новичок с рекламы после входа видит мастер реквизитов счетов. Тур по
 // счетам он увидит позже, когда сам откроет кабинет счетов (tour_completed_at
 // остаётся пустым).
-const KASPI_INTENTS: readonly string[] = ['/kaspi-shop', '/kaspi-shop/overview']
+// 25.12.2026 (проход основателя): так же /salon. Владелец салона пришёл заводить
+// салон, а попадал в мастер реквизитов счетов и тур по дашборду.
+const DIRECT_INTENTS: readonly string[] = ['/kaspi-shop', '/kaspi-shop/overview', '/salon']
 export function choosePostLoginDestination(intents: PostLoginIntents, enabledProducts: unknown, tourDone?: boolean): string {
   if (intents.hasPendingUpgrade) return '/upgrade'
   if (intents.postLoginRedirect === '/upgrade') return '/upgrade'
-  if (intents.postLoginRedirect && KASPI_INTENTS.includes(intents.postLoginRedirect)) return intents.postLoginRedirect
+  if (intents.postLoginRedirect && DIRECT_INTENTS.includes(intents.postLoginRedirect)) return intents.postLoginRedirect
   if (tourDone === false) return '/dashboard'
   if (intents.postLoginRedirect) return intents.postLoginRedirect
   return homeFor(enabledProducts)
