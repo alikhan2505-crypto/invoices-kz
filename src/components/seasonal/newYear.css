@@ -10,7 +10,12 @@
   font-size: 13px; line-height: 1.3; font-weight: 500;
 }
 .ny-strip .ny-text { color: var(--nav-text-secondary); }
-.ny-sl { flex: none; height: 34px; width: auto; aspect-ratio: 132 / 52; overflow: visible; }
+.ny-strip { overflow: clip; }
+.ny-sl {
+  flex: none; height: 34px; width: auto; aspect-ratio: 132 / 52; overflow: visible;
+  position: relative; z-index: 1;
+  animation: ny-ride 24s infinite;
+}
 
 /* Дед Мороз скачет: лошадь подпрыгивает чаще саней, ноги машут попарно
    навстречу, из-под полозьев летит снежная пыль. */
@@ -25,6 +30,23 @@
 @keyframes ny-leg-a { from { transform: rotate(30deg); } to { transform: rotate(-30deg); } }
 @keyframes ny-leg-b { from { transform: rotate(-30deg); } to { transform: rotate(30deg); } }
 @keyframes ny-bob { from { transform: translateY(0); } to { transform: translateY(-1.6px); } }
+.ny-sl .head { transform-box: view-box; transform-origin: 107px 19px; animation: ny-nod .5s ease-in-out infinite alternate; }
+.ny-sl .bell { transform-box: view-box; transform-origin: 101.5px 18.8px; animation: ny-ring .25s ease-in-out infinite alternate; }
+.ny-sl .arm { transform-box: view-box; transform-origin: 39px 24px; animation: ny-reins .5s ease-in-out -.1s infinite alternate; }
+.ny-sl .eyes { transform-box: fill-box; transform-origin: center; animation: ny-blink 4.2s infinite; }
+@keyframes ny-nod { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
+@keyframes ny-ring { from { transform: rotate(-22deg); } to { transform: rotate(22deg); } }
+@keyframes ny-reins { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
+@keyframes ny-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+/* Раз в 24 секунды сани уезжают вправо за край полосы, появляются слева и
+   возвращаются к надписи. Скачок с правого края на левый происходит за
+   пределами полосы (overflow: clip), его не видно. */
+@keyframes ny-ride {
+  0%, 68% { transform: translateX(0); animation-timing-function: ease-in; }
+  78% { transform: translateX(100vw); }
+  78.01% { transform: translateX(-100vw); animation-timing-function: ease-out; }
+  92%, 100% { transform: translateX(0); }
+}
 @keyframes ny-puff { 0% { transform: translate(0, 0); opacity: .9; } 100% { transform: translate(-14px, -4px); opacity: 0; } }
 
 .ny-strip-tools {
@@ -62,7 +84,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ny-snow { display: none; }
-  .ny-sl * { animation: none !important; }
+  .ny-sl, .ny-sl * { animation: none !important; }
   .ny-sl .puff { opacity: 0; }
 }
 @media print {
