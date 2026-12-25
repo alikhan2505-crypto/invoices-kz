@@ -10,60 +10,53 @@
   font-size: 13px; line-height: 1.3; font-weight: 500;
 }
 .ny-strip .ny-text { color: var(--nav-text-secondary); }
-.ny-strip { overflow: clip; }
-.ny-sl {
-  flex: none; height: 34px; width: auto; aspect-ratio: 132 / 52; overflow: visible;
-  position: relative; z-index: 1;
-  animation: ny-ride 24s infinite;
-}
 
-/* Дед Мороз скачет: лошадь подпрыгивает чаще саней, ноги машут попарно
-   навстречу, из-под полозьев летит снежная пыль. */
-.ny-sl .leg { transform-box: fill-box; transform-origin: 50% 0; animation: ny-leg-a .5s ease-in-out infinite alternate; }
-.ny-sl .leg.b { animation-name: ny-leg-b; }
-.ny-sl .leg.d1 { animation-delay: -.08s; }
-.ny-sl .horse { animation: ny-bob .25s ease-in-out infinite alternate; }
-.ny-sl .sled { animation: ny-bob .5s ease-in-out -.2s infinite alternate; }
-.ny-sl .puff { animation: ny-puff 1s linear infinite; }
-.ny-sl .puff.p2 { animation-delay: -.33s; }
-.ny-sl .puff.p3 { animation-delay: -.66s; }
-@keyframes ny-leg-a { from { transform: rotate(30deg); } to { transform: rotate(-30deg); } }
-@keyframes ny-leg-b { from { transform: rotate(-30deg); } to { transform: rotate(30deg); } }
-@keyframes ny-bob { from { transform: translateY(0); } to { transform: translateY(-1.6px); } }
-.ny-sl .head { transform-box: view-box; transform-origin: 107px 19px; animation: ny-nod .5s ease-in-out infinite alternate; }
-.ny-sl .bell { transform-box: view-box; transform-origin: 101.5px 18.8px; animation: ny-ring .25s ease-in-out infinite alternate; }
-.ny-sl .arm { transform-box: view-box; transform-origin: 39px 24px; animation: ny-reins .5s ease-in-out -.1s infinite alternate; }
-.ny-sl .eyes { transform-box: fill-box; transform-origin: center; animation: ny-blink 4.2s infinite; }
-@keyframes ny-nod { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
-@keyframes ny-ring { from { transform: rotate(-22deg); } to { transform: rotate(22deg); } }
-@keyframes ny-reins { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
-@keyframes ny-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
-/* Раз в 24 секунды сани уезжают вправо за край полосы, появляются слева и
-   возвращаются к надписи. Скачок с правого края на левый происходит за
-   пределами полосы (overflow: clip), его не видно. */
-@keyframes ny-ride {
-  0%, 68% { transform: translateX(0); animation-timing-function: ease-in; }
-  78% { transform: translateX(100vw); }
-  78.01% { transform: translateX(-100vw); animation-timing-function: ease-out; }
-  92%, 100% { transform: translateX(0); }
+/* Гирлянда: провод цвета текста, лампочки мерцают ореолом и центром
+   (только opacity), по цветам со сдвигом, поэтому огоньки «бегут». */
+.ny-garland {
+  position: relative; height: 48px; overflow: hidden; pointer-events: none;
+  color: var(--nav-text-secondary);
 }
-@keyframes ny-puff { 0% { transform: translate(0, 0); opacity: .9; } 100% { transform: translate(-14px, -4px); opacity: 0; } }
+.ny-garland svg { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: block; }
+.ny-garland .wire { fill: none; stroke: currentColor; stroke-width: 1.3; opacity: .75; }
+.ny-garland .wire.w2 { stroke-width: .8; opacity: .45; }
+.ny-garland .stem { stroke: currentColor; stroke-width: 1; opacity: .8; }
+.ny-garland .cap { fill: #3b4150; }
+.ny-garland .cap-line { stroke: #8a92a6; stroke-width: .7; }
+.ny-garland .lit { animation: ny-twinkle 3.5s ease-in-out infinite; }
+@keyframes ny-twinkle {
+  0%, 100% { opacity: .35; }
+  45%, 60% { opacity: 1; }
+}
 
 .ny-strip-tools {
-  padding-block: 4px;
+  flex-direction: column; gap: 0;
+  padding: 0 16px 6px;
   background: var(--nav-bg);
   border-bottom: 1px solid var(--nav-border-soft);
 }
 
-.prd-root .ny-strip-hub { padding: 14px 0 0; font-family: var(--font-onest), Arial, sans-serif; }
-.prd-root .ny-strip-hub .ny-text { color: var(--prd-ink2); }
-.prd-root .ny-strip-hub .ny-sl { height: 44px; }
-.prd-root .ny-strip-hub .ny-text { font-size: 14px; }
-/* На телефоне сани меньше, чтобы надпись влезла в одну строку. */
+.ny-strip-tools .ny-garland { align-self: stretch; margin-inline: -16px; }
+
+/* На главной гирлянда висит по всему верху страницы (поверх отступов
+   .prd-root), надпись под ней. */
+.prd-root .ny-garland-hub { position: absolute; top: 0; left: 0; right: 0; z-index: 0; color: var(--prd-ink2); }
+.prd-root .ny-strip-hub { padding: 44px 0 0; font-family: var(--font-onest), Arial, sans-serif; }
+.prd-root .ny-strip-hub .ny-text { color: var(--prd-ink2); font-size: 14px; }
 @media (max-width: 480px) {
-  .prd-root .ny-strip-hub .ny-sl { height: 34px; }
   .prd-root .ny-strip-hub .ny-text { font-size: 13px; }
 }
+
+/* Колпак на букве I логотипа. Размер от высоты логотипа (17 px, на телефоне
+   10 и 9 px, см. hub-extras.css). */
+.prd-root .prd-mark { position: relative; }
+.ny-hat {
+  position: absolute; pointer-events: none;
+  width: 1.5em; left: -.5em; top: -.88em;
+  transform: rotate(-16deg);
+  font-size: 17px;
+}
+@media (max-width: 640px) { .ny-hat { font-size: 12px; } }
 
 .ny-snow {
   position: absolute; top: 0; left: 0; right: 0;
@@ -84,9 +77,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ny-snow { display: none; }
-  .ny-sl, .ny-sl * { animation: none !important; }
-  .ny-sl .puff { opacity: 0; }
+  .ny-garland .lit { animation: none; opacity: .85; }
 }
 @media print {
-  .ny-strip, .ny-snow { display: none !important; }
+  .ny-strip, .ny-snow, .ny-garland, .ny-hat { display: none !important; }
 }

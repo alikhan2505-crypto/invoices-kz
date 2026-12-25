@@ -14,7 +14,7 @@ import { BrandWordmarkSvg } from '@/components/BrandWordmark'
 import './hub-extras.css'
 import { useDropStaleFocus } from '@/lib/useDropStaleFocus'
 import PaymentMarks from '@/components/PaymentMarks'
-import { NewYearSnow, NewYearStrip, useNewYearPhase } from '@/components/seasonal/NewYear'
+import { NewYearGarland, NewYearHat, NewYearSnow, NewYearStrip, useNewYearPhase } from '@/components/seasonal/NewYear'
 import type { NewYearPhase } from '@/lib/seasonal/newYear'
 
 type Who = { state: 'loading' } | { state: 'guest' } | { state: 'user'; isAdmin: boolean; isPro: boolean }
@@ -129,6 +129,7 @@ export default function ProductsHub({ fontClass, newYear = null }: { fontClass: 
       <span className="prd-blob prd-b2" />
       <span className="prd-blob prd-b3" />
       <NewYearSnow phase={nyPhase} />
+      {nyPhase && <NewYearGarland className="ny-garland-hub" />}
       {/* Цифра — число видимых карточек. SVG-текст вместо span: только у него
           штрих можно «прорисовать» (stroke-dasharray); key перезапускает
           анимацию при каждой смене числа — выбор персоны перерисовывает цифру. */}
@@ -139,7 +140,7 @@ export default function ProductsHub({ fontClass, newYear = null }: { fontClass: 
       <div className="prd-wrap">
         <NewYearStrip phase={nyPhase} lang={lang} variant="hub" />
         <div className="prd-top" data-stuck={stuck}>
-          <Link href="/" className="prd-mark" aria-label="invoices.kz"><BrandWordmarkSvg height={17} /></Link>
+          <Link href="/" className="prd-mark" aria-label="invoices.kz"><BrandWordmarkSvg height={17} />{nyPhase && <NewYearHat />}</Link>
           <span style={{ flex: 1 }} />
           <div className="prd-lang" role="group" aria-label="Language">
             {LANGS.map((l) => (
