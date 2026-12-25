@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useLanguage } from '@/components/LanguageProvider'
-import { CABINET_HINTS_TEXT as T } from '@/lib/i18n/cabinetHints'
+import { avrToolHref, CABINET_HINTS_TEXTS, cabinetHintsLang } from '@/lib/i18n/cabinetHints'
 import { BIN_WATCH_PAGE_PATH } from '@/lib/binWatch/pendingIntent'
 import type { HintKey, HintVariant } from '@/lib/cabinetHints/rules'
 import { ADD_EMAIL_HREF } from '@/components/AddEmailCard'
@@ -11,7 +11,7 @@ import { ADD_EMAIL_HREF } from '@/components/AddEmailCard'
 // Подсказка «попробуйте соседний сервис» на /history и /invoice/[id] (спека
 // docs/superpowers/specs/2026-12-21-cabinet-hints-design.md). Что показать, решает
 // сервер (/api/cabinet-hints); здесь только отрисовка и события показа, нажатия и «Скрыть».
-// Только русский интерфейс: при другом языке ничего не запрашивается и не рисуется.
+// Русский и казахский интерфейс; при английском ничего не запрашивается и не рисуется.
 // Админ открывает любую подсказку параметром ?hint=<ключ>; в предпросмотре события не пишутся.
 // Без анимации появления: подсказка необязательна, контент не прячется до анимации.
 
@@ -54,6 +54,8 @@ function previewParam(): string | null {
 
 export default function CabinetHint(props: Props) {
   const { lang } = useLanguage()
+  const hintsLang = cabinetHintsLang(lang)
+  const T = CABINET_HINTS_TEXTS[hintsLang ?? 'ru']
   const page = props.page
   const invoiceId = props.page === 'invoice' ? props.invoiceId : null
   const [hint, setHint] = useState<Hint | null>(null)
@@ -62,7 +64,7 @@ export default function CabinetHint(props: Props) {
   const sendEvent = (h: Hint, event: HintEvent) => postHintEvent(tokenRef.current, h, event)
 
   useEffect(() => {
-    if (lang !== 'ru') return
+    if (!hintsLang) return
     let alive = true
     const preview = previewParam()
     const query = new URLSearchParams({ page })
@@ -82,9 +84,9 @@ export default function CabinetHint(props: Props) {
       postHintEvent(token, next, 'view')
     })().catch(() => {})
     return () => { alive = false }
-  }, [lang, page, invoiceId])
+  }, [hintsLang, page, invoiceId])
 
-  if (lang !== 'ru' || !hint) return null
+  if (!hintsLang || !hint) return null
   const current = hint
 
   function dismiss() {
@@ -158,7 +160,7 @@ export default function CabinetHint(props: Props) {
 
       <div className="flex flex-wrap items-center gap-2 mt-3">
         {current.key === 'avr' && (
-          <Link href="/tools/avr" prefetch={false} onClick={() => sendEvent(current, 'click')} className={primaryClass} style={primaryStyle}>
+          <Link href={avrToolHref(hintsLang)} prefetch={false} onClick={() => sendEvent(current, 'click')} className={primaryClass} style={primaryStyle}>
             {T.avrAction}
           </Link>
         )}
