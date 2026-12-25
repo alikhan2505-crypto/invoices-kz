@@ -37,6 +37,11 @@
 .prd-root .ny-strip-hub .ny-text { color: var(--prd-ink2); }
 .prd-root .ny-strip-hub .ny-sl { height: 44px; }
 .prd-root .ny-strip-hub .ny-text { font-size: 14px; }
+/* На телефоне сани меньше, чтобы надпись влезла в одну строку. */
+@media (max-width: 480px) {
+  .prd-root .ny-strip-hub .ny-sl { height: 34px; }
+  .prd-root .ny-strip-hub .ny-text { font-size: 13px; }
+}
 
 .ny-snow {
   position: absolute; top: 0; left: 0; right: 0;
