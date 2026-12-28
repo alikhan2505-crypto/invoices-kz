@@ -194,7 +194,7 @@ export interface InvoiceFlowContent {
   unavailableLabel: string
   noServicesInInvoiceLabel: string
   noProductsInInvoiceLabel: string
-  savedToTaxLabel: (count: number) => string
+  savedToArchiveLabel: (count: number) => string
   kpValidUntilPrompt: string
   avrContractNumberPrompt: string
   avrContractDatePrompt: string
@@ -452,7 +452,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     unavailableLabel: 'Недоступно',
     noServicesInInvoiceLabel: 'Нет услуг в счёте',
     noProductsInInvoiceLabel: 'Нет товаров в счёте',
-    savedToTaxLabel: (count: number) => `${count} ${count === 1 ? 'документ' : 'документа'} сохранено в налоговую`,
+    savedToArchiveLabel: (count: number) => `${count} ${ruPlural(count, 'документ сохранён', 'документа сохранены', 'документов сохранены')} в архиве`,
     kpValidUntilPrompt: 'Действителен до:',
     avrContractNumberPrompt: 'Номер договора (необязательно):',
     avrContractDatePrompt: 'Дата договора:',
@@ -709,7 +709,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     unavailableLabel: 'Қолжетімсіз',
     noServicesInInvoiceLabel: 'Шотта қызметтер жоқ',
     noProductsInInvoiceLabel: 'Шотта тауарлар жоқ',
-    savedToTaxLabel: (count: number) => `${count} құжат салық үшін сақталды`,
+    savedToArchiveLabel: (count: number) => `${count} құжат мұрағатта сақталған`, // kk не вычитан (№ 43)
     kpValidUntilPrompt: 'Қолданылу мерзімі:',
     avrContractNumberPrompt: 'Шарт нөмірі (міндетті емес):',
     avrContractDatePrompt: 'Шарт күні:',
@@ -965,7 +965,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     unavailableLabel: 'Unavailable',
     noServicesInInvoiceLabel: 'No services on this invoice',
     noProductsInInvoiceLabel: 'No products on this invoice',
-    savedToTaxLabel: (count: number) => `${count} document${count === 1 ? '' : 's'} saved for tax records`,
+    savedToArchiveLabel: (count: number) => `${count} document${count === 1 ? '' : 's'} saved in the archive`,
     kpValidUntilPrompt: 'Valid until:',
     avrContractNumberPrompt: 'Contract number (optional):',
     avrContractDatePrompt: 'Contract date:',

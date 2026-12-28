@@ -773,7 +773,7 @@ export default function InvoicePage() {
           </span>
           {savedCount > 0 && (
             <span className="text-xs flex items-center gap-1" style={{ color: 'var(--nav-success)' }}>
-              <FolderCheckIcon /> {t.savedToTaxLabel(savedCount)}
+              <FolderCheckIcon /> {t.savedToArchiveLabel(savedCount)}
             </span>
           )}
           {isDisabled && disabledReason && (

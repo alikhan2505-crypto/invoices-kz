@@ -186,7 +186,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
 
     documentsHeaderLabel: 'КП, АВР и накладные',
     documentsLockedTitle: 'Доступно на тарифе Про',
-    documentsLockedDesc: 'КП, АВР и Накладные для налоговой отчётности доступны только на тарифе Про',
+    documentsLockedDesc: 'КП, АВР и накладные из ваших счетов доступны на тарифе Про',
     goToPlansButton: 'Перейти к тарифам',
     documentsInfoBannerTitle: 'Архив документов',
     documentsInfoBannerBody: 'Все КП, АВР и накладные, созданные из ваших счетов. Откройте любой — его можно распечатать или скачать заново.',
@@ -295,7 +295,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
 
     documentsHeaderLabel: 'Ұсыныстар, актілер және жүкқұжаттар',
     documentsLockedTitle: 'Про тарифінде қолжетімді',
-    documentsLockedDesc: 'Салық есептілігі үшін КҰ, ОЖА және Жүкқұжаттар тек Про тарифінде қолжетімді',
+    documentsLockedDesc: 'Шоттарыңыздан жасалатын КҰ, ОЖА және жүкқұжаттар Про тарифінде қолжетімді', // kk не вычитан (№ 43)
     goToPlansButton: 'Тарифтерге өту',
     documentsInfoBannerTitle: 'Құжаттар мұрағаты',
     documentsInfoBannerBody: 'Шоттарыңыздан жасалған барлық КҰ, ОЖА және жүкқұжаттар. Кез келгенін ашып, қайта басып шығаруға немесе жүктеп алуға болады.',
@@ -404,7 +404,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
 
     documentsHeaderLabel: 'Quotes, acts and waybills',
     documentsLockedTitle: 'Available on the Pro plan',
-    documentsLockedDesc: 'Quotes, acts, and delivery notes for tax reporting are only available on the Pro plan',
+    documentsLockedDesc: 'Quotes, acts and delivery notes from your invoices are available on the Pro plan',
     goToPlansButton: 'View plans',
     documentsInfoBannerTitle: 'Document archive',
     documentsInfoBannerBody: 'All quotes, acts and delivery notes created from your invoices. Open any of them to print or download it again.',
