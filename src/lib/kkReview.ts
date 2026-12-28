@@ -48,7 +48,7 @@ export const KK_REVIEWED_TOOL_SLUGS: readonly string[] = [
   'avr', 'kontragent', 'kp', 'nakladnaya', 'nalogi', 'schet', 'waybills', 'zarplata',
 ]
 
-/** Гайды /guides/kk/<slug>, вычитанные основателем 05.11.2026 (гайд ОЖА akt-vypolnennyh-rabot-obrazec: 29.11.2026; гайд «Коммерциялық ұсыныс: үлгі» kommercheskoe-predlozhenie-obrazec: 29.12.2026). */
+/** Гайды /guides/kk/<slug>, вычитанные основателем 05.11.2026 (гайд ОЖА akt-vypolnennyh-rabot-obrazec: 29.11.2026; гайд «Коммерциялық ұсыныс: үлгі» kommercheskoe-predlozhenie-obrazec и гайд «Төлем шоты: үлгі» schet-na-oplatu-obrazec: 29.12.2026). */
 export const KK_REVIEWED_GUIDE_SLUGS: readonly string[] = [
   'akt-vypolnennyh-rabot-obrazec',
   'dokumenty-ip-kazakhstan',
@@ -72,6 +72,7 @@ export const KK_REVIEWED_GUIDE_SLUGS: readonly string[] = [
   'penya-za-prosrochku',
   'proverka-kompanii-po-bin-chto-mozhno-uznat',
   'proverka-kontragenta',
+  'schet-na-oplatu-obrazec',
   'tarify-dostavki-kaspi-magazin',
 ]
 
@@ -95,19 +96,13 @@ export const KK_REVIEWED_PATHS: readonly string[] = [
   ...KK_REVIEWED_BIK_SLUGS.map(slug => `/bik/kk/${slug}`),
 ]
 
-/** Что сейчас на проверке: новые строки калькулятора маржи (05.11.2026) и гайд «Төлем шоты: үлгі» (30.11.2026); гайд ОЖА вычитан 29.11.2026, гайд «Коммерциялық ұсыныс: үлгі» вычитан 29.12.2026. */
+/** Что сейчас на проверке: новые строки калькулятора маржи (05.11.2026); гайд ОЖА вычитан 29.11.2026, гайды «Коммерциялық ұсыныс: үлгі» и «Төлем шоты: үлгі» вычитаны 29.12.2026. */
 export const KK_REVIEW_ENTRIES: readonly KkReviewEntry[] = [
   {
     id: 'tool-margin',
     scope: 'page',
     paths: ['/tools/kk/margin'],
     note: 'Новые строки от 05.11.2026: тип продажи (обычная, акция Kaspi, акция 0-0-24), надбавка за 0-0-24, направления и вес доставки, НДС на доставку, подсказки про Kaspi Red и кредит. Список в разделе «05.11.2026: калькулятор маржи, новые строки».',
-  },
-  {
-    id: 'guide-schet',
-    scope: 'page',
-    paths: ['/guides/kk/schet-na-oplatu-obrazec'],
-    note: 'Новый гайд 30.11.2026 «Төлем шоты: үлгі»: весь текст страницы, сектора и ТМК (src/lib/schetObrazec.ts), FAQ и название. Файл «Вопросы к основателю/Вычитка ТӨЛЕМ ШОТЫ 30.11.md».',
   },
 ]
 

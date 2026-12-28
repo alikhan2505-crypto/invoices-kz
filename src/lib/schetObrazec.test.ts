@@ -18,10 +18,11 @@ import { KBE_COMPANY, KBE_INDIVIDUAL } from './kbe'
 const words = (s: string) => s.trim().split(/\s+/).length
 
 describe('счёт на оплату: коды Нацбанка', () => {
-  it('Правила № 203 от 31.08.2016, приложение 2 в редакции № 74 от 27.08.2022', () => {
+  it('Правила № 203 от 31.08.2016, приложение 2 в редакции № 74 от 27.08.2022, последние изменения № 81 от 03.07.2026', () => {
     expect(NBK_CODES_RULES.number).toBe(203)
     expect(NBK_CODES_RULES.registration).toBe(14365)
     expect(NBK_CODES_RULES.appendix2RevisedBy).toEqual({ date: '2022-08-27', number: 74 })
+    expect(NBK_CODES_RULES.appendix2LastChange).toEqual({ date: '2026-07-03', number: 81 })
   })
 
   it('сектора 1-9 по приложению 1; ТОО = 7, домашние хозяйства = 9', () => {
@@ -91,9 +92,9 @@ describe('счёт на оплату: запись в реестре', () => {
     })
   }
 
-  it('kk: термины по вычитке 29.11.2026, казахская страница на проверке', () => {
+  it('kk: термины по вычитке 29.11.2026 и 29.12.2026, ни одна страница не на проверке', () => {
     const kk = [SCHET_GUIDE.kk.summary ?? '', ...(SCHET_GUIDE.kk.faq ?? []).map(f => f.a), ...COMMON_KNP.map(k => k.kk)].join(' ')
     expect(kk).not.toMatch(/кеңестік|ғылымдық|тұтас нөмірлеу/)
-    expect(isKkUnderReview(`/guides/kk/${SCHET_SLUG}`)).toBe(true)
+    expect(isKkUnderReview(`/guides/kk/${SCHET_SLUG}`)).toBe(false)
   })
 })

@@ -613,7 +613,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     onboardingStep4Desc: 'Клиент деректерін толтырыңыз',
     quickClientPickLabel: 'Клиентті жылдам таңдау',
     binLabel: (bin: string) => `БСН: ${bin}`,
-    knpLabel: 'КНП (Төлем мақсатының коды)',
+    knpLabel: 'Төлем мақсатының коды (ТМК)',
     // kk вычитан основателем 28.12.2026.
     knpOptions: KNP_OPTIONS.kk,
     knpPlaceholder: 'Кодты таңдаңыз',
