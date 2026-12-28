@@ -10,13 +10,13 @@ import DesktopShell from '@/components/DesktopShell'
 import TestChatPanel from '@/components/aiAgent/TestChatPanel'
 import ChannelCards, { ChannelCard, StatusChip, ApiIcon, ensureFacebookSdk, type AgentConnection } from '@/components/aiAgent/ChannelCards'
 import WhatsAppUsage from '@/components/aiAgent/WhatsAppUsage'
-import { canUseSetupWizard } from '@/lib/aiAgent/setupWizard'
 import TriggerChipsEditor from '@/components/aiAgent/TriggerChipsEditor'
 import FlowBuilder from '@/components/aiAgent/FlowBuilder'
 import { getActivePlan } from '@/lib/plan'
 import { useLanguage } from '@/components/LanguageProvider'
 import { aiAgentDict, type AiAgentDict } from '@/lib/i18n/aiAgent'
 import { aiAgentFormsDict } from '@/lib/i18n/aiAgentForms'
+import { aiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
 import { TRAINING_MESSAGE_THRESHOLD, TRAINING_DAYS_THRESHOLD, trainingDaysLeft } from '@/lib/aiAgent/trainingStatus'
 import { settingsSaveErrorKind, isBlankAgentName, type SettingsSaveErrorKind } from '@/lib/aiAgent/settingsSaveError'
 // promptContext is a pure, dependency-free module (no server-only imports,
@@ -169,6 +169,7 @@ export default function AiAgentSettings() {
   // is truthy, so `if (confirm(...))` would silently pass.
   const { alert, confirm, dialogElement } = useAppDialog()
   const tf = aiAgentFormsDict[lang]
+  const sd = aiAgentSetupDict[lang]
   const router = useRouter()
   const reduceMotionRaw = useReducedMotion()
   const reduceMotion = !!reduceMotionRaw
@@ -238,6 +239,8 @@ export default function AiAgentSettings() {
   // озвучил ту же ошибку при повторном нажатии.
   const [saveAttempt, setSaveAttempt] = useState(0)
   const [agentId, setAgentId] = useState<string | null>(null)
+  // Черновик мастера: ещё не запущен, сверху плашка «Продолжить настройку».
+  const [setupPending, setSetupPending] = useState(false)
   const [connections, setConnections] = useState<AgentConnection[]>([])
   const [oauthNotice, setOauthNotice] = useState<'connected' | 'error' | null>(null)
   const [forbidden, setForbidden] = useState(false)
@@ -409,19 +412,6 @@ export default function AiAgentSettings() {
       const { data: profile } = await supabase.from('profiles').select('is_admin, plan, plan_expires_at, bonus_expires_at, trial_expires_at').eq('id', user.id).single()
       if (!profile?.is_admin && !getActivePlan(profile).canAiAgent) { setForbidden(true); setLoading(false); return }
       setIsAdmin(!!profile?.is_admin)
-      // Создание нового агента для админа -- мастер «сначала канал»
-      // (/ai-agent/setup, 16.10.2026). Остальные Про пока создают здесь, как
-      // раньше: мастер открыт только админам до проверки основателем.
-      // from/back («сходи и вернись», crossProduct.ts) едут с собой (B13);
-      // params прочитаны в начале эффекта, до того как HandoffBanner убрал
-      // их из адреса.
-      if (isNew && canUseSetupWizard(!!profile?.is_admin)) {
-        const carry = new URLSearchParams()
-        for (const k of ['from', 'back']) { const v = params.get(k); if (v) carry.set(k, v) }
-        const qs = carry.toString()
-        router.replace(qs ? `/ai-agent/setup?${qs}` : '/ai-agent/setup')
-        return
-      }
       const headers = await authHeader()
       loadWalletBalance(headers)
       loadKaspiShopStatus(headers)
@@ -450,6 +440,19 @@ export default function AiAgentSettings() {
       }
       if (res.ok) {
         const data = await res.json()
+        // Без агента настраивать здесь нечего: кому открыт мастер (решает
+        // сервер), создаёт агента в /ai-agent/setup. Остальные Про создают
+        // здесь, как раньше. from/back («сходи и вернись», crossProduct.ts)
+        // едут с собой (B13); params прочитаны в начале эффекта, до того как
+        // HandoffBanner убрал их из адреса.
+        if (data.wizard === true && (isNew || !data.agent)) {
+          const carry = new URLSearchParams()
+          for (const k of ['from', 'back']) { const v = params.get(k); if (v) carry.set(k, v) }
+          const qs = carry.toString()
+          router.replace(qs ? `/ai-agent/setup?${qs}` : '/ai-agent/setup')
+          return
+        }
+        setSetupPending(data.wizard === true && data.agent?.isDraft === true)
         // ?new=1 ignores the returned agent (it's just "most recent") and
         // keeps the form blank so save() CREATES -- only the suggested name
         // prefill is taken.
@@ -902,6 +905,18 @@ export default function AiAgentSettings() {
             </button>
           }
         />
+
+        {/* Черновик мастера: здесь его настраивают, но запускают в мастере. */}
+        {setupPending && agentId && (
+          <div role="status" className="rounded-2xl p-4 mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2" style={{ background: 'var(--nav-accent-soft)' }}>
+            <span className="text-sm min-w-0 flex-1 basis-56" style={{ color: 'var(--nav-text-primary)' }}>{sd.draftNotice}</span>
+            <Link href={`/ai-agent/setup?agent=${encodeURIComponent(agentId)}`}
+              className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold"
+              style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
+              {sd.continueSetup}
+            </Link>
+          </div>
+        )}
 
         {oauthNotice === 'connected' && (
           <div className="rounded-lg px-3 py-2 text-sm mb-4 flex items-center gap-2" style={{ background: 'var(--nav-success-solid)', color: 'var(--nav-success-ink)' }}>

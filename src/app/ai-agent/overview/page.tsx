@@ -60,6 +60,8 @@ export default function AiAgentOverview() {
   const [newLeads, setNewLeads] = useState<number | null>(null)
   const [dialogs, setDialogs] = useState<DialogRow[] | null>(null)
   const [hasAgents, setHasAgents] = useState<boolean | null>(null)
+  // Открыт ли мастер /ai-agent/setup: решает сервер (ответ списка агентов).
+  const [wizard, setWizard] = useState(false)
   // Без Про -- та же Про-стена, что на остальных страницах раздела (у кого Про
   // кончился, она сама предложит «Диалоги» на чтение), а не молчаливый
   // переход на /upgrade.
@@ -107,7 +109,7 @@ export default function AiAgentOverview() {
 
       fetch('/api/ai-agent/agents', { headers })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { if (alive) setHasAgents(Array.isArray(d?.agents) ? d.agents.length > 0 : null) })
+        .then((d) => { if (alive) { setWizard(d?.wizard === true); setHasAgents(Array.isArray(d?.agents) ? d.agents.length > 0 : null) } })
         .catch(() => { if (alive) setHasAgents(null) })
     }
     async function load() {
@@ -175,7 +177,7 @@ export default function AiAgentOverview() {
           {hasAgents === false && (
             <div className="nav-glass rounded-2xl p-4 flex items-center gap-3 flex-wrap text-sm" style={{ color: 'var(--nav-text-secondary)' }}>
               <span>Пока не подключён ни один агент.</span>
-              <a href="/ai-agent/settings?new=1" className="font-semibold" style={{ color: 'var(--nav-accent)' }}>Подключить агента →</a>
+              <a href={wizard ? '/ai-agent/setup' : '/ai-agent/settings?new=1'} className="font-semibold" style={{ color: 'var(--nav-accent)' }}>Подключить агента →</a>
             </div>
           )}
 

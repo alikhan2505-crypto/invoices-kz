@@ -17,12 +17,13 @@ const primaryCls = 'inline-flex min-h-11 items-center rounded-lg px-4 text-sm fo
 const primaryStyle = { background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }
 const ghostCls = 'inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium border border-[color:var(--nav-border)] text-[color:var(--nav-text-primary)]'
 
-async function loadAll(): Promise<{ me: SalonMe; steps: JourneyStep[] }> {
+async function loadAll(): Promise<{ me: SalonMe; steps: JourneyStep[]; agentWizard: boolean }> {
   const me = await loadSalonMe()
-  if (!me.available) return { me, steps: [] }
+  if (!me.available) return { me, steps: [], agentWizard: false }
   const res = await salonFetch('/api/salon/journey')
   if (!res.ok) throw new Error(`journey ${res.status}`)
-  return { me, steps: (await res.json()).steps ?? [] }
+  const journey = await res.json()
+  return { me, steps: journey.steps ?? [], agentWizard: journey.agentWizard === true }
 }
 
 export default function SalonHomePage() {
@@ -32,6 +33,8 @@ export default function SalonHomePage() {
   const [state, setState] = useState<'loading' | 'error' | 'ready'>('loading')
   const [me, setMe] = useState<SalonMe | null>(null)
   const [steps, setSteps] = useState<JourneyStep[]>([])
+  // Открыт ли мастер ИИ-агента этому владельцу (решает сервер).
+  const [agentWizard, setAgentWizard] = useState(false)
   const [opening, setOpening] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -40,7 +43,7 @@ export default function SalonHomePage() {
   // повтор ставит 'loading' сам (onRetry).
   const load = () =>
     loadAll()
-      .then((r) => { setMe(r.me); setSteps(r.steps); setState('ready') })
+      .then((r) => { setMe(r.me); setSteps(r.steps); setAgentWizard(r.agentWizard); setState('ready') })
       .catch((e: unknown) => {
         if (e instanceof NotSignedIn) { router.replace('/login?next=/salon'); return }
         setState('error')
@@ -92,7 +95,7 @@ export default function SalonHomePage() {
         style={step.state === 'next' ? primaryStyle : undefined}>{t.openPlanner}</button>
     }
     if (step.key === 'agent') {
-      return <Link href="/ai-agent/overview" className={step.state === 'next' ? primaryCls : ghostCls}
+      return <Link href={agentWizard ? '/ai-agent/setup?template=salon' : '/ai-agent/overview'} className={step.state === 'next' ? primaryCls : ghostCls}
         style={step.state === 'next' ? primaryStyle : undefined}>{t.connectAgent}</Link>
     }
     return null

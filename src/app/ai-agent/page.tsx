@@ -13,7 +13,6 @@ import { aiAgentDict, type AiAgentDict } from '@/lib/i18n/aiAgent'
 import BrandLoader from '@/components/BrandLoader'
 import AiAgentTour from './AiAgentTour'
 import { summarizeConnections, type AgentChannel } from '@/lib/aiAgent/connectedChannels'
-import { canUseSetupWizard } from '@/lib/aiAgent/setupWizard'
 import { aiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
 import PageHeader from '@/components/PageHeader'
 import PageContainer from '@/components/PageContainer'
@@ -111,9 +110,9 @@ export default function AiAgentsList() {
   const reduceMotion = !!reduceMotionRaw
   const [loading, setLoading] = useState(true)
   const [forbidden, setForbidden] = useState(false)
-  // Мастер «сначала канал» пока только для админов (решение 4): у них
-  // «Создать агента» и «Черновик · Продолжить настройку» ведут в
-  // /ai-agent/setup, у остальных -- прежний путь через настройки.
+  // Открыт ли мастер /ai-agent/setup (решает сервер, флаг в ответе списка):
+  // тогда «Создать агента» и «Черновик · Продолжить настройку» ведут в него,
+  // иначе -- прежний путь через настройки.
   const [wizard, setWizard] = useState(false)
   const [agents, setAgents] = useState<AgentListItem[]>([])
   const [deleteTarget, setDeleteTarget] = useState<AgentListItem | null>(null)
@@ -137,11 +136,11 @@ export default function AiAgentsList() {
       // an inline message.
       const { data: profile } = await supabase.from('profiles').select('is_admin, plan, plan_expires_at, bonus_expires_at, trial_expires_at').eq('id', user.id).single()
       if (!profile?.is_admin && !getActivePlan(profile).canAiAgent) { setForbidden(true); setLoading(false); return }
-      setWizard(canUseSetupWizard(!!profile?.is_admin))
       const headers = await authHeader()
       const res = await fetch('/api/ai-agent/agents', { headers })
       if (res.ok) {
         const data = await res.json()
+        setWizard(data.wizard === true)
         setAgents(Array.isArray(data.agents) ? data.agents : [])
       }
       setLoading(false)
