@@ -46,7 +46,10 @@ export const SALON_STARTER_DEFINITION: FlowDefinition = {
 }
 
 const SALON_STARTER_NAME = 'Запись на услугу'
-const SALON_STARTER_TRIGGERS = ['запись', 'записаться', 'бронь', 'забронировать']
+// Только сообщение целиком («=» из triggerMatch.ts): сценарий стоит раньше ИИ, и
+// слово внутри фразы «хочу записаться на маникюр завтра в 15:00» возвращало
+// клиента к приветствию вместо записи.
+const SALON_STARTER_TRIGGERS = ['=запись', '=записаться', '=бронь', '=забронировать']
 
 // Idempotent: only inserts when the agent has no is_start flow yet (the
 // DB's own unique index, ai_agent_flows_one_start_per_agent, is the real

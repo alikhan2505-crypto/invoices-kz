@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { composeDescription, parseDescription, freeText, mentionsField, EMPTY_PROFILE } from './businessProfile'
+import { composeDescription, parseDescription, freeText, mentionsField, EMPTY_PROFILE, FIELD_LIMITS } from './businessProfile'
 
 // Описания такого вида лежали в базе до мастера с шаблонами: без строк-меток.
 const OLD = [
@@ -49,6 +49,19 @@ describe('composeDescription / parseDescription', () => {
     const d = 'Телефон: +77763555177\nWhatsApp: тот же\nАдрес: Абая 1'
     expect(parseDescription(d)).toEqual({ phone: '+77763555177', address: '', hours: '', text: 'WhatsApp: тот же\nАдрес: Абая 1' })
     expect(composeDescription(parseDescription(d))).toBe(d)
+  })
+  it.each([
+    'Адрес: Алматы, Абая 1. Делаем ремонт квартир под ключ, выезд замерщика бесплатный, договор и гарантия два года',
+    'Часы работы: каждый день. Чиним телефоны и ноутбуки, меняем экраны от 15 000 тенге, гарантия три месяца на работу и детали',
+    'Телефон: пишите в WhatsApp\nРемонт',
+    'Телефон: 87011234567 Айгуль, 87017654321 Дина',
+  ])('рукописная строка полем не считается и остаётся описанием: %j', (d) => {
+    expect(freeText(d)).toBe(d)
+    expect(composeDescription(parseDescription(d))).toBe(d)
+  })
+  it('поле предельной длины ещё поле', () => {
+    const address = 'а'.repeat(FIELD_LIMITS.address)
+    expect(parseDescription(`Адрес: ${address}`).address).toBe(address)
   })
   it('null из базы читается как пустое', () => {
     expect(parseDescription(null)).toEqual(EMPTY_PROFILE)

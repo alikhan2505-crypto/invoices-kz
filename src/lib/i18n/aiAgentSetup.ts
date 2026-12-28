@@ -27,6 +27,11 @@ export interface AiAgentSetupDict {
   templateSelected: string
   creating: string
   createError: string
+  // непривязанный черновик уже есть, а владелец пришёл с /salon
+  resumeTitle: string
+  resumeText: string
+  resumeContinue: (name: string) => string
+  resumeNew: string
 
   // шаг 2 «О вас»
   aboutTitle: string
@@ -38,6 +43,7 @@ export interface AiAgentSetupDict {
   addressPlaceholder: string
   hoursLabel: string
   hoursPlaceholder: string
+  hoursFromPlanner: string
   descLabel: string
   optional: string
   descPlaceholder: Record<TemplateKey, string>
@@ -87,6 +93,7 @@ export interface AiAgentSetupDict {
   modeTitle: string
   modeActive: string
   modeActiveHint: string
+  modeActiveSalonHint: string
   modeTraining: string
   modeTrainingHint: string
   modeTrainingWarn: string
@@ -142,7 +149,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     businessText: 'По вашему ответу агент получит готовые настройки. Нажмите на подходящую карточку.',
     businessOffNote: 'Агент пока выключен. Клиентам он ответит только после кнопки «Запустить» на последнем шаге.',
     templates: {
-      salon: { title: 'Салон красоты', text: 'Отвечает про услуги и записывает клиентов в планировщик.' },
+      salon: { title: 'Салон красоты', text: 'Отвечает про услуги и готовит записи в планировщик. Вы их подтверждаете.' },
       shop: { title: 'Магазин', text: 'Отвечает про товары и собирает заявки: имя, телефон и город.' },
       services: { title: 'Услуги', text: 'Рассказывает об услугах и собирает заявки: имя, телефон и задачу клиента.' },
       other: { title: 'Другое', text: 'Отвечает на частые вопросы о вашем деле.' },
@@ -150,6 +157,10 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templateSelected: 'Выбрано',
     creating: 'Готовим агента…',
     createError: 'Не удалось создать агента. Нажмите на карточку ещё раз.',
+    resumeTitle: 'У вас уже есть черновик агента',
+    resumeText: 'Продолжите его, и он станет агентом салона. Если черновик для другого дела, создайте нового.',
+    resumeContinue: (n) => `Продолжить «${n}»`,
+    resumeNew: 'Создать нового агента',
 
     aboutTitle: 'Расскажите о себе',
     aboutText: 'Агент расскажет это клиентам. Проверьте поля и нажмите «Дальше».',
@@ -160,6 +171,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     addressPlaceholder: 'Алматы, улица Абая, 10',
     hoursLabel: 'Часы работы',
     hoursPlaceholder: 'Каждый день с 10:00 до 20:00',
+    hoursFromPlanner: 'из планировщика',
     descLabel: 'Чем занимаетесь',
     optional: 'необязательно',
     descPlaceholder: {
@@ -177,7 +189,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     salonLinkedEmpty: 'В планировщике пока нет услуг. Добавьте их или опишите салон ниже.',
     salonEditLink: 'Изменить услуги и мастеров',
     noSalonTitle: 'Сначала создайте планировщик',
-    noSalonText: 'Тогда агент узнает ваши услуги, мастеров и свободное время и сможет записывать клиентов. Это займёт несколько минут.',
+    noSalonText: 'Тогда агент узнает ваши услуги, мастеров и свободное время и сможет готовить записи, а вы их подтверждаете. Это займёт несколько минут.',
     noSalonCreate: 'Создать планировщик',
     noSalonContinue: 'Продолжить без планировщика',
     noSalonNote: 'Без планировщика агент не записывает клиентов, а собирает заявки: имя и телефон.',
@@ -216,6 +228,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     modeTitle: 'Как отвечать клиентам',
     modeActive: 'Отвечать клиентам сразу',
     modeActiveHint: 'Агент отвечает сам и мгновенно. Все ответы видны в «Диалогах».',
+    modeActiveSalonHint: 'Записи он готовит в планировщике, вы их подтверждаете.',
     modeTraining: 'Сначала показывать ответы мне',
     modeTrainingHint: 'Каждый ответ ждёт вашего одобрения в разделе «На проверку».',
     modeTrainingWarn: 'В WhatsApp ответить можно только в течение 24 часов после сообщения клиента — не успеете одобрить, ответ уже не уйдёт. Чат для сайта всё равно отвечает сразу: посетитель ждёт на странице.',
@@ -265,7 +278,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     businessText: 'Жауабыңызға қарай агент дайын баптауларды алады. Сәйкес карточканы басыңыз.',
     businessOffNote: 'Агент әзірге өшірулі. Клиенттерге соңғы қадамдағы «Іске қосу» батырмасынан кейін ғана жауап береді.',
     templates: {
-      salon: { title: 'Сұлулық салоны', text: 'Қызметтер туралы жауап береді және клиенттерді жоспарлағышқа жазады.' },
+      salon: { title: 'Сұлулық салоны', text: 'Қызметтер туралы жауап береді және жоспарлағышта жазылуларды дайындайды. Оларды сіз растайсыз.' },
       shop: { title: 'Дүкен', text: 'Тауарлар туралы жауап береді және өтінім жинайды: аты, телефоны және қаласы.' },
       services: { title: 'Қызмет көрсету', text: 'Қызметтер туралы айтады және өтінім жинайды: аты, телефоны және клиенттің міндеті.' },
       other: { title: 'Басқа', text: 'Ісіңіз туралы жиі қойылатын сұрақтарға жауап береді.' },
@@ -273,6 +286,10 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templateSelected: 'Таңдалды',
     creating: 'Агент дайындалуда…',
     createError: 'Агентті құру мүмкін болмады. Карточканы қайта басыңыз.',
+    resumeTitle: 'Сізде агенттің жобасы бар',
+    resumeText: 'Оны жалғастырсаңыз, ол салон агентіне айналады. Жоба басқа іске арналған болса, жаңа агент құрыңыз.',
+    resumeContinue: (n) => `Жалғастыру: «${n}»`,
+    resumeNew: 'Жаңа агент құру',
 
     aboutTitle: 'Өзіңіз туралы айтып беріңіз',
     aboutText: 'Агент клиенттерге осыны айтады. Өрістерді тексеріп, «Әрі қарай» батырмасын басыңыз.',
@@ -283,6 +300,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     addressPlaceholder: 'Алматы, Абай көшесі, 10',
     hoursLabel: 'Жұмыс уақыты',
     hoursPlaceholder: 'Күн сайын 10:00-ден 20:00-ге дейін',
+    hoursFromPlanner: 'жоспарлағыштан',
     descLabel: 'Немен айналысасыз',
     optional: 'міндетті емес',
     descPlaceholder: {
@@ -300,7 +318,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     salonLinkedEmpty: 'Жоспарлағышта әзірге қызмет жоқ. Оларды қосыңыз немесе салонды төменде сипаттаңыз.',
     salonEditLink: 'Қызметтер мен шеберлерді өзгерту',
     noSalonTitle: 'Алдымен жоспарлағыш құрыңыз',
-    noSalonText: 'Сонда агент қызметтеріңізді, шеберлеріңізді және бос уақытты біліп, клиенттерді жаза алады. Бұл бірнеше минут алады.',
+    noSalonText: 'Сонда агент қызметтеріңізді, шеберлеріңізді және бос уақытты біліп, жазылуларды дайындай алады, ал сіз оларды растайсыз. Бұл бірнеше минут алады.',
     noSalonCreate: 'Жоспарлағыш құру',
     noSalonContinue: 'Жоспарлағышсыз жалғастыру',
     noSalonNote: 'Жоспарлағышсыз агент клиенттерді жазбайды, тек өтінім жинайды: аты мен телефоны.',
@@ -339,6 +357,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     modeTitle: 'Клиенттерге қалай жауап беру керек',
     modeActive: 'Клиенттерге бірден жауап беру',
     modeActiveHint: 'Агент өзі, лезде жауап береді. Барлық жауап «Диалогтар» бөлімінде көрінеді.',
+    modeActiveSalonHint: 'Жазылуларды ол жоспарлағышта дайындайды, сіз оларды растайсыз.',
     modeTraining: 'Алдымен жауаптарды маған көрсету',
     modeTrainingHint: 'Әр жауап «Тексеруге» бөлімінде сіздің мақұлдауыңызды күтеді.',
     modeTrainingWarn: 'WhatsApp-та клиент хабарынан кейін тек 24 сағат ішінде жауап беруге болады — мақұлдап үлгермесеңіз, жауап енді кетпейді. Сайттағы чат бәрібір бірден жауап береді: келуші бетте күтіп отыр.',
@@ -388,7 +407,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     businessText: 'Your answer gives the agent ready-made settings. Tap the card that fits.',
     businessOffNote: 'The agent is off for now. It replies to customers only after you press “Launch” on the last step.',
     templates: {
-      salon: { title: 'Beauty salon', text: 'Answers questions about services and books customers into your planner.' },
+      salon: { title: 'Beauty salon', text: 'Answers questions about services and prepares bookings in your planner. You confirm them.' },
       shop: { title: 'Shop', text: 'Answers questions about products and collects requests: name, phone and city.' },
       services: { title: 'Services', text: 'Explains your services and collects requests: name, phone and what the customer needs.' },
       other: { title: 'Something else', text: 'Answers common questions about what you do.' },
@@ -396,6 +415,10 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templateSelected: 'Selected',
     creating: 'Preparing the agent…',
     createError: 'Could not create the agent. Tap the card again.',
+    resumeTitle: 'You already have a draft agent',
+    resumeText: 'Continue it and it becomes the salon’s agent. If the draft is for another business, create a new one.',
+    resumeContinue: (n) => `Continue “${n}”`,
+    resumeNew: 'Create a new agent',
 
     aboutTitle: 'Tell us about yourself',
     aboutText: 'The agent will tell this to customers. Check the fields and press “Next”.',
@@ -406,6 +429,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     addressPlaceholder: 'Almaty, Abay street 10',
     hoursLabel: 'Opening hours',
     hoursPlaceholder: 'Every day from 10:00 to 20:00',
+    hoursFromPlanner: 'from the planner',
     descLabel: 'What you do',
     optional: 'optional',
     descPlaceholder: {
@@ -423,7 +447,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     salonLinkedEmpty: 'There are no services in the planner yet. Add them or describe the salon below.',
     salonEditLink: 'Edit services and staff',
     noSalonTitle: 'Create a planner first',
-    noSalonText: 'Then the agent will know your services, staff and free time, and can book customers. It takes a few minutes.',
+    noSalonText: 'Then the agent will know your services, staff and free time, and can prepare bookings for you to confirm. It takes a few minutes.',
     noSalonCreate: 'Create planner',
     noSalonContinue: 'Continue without a planner',
     noSalonNote: 'Without a planner the agent does not book customers. It collects requests: name and phone.',
@@ -462,6 +486,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     modeTitle: 'How to reply to customers',
     modeActive: 'Reply to customers right away',
     modeActiveHint: 'The agent replies on its own, instantly. Every reply is visible under Conversations.',
+    modeActiveSalonHint: 'It prepares bookings in the planner, and you confirm them.',
     modeTraining: 'Show replies to me first',
     modeTrainingHint: 'Each reply waits for your approval under To review.',
     modeTrainingWarn: 'WhatsApp only allows a reply within 24 hours of the customer’s message — if you don’t approve in time, the reply can no longer be sent. The website chat still replies right away: the visitor is waiting on the page.',

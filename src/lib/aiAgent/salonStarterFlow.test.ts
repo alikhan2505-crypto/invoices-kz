@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { parseFlowDefinition } from './flow'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { FakeDb } from '@/lib/salonSelfServe/fakeDb.test-util'
+import { triggerMatches } from '@/lib/triggerMatch'
 import { SALON_STARTER_DEFINITION, ensureSalonStarterFlow, removeUntouchedSalonStarterFlow } from './salonStarterFlow'
 
 describe('salon starter flow definition', () => {
@@ -34,6 +35,22 @@ describe('ensureSalonStarterFlow / removeUntouchedSalonStarterFlow', () => {
     return { fake, db, flow: fake.tables.ai_agent_flows[0] }
   }
 
+  // Триггеры стоят раньше ИИ: фраза с услугой и временем должна дойти до create_booking_draft.
+  it('живая фраза про запись доходит до ИИ, одно слово запускает сценарий', async () => {
+    const { flow } = await seeded()
+    const caught = (m: string) => (flow.trigger_words as string[]).some((w) => triggerMatches(m.toLowerCase(), w))
+    for (const m of ['Хочу записаться на маникюр завтра в 15:00', 'Да, хочу записаться', 'можно запись на завтра?', 'Хочу забронировать время у Ларисы']) {
+      expect([m, caught(m)]).toEqual([m, false])
+    }
+    for (const m of ['Запись', 'записаться!', 'бронь', 'Забронировать']) expect([m, caught(m)]).toEqual([m, true])
+  })
+  it('уже существующий сценарий со своими словами не переписывается', async () => {
+    const fake = new FakeDb()
+    const old = { id: 'f1', agent_id: 'a1', is_start: true, name: 'Запись на услугу', trigger_words: ['запись', 'записаться', 'бронь', 'забронировать'], definition: SALON_STARTER_DEFINITION }
+    fake.tables.ai_agent_flows = [{ ...old }]
+    await ensureSalonStarterFlow(fake as unknown as SupabaseClient, 'a1')
+    expect(fake.tables.ai_agent_flows).toEqual([old])
+  })
   it('сценарий создаётся один раз', async () => {
     const { fake } = await seeded()
     expect(fake.tables.ai_agent_flows).toHaveLength(1)

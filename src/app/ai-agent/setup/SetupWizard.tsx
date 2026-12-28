@@ -21,15 +21,17 @@ import { aiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
 import { hasAiAgentPlan, AI_AGENT_PROFILE_COLUMNS } from '@/lib/aiAgent/planGate'
 import { summarizeConnections, type AgentChannel } from '@/lib/aiAgent/connectedChannels'
 import { isTemplateKey, type TemplateKey } from '@/lib/aiAgent/agentTemplates'
-import { composeDescription, mentionsField, parseDescription } from '@/lib/aiAgent/businessProfile'
-import { salonPhoneDisplay, storedSalonPhone } from '@/lib/planner/bookingForm'
+import { parseDescription } from '@/lib/aiAgent/businessProfile'
 import { useCrossHref } from '@/lib/useCrossHref'
 import {
   canLaunch, canGoNext, resumeStep, parseStepParam, hasWorkingChannel, maxReachableStep, clampStep,
   DEFAULT_LAUNCH_MODE, SETUP_STEPS, type LaunchMode, type SetupState, type SetupStep,
 } from '@/lib/aiAgent/setupWizard'
 import BusinessStep from './BusinessStep'
-import AboutStep, { type AboutForm, type KaspiShop } from './AboutStep'
+import AboutStep, { type KaspiShop } from './AboutStep'
+import ResumeDraft from './ResumeDraft'
+import { describeForm, fillEmpty, formFromAgent, EMPTY_FORM, type AboutForm, type SalonInfo } from './aboutForm'
+import { salonDraft, shouldLinkSalon, shownTemplate } from './salonIntent'
 import WalletBlock from './WalletBlock'
 import { CheckIcon, LINK_CLS, PRIMARY_BTN, PRIMARY_STYLE, SECONDARY_BTN } from './wizardUi'
 
@@ -47,7 +49,9 @@ import { CheckIcon, LINK_CLS, PRIMARY_BTN, PRIMARY_STYLE, SECONDARY_BTN } from '
 // pushState (B11): «Назад» браузера возвращает на прошлый шаг, а не закрывает
 // мастер. ?step= всегда прижимается к допустимому (B10): шаги 3–5 -- только
 // когда агенту есть что рассказать о бизнесе. ?template=salon (кнопка
-// «Подключить агента» на /salon) выбирает карточку за владельца.
+// «Подключить агента» на /salon, возврат после создания планировщика) выбирает
+// карточку «Салон» за владельца; только по нему или по нажатию на карточку к
+// агенту привязывается салон (salonIntent.ts).
 
 const EASE = [0.16, 1, 0.3, 1] as const
 
@@ -64,9 +68,6 @@ const TOPUP_WATCH_MS = 10 * 60 * 1000
 
 // Ключи «сходи и вернись» (crossProduct.ts) -- переживают смену шага (B13).
 const HANDOFF_KEYS = ['from', 'back'] as const
-
-// = default колонки ai_agents.name: названием бизнеса не считается.
-const DEFAULT_AGENT_NAME = 'Ассистент'
 
 // Поля агента, которые POST /api/ai-agent/settings перезаписывает целиком --
 // мастер отправляет их обратно такими, какими получил, меняя только
@@ -94,11 +95,9 @@ type LoadedAgent = {
   launchedAt: string | null
 }
 
-type SalonInfo = { name: string; phone: string; address: string; hours: string; services: number; masters: number }
-type Prefill = { companyName: string; phone: string; requisitesReady: boolean }
-type Loaded = { agent: LoadedAgent; connections: AgentConnection[]; kaspiShops: KaspiShop[]; salon: SalonInfo | null; prefill: Prefill }
-
-const EMPTY_FORM: AboutForm = { name: '', phone: '', address: '', hours: '', text: '' }
+type Requisites = 'ready' | 'company' | 'bank'
+type Prefill = { companyName: string; phone: string; requisites: Requisites }
+type Loaded = { agent: LoadedAgent; connections: AgentConnection[]; kaspiShops: KaspiShop[]; salon: SalonInfo | null; salonReadFailed: boolean; prefill: Prefill }
 
 // Салону каталог Kaspi знанием не считаем: агенту нужны услуги.
 function shopFor(agent: LoadedAgent, shops: KaspiShop[], template: TemplateKey | null, shopId: string | null): KaspiShop | null {
@@ -107,35 +106,15 @@ function shopFor(agent: LoadedAgent, shops: KaspiShop[], template: TemplateKey |
 }
 
 // Что о черновике уже сохранено: по этому считаются допустимые шаги.
-function savedState(agent: LoadedAgent, shops: KaspiShop[], salon: SalonInfo | null, template: TemplateKey | null): SetupState {
+function savedState(agent: LoadedAgent, shops: KaspiShop[], salon: SalonInfo | null, salonReadFailed: boolean, template: TemplateKey | null): SetupState {
   return {
     name: agent.name,
     description: agent.businessDescription,
     hasKaspiShop: !!shopFor(agent, shops, template, agent.kaspiShopConnectionId),
-    hasSalon: agent.salonLinked && !!salon?.services,
+    // Связанный салон не прочитался: как и запуск, из-за этого не держим.
+    hasSalon: agent.salonLinked && (salonReadFailed || !!salon?.services),
   }
 }
-
-function formFromAgent(agent: LoadedAgent): AboutForm {
-  const saved = parseDescription(agent.businessDescription)
-  return { ...saved, phone: salonPhoneDisplay(saved.phone), name: agent.name === DEFAULT_AGENT_NAME ? '' : agent.name }
-}
-
-// Подстановка только в пустые поля: салон из планировщика, иначе профиль. То,
-// что уже названо строкой в свободном тексте, второй раз не пишем.
-function fillEmpty(form: AboutForm, l: Loaded, template: TemplateKey | null): AboutForm {
-  const salon = template === 'salon' ? l.salon : null
-  const from = {
-    name: salon?.name || l.prefill.companyName,
-    phone: salonPhoneDisplay(salon?.phone || l.prefill.phone),
-    address: salon?.address || '',
-    hours: salon?.hours || '',
-  }
-  const pick = (field: 'phone' | 'address' | 'hours') => (form[field].trim() || mentionsField(form.text, field) ? form[field] : from[field])
-  return { ...form, name: form.name.trim() ? form.name : from.name.slice(0, 120), phone: pick('phone'), address: pick('address'), hours: pick('hours') }
-}
-
-const describe = (f: AboutForm) => composeDescription({ phone: storedSalonPhone(f.phone), address: f.address, hours: f.hours, text: f.text })
 
 export default function SetupWizard() {
   const router = useRouter()
@@ -154,7 +133,10 @@ export default function SetupWizard() {
   const [template, setTemplate] = useState<TemplateKey | null>(null)
   const [form, setForm] = useState<AboutForm>(EMPTY_FORM)
   const [salon, setSalon] = useState<SalonInfo | null>(null)
-  const [requisitesReady, setRequisitesReady] = useState(true)
+  const [salonReadFailed, setSalonReadFailed] = useState(false)
+  const [requisites, setRequisites] = useState<Requisites>('ready')
+  // Непривязанные черновики, найденные по ?template=salon: продолжить или создать нового.
+  const [resumeOffer, setResumeOffer] = useState<{ id: string; name: string }[] | null>(null)
   const [skipPlanner, setSkipPlanner] = useState(false)
   const [kaspiShops, setKaspiShops] = useState<KaspiShop[]>([])
   const [kaspiShopConnectionId, setKaspiShopConnectionId] = useState('')
@@ -178,6 +160,9 @@ export default function SetupWizard() {
   // AnimatePresence mode="wait" это после анимации ухода старого).
   const focusOnMountRef = useRef(false)
   const creatingRef = useRef(false)
+  // Выбран «Салон», но планировщика ещё нет: по полям агента этого не видно,
+  // поэтому выбор живёт в адресе (?template=salon).
+  const salonHintRef = useRef(false)
   // Страницу уже увели (router.replace) -- загрузчик не снимает лоадер.
   const leavingRef = useRef(false)
 
@@ -194,6 +179,7 @@ export default function SetupWizard() {
     const params = new URLSearchParams()
     if (agentId) params.set('agent', agentId)
     if (agentId) params.set('step', String(nextStep))
+    if (agentId && salonHintRef.current) params.set('template', 'salon')
     for (const k of HANDOFF_KEYS) { const v = current.get(k); if (v) params.set(k, v) }
     const qs = params.toString()
     const url = qs ? `${window.location.pathname}?${qs}` : window.location.pathname
@@ -294,7 +280,8 @@ export default function SetupWizard() {
       connections: data.connections || [],
       kaspiShops: data.kaspiShops || [],
       salon: data.salon || null,
-      prefill: data.prefill || { companyName: '', phone: '', requisitesReady: true },
+      salonReadFailed: data.salonReadFailed === true,
+      prefill: data.prefill || { companyName: '', phone: '', requisites: 'ready' },
     }
   }, [leave])
 
@@ -304,7 +291,7 @@ export default function SetupWizard() {
     const res = await fetch('/api/ai-agent/settings', {
       method: 'POST',
       headers: await authHeader(),
-      body: JSON.stringify({ draft: true, template: key, ...(agentId ? { agentId } : {}) }),
+      body: JSON.stringify({ draft: true, template: key, ...(agentId ? { agentId, from: template } : {}) }),
     })
     if (res.status === 409 && agentId) { leave(`/ai-agent/settings?agent=${encodeURIComponent(agentId)}`); return null }
     const data = await res.json().catch(() => null)
@@ -314,11 +301,13 @@ export default function SetupWizard() {
 
   // keepForm: шаблон сменили посреди работы, набранное в форме остаётся.
   function applyLoaded(l: Loaded, key: TemplateKey | null, keepForm: boolean) {
+    salonHintRef.current = key === 'salon' && !l.agent.salonLinked
     setAgent(l.agent)
     setTemplate(key)
     setForm(prev => fillEmpty(keepForm ? prev : formFromAgent(l.agent), l, key))
     setSalon(l.salon)
-    setRequisitesReady(l.prefill.requisitesReady)
+    setSalonReadFailed(l.salonReadFailed)
+    setRequisites(l.prefill.requisites)
     setConnections(l.connections)
     setKaspiShops(l.kaspiShops)
     if (keepForm) return
@@ -327,7 +316,7 @@ export default function SetupWizard() {
     setSkipPlanner(parseDescription(l.agent.businessDescription).text.trim().length > 0)
   }
 
-  // Нажатие на карточку шаблона (и ?template=salon при загрузке).
+  // Нажатие на карточку шаблона (и ?template= при загрузке).
   async function chooseTemplate(key: TemplateKey) {
     // Ref, а не только state: два быстрых клика в одном кадре создавали два
     // черновика (B1).
@@ -342,7 +331,7 @@ export default function SetupWizard() {
       // Черновик уже есть -- сразу в адрес: обновление страницы продолжит его,
       // даже если загрузка ниже не удастся, а «Назад» с шага 2 вернёт к
       // карточкам этого же агента, а не создаст второго.
-      if (!agent) pinUrl(id, 1, 'replace')
+      if (!agent) { salonHintRef.current = key === 'salon'; pinUrl(id, 1, 'replace') }
       const loaded = await loadAgent(id)
       if (!loaded) return
       applyLoaded(loaded, key, !!agent)
@@ -353,6 +342,46 @@ export default function SetupWizard() {
       creatingRef.current = false
       setPicking(null)
     }
+  }
+
+  // Открыть черновик на нужном шаге. explicit: владелец пришёл за агентом салона
+  // (?template=salon), тогда салон привязываем сами. Не вышло -- без привязки.
+  async function openDraft(id: string, explicit: boolean, requested: SetupStep | null, isAlive: () => boolean) {
+    let loaded = await loadAgent(id)
+    if (!isAlive() || !loaded) return
+    if (shouldLinkSalon(loaded.agent, explicit, !!loaded.salon)) {
+      const linkedId = await postTemplate('salon', loaded.agent.id).catch(() => undefined)
+      if (linkedId === null) return
+      if (linkedId) loaded = await loadAgent(linkedId)
+      if (!isAlive() || !loaded) return
+    }
+    // Черновик, созданный ещё старой формой (до мастера), включён
+    // (is_enabled = true), просто пока без канала -- так у четырёх агентов
+    // на 16.10. Подключи ему канал в мастере, и он ответил бы клиенту до
+    // «Запустить». Без канала выключение ни на кого не влияет, поэтому
+    // мастер приводит такой черновик к правилу «молчит до запуска».
+    if (loaded.agent.isEnabled && !hasWorkingChannel(loaded.connections)) {
+      try {
+        const res = await fetch(`/api/ai-agent/agents/${encodeURIComponent(loaded.agent.id)}`, {
+          method: 'PATCH', headers: await authHeader(), body: JSON.stringify({ isEnabled: false }),
+        })
+        if (res.ok) loaded.agent.isEnabled = false
+      } catch { /* best-effort: запуск всё равно включит агента явно */ }
+    }
+    const key = shownTemplate(loaded.agent, explicit)
+    applyLoaded(loaded, key, false)
+    const saved = savedState(loaded.agent, loaded.kaspiShops, loaded.salon, loaded.salonReadFailed, key)
+    const initial = clampStep(requested, maxReachableStep(saved), resumeStep({ ...saved, connections: loaded.connections }))
+    setStep(initial)
+    pinUrl(loaded.agent.id, initial)
+  }
+
+  function resumeDraft(id: string) {
+    setResumeOffer(null)
+    setLoading(true)
+    openDraft(id, true, null, () => true)
+      .catch(() => setLoadError(true))
+      .finally(() => { if (!leavingRef.current) setLoading(false) })
   }
 
   // SDK Meta для WhatsApp -- сразу, а не когда смонтируются карточки (B3):
@@ -367,7 +396,8 @@ export default function SetupWizard() {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { leavingRef.current = true; router.push('/login'); return }
-      let draftId = params.get('agent')
+      const draftId = params.get('agent')
+      const wanted = params.get('template')
       const { data: profile } = await supabase.from('profiles').select(AI_AGENT_PROFILE_COLUMNS).eq('id', user.id).single()
       if (!alive) return
       if (!hasAiAgentPlan(profile)) { setForbidden(true); return }
@@ -388,43 +418,21 @@ export default function SetupWizard() {
           leave(`/ai-agent/settings?${target.toString()}`)
           return
         }
-        const wanted = params.get('template')
         if (!isTemplateKey(wanted)) return
-        // Незаконченный черновик этого же шаблона продолжаем, а не плодим.
-        const draft = (Array.isArray(data.agents) ? data.agents : []).find((a: { isDraft?: boolean; template?: string }) => a.isDraft && a.template === wanted)
-        if (!draft) { await chooseTemplate(wanted); return }
-        draftId = draft.id as string
+        if (wanted !== 'salon') {
+          // Незаконченный черновик этого же шаблона продолжаем, а не плодим.
+          const draft = (Array.isArray(data.agents) ? data.agents : []).find((a: { isDraft?: boolean; template?: string }) => a.isDraft && a.template === wanted)
+          if (draft) await openDraft(draft.id, false, null, () => alive)
+          else await chooseTemplate(wanted)
+          return
+        }
+        const { resume, offer } = salonDraft(data.agents)
+        if (resume) await openDraft(resume, true, null, () => alive)
+        else if (offer.length > 0) setResumeOffer(offer)
+        else await chooseTemplate('salon')
+        return
       }
-
-      let loaded = await loadAgent(draftId)
-      if (!alive || !loaded) return
-      // Салон появился уже после черновика (владелец ходил создавать
-      // планировщик): привязываем сами. Не вышло -- остаётся без привязки.
-      if (loaded.agent.template === 'salon' && !loaded.agent.salonLinked && loaded.salon) {
-        const linkedId = await postTemplate('salon', loaded.agent.id).catch(() => undefined)
-        if (linkedId === null) return
-        if (linkedId) loaded = await loadAgent(linkedId)
-        if (!alive || !loaded) return
-      }
-      // Черновик, созданный ещё старой формой (до мастера), включён
-      // (is_enabled = true), просто пока без канала -- так у четырёх агентов
-      // на 16.10. Подключи ему канал в мастере, и он ответил бы клиенту до
-      // «Запустить». Без канала выключение ни на кого не влияет, поэтому
-      // мастер приводит такой черновик к правилу «молчит до запуска».
-      if (loaded.agent.isEnabled && !hasWorkingChannel(loaded.connections)) {
-        try {
-          const res = await fetch(`/api/ai-agent/agents/${encodeURIComponent(loaded.agent.id)}`, {
-            method: 'PATCH', headers: await authHeader(), body: JSON.stringify({ isEnabled: false }),
-          })
-          if (res.ok) loaded.agent.isEnabled = false
-        } catch { /* best-effort: запуск всё равно включит агента явно */ }
-      }
-      const key = loaded.agent.template
-      applyLoaded(loaded, key, false)
-      const saved = savedState(loaded.agent, loaded.kaspiShops, loaded.salon, key)
-      const initial = clampStep(parseStepParam(params.get('step')), maxReachableStep(saved), resumeStep({ ...saved, connections: loaded.connections }))
-      setStep(initial)
-      pinUrl(loaded.agent.id, initial)
+      await openDraft(draftId, wanted === 'salon', parseStepParam(params.get('step')), () => alive)
     }
     load()
       .catch(() => { if (alive) setLoadError(true) })
@@ -471,16 +479,18 @@ export default function SetupWizard() {
   }
 
   const shop = agent ? shopFor(agent, kaspiShops, template, kaspiShopConnectionId || null) : null
-  const linkedSalon = template === 'salon' && agent?.salonLinked ? { services: salon?.services ?? 0, masters: salon?.masters ?? 0 } : null
-  const description = describe(form)
-  const aboutReady = canGoNext(2, { name: form.name, description, hasKaspiShop: !!shop, hasSalon: !!linkedSalon?.services })
+  const linkedSalon = template === 'salon' && agent?.salonLinked
+    ? { services: salon?.services ?? 0, masters: salon?.masters ?? 0, hours: salon?.hours ?? '', readFailed: salonReadFailed }
+    : null
+  const description = describeForm(form, linkedSalon?.hours)
+  const aboutReady = canGoNext(2, { name: form.name, description, hasKaspiShop: !!shop, hasSalon: !!linkedSalon && (linkedSalon.readFailed || linkedSalon.services > 0) })
 
   // «Назад»/«Вперёд» браузера (B11): шаг берётся из адреса и прижимается к
   // допустимому по СОХРАНЁННЫМ названию и описанию (B10).
   useEffect(() => {
     if (!agent) return
     const current = agent
-    const max = maxReachableStep(savedState(current, kaspiShops, salon, template))
+    const max = maxReachableStep(savedState(current, kaspiShops, salon, salonReadFailed, template))
     function onPop() {
       const params = new URLSearchParams(window.location.search)
       if (params.get('agent') !== current.id) { window.location.reload(); return }
@@ -489,11 +499,12 @@ export default function SetupWizard() {
       setSaveError(false)
       setLaunchError(null)
       focusOnMountRef.current = true
-      if (`${next}` !== params.get('step')) pinUrl(current.id, next, 'replace')
+      // Шаг мог прижаться, а карточку могли сменить: адрес из истории правим под текущее.
+      pinUrl(current.id, next, 'replace')
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
-  }, [agent, kaspiShops, salon, template])
+  }, [agent, kaspiShops, salon, salonReadFailed, template])
 
   async function saveAbout(): Promise<boolean> {
     if (!agent) return false
@@ -597,7 +608,10 @@ export default function SetupWizard() {
   const channelLabel = (ch: AgentChannel) =>
     ch === 'website' ? t.channelWebsite : ch === 'api' ? t.channelApi : ch === 'whatsapp' ? 'WhatsApp' : ch === 'instagram' ? 'Instagram' : 'Telegram'
 
-  const fineTuneHref = agent ? `/ai-agent/settings?agent=${encodeURIComponent(agent.id)}` : '/ai-agent'
+  // Планировщика ещё нет: выбор «Салон» едет с собой в адресах возврата.
+  const salonHint = template === 'salon' && !agent?.salonLinked ? '&template=salon' : ''
+  const fineTuneHref = agent ? `/ai-agent/settings?agent=${encodeURIComponent(agent.id)}${salonHint}` : '/ai-agent'
+  const askPlanner = template === 'salon' && !linkedSalon && !salon && !skipPlanner
   const aboutDirty = !!agent && (
     form.name.trim() !== agent.name || description !== agent.businessDescription || (kaspiShopConnectionId || null) !== agent.kaspiShopConnectionId
   )
@@ -605,14 +619,15 @@ export default function SetupWizard() {
   // терялось. Не сохранилось -- остаёмся и показываем ошибку.
   async function leaveTo(e: ReactMouseEvent<HTMLAnchorElement>, href: string) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
-    if (step !== 2 || !aboutDirty) return
+    // На «Сначала создайте планировщик» формы не видно: подставленное из профиля
+    // не сохраняем, после создания салона её заполнят данные салона.
+    if (step !== 2 || askPlanner || !aboutDirty) return
     e.preventDefault()
     if (saving || !(await saveAbout())) return
     if (href.startsWith('http')) window.location.assign(href)
     else router.push(href)
   }
-  const backToAbout = agent ? `/ai-agent/setup?agent=${encodeURIComponent(agent.id)}&step=2` : '/ai-agent/setup'
-  const askPlanner = template === 'salon' && !linkedSalon && !salon && !skipPlanner
+  const backToAbout = agent ? `/ai-agent/setup?agent=${encodeURIComponent(agent.id)}&step=2${salonHint}` : '/ai-agent/setup'
 
   const fineTune = agent && (
     <div className="text-sm mt-6 pt-4 text-center" style={{ color: 'var(--nav-text-muted)', borderTop: '1px solid var(--nav-border-soft)' }}>
@@ -676,7 +691,11 @@ export default function SetupWizard() {
               exit={reduceMotion ? undefined : { opacity: 0, y: -6, transition: { duration: 0.15, ease: EASE } }}
               transition={{ duration: reduceMotion ? 0 : 0.25, ease: EASE }}
             >
-              {step === 1 && (
+              {step === 1 && resumeOffer && (
+                <ResumeDraft s={s} headingRef={headingRef} drafts={resumeOffer} onResume={resumeDraft} onNew={() => { setResumeOffer(null); chooseTemplate('salon') }} />
+              )}
+
+              {step === 1 && !resumeOffer && (
                 <BusinessStep s={s} headingRef={headingRef} selected={template} busy={picking} error={createError} onPick={chooseTemplate} onNext={next} />
               )}
 
@@ -687,11 +706,11 @@ export default function SetupWizard() {
                     form={form} onChange={patch => setForm(prev => ({ ...prev, ...patch }))}
                     linkedSalon={linkedSalon} askPlanner={askPlanner} onSkipPlanner={() => setSkipPlanner(true)}
                     shop={shop} shops={kaspiShops} shopId={kaspiShopConnectionId} onShopId={setKaspiShopConnectionId}
-                    requisitesReady={requisitesReady}
+                    requisitesReady={requisites === 'ready'}
                     hrefs={{
                       salonNew: crossHref('salon', '/salon/new', 'aiAgent', backToAbout),
                       salonSettings: crossHref('salon', '/salon/settings', 'aiAgent', backToAbout),
-                      requisites: crossHref('invoices', '/profile/requisites', 'aiAgent', backToAbout),
+                      requisites: crossHref('invoices', requisites === 'bank' ? '/profile/banks' : '/profile/requisites', 'aiAgent', backToAbout),
                     }}
                     onLeave={leaveTo} saving={saving} saveError={saveError} canNext={aboutReady}
                     onBack={() => goTo(1)} onNext={next}
@@ -706,7 +725,7 @@ export default function SetupWizard() {
                   <div className="nav-glass rounded-2xl p-4 mb-3">
                     <WalletBlock s={s} step="test" balance={walletBalance} price={REPLY_PRICE_TENGE} onTopUp={openTopUp} />
                   </div>
-                  <TestChatPanel agentId={agent.id} suggestions={s.suggestions[template ?? 'other']} />
+                  <TestChatPanel agentId={agent.id} suggestions={s.suggestions[template ?? 'other']} onReply={loadWallet} />
                   <div className="flex items-center justify-between gap-3 mt-4">
                     {backBtn(2)}
                     <button type="button" onClick={next} className={PRIMARY_BTN} style={PRIMARY_STYLE}>{s.next}</button>
@@ -804,7 +823,7 @@ export default function SetupWizard() {
                                 style={{ background: 'var(--nav-surface-elevated)', border: checked ? '5px solid var(--nav-accent)' : '2px solid var(--nav-text-muted)' }} />
                               <span className="min-w-0">
                                 <span className="block text-sm font-semibold" style={{ color: 'var(--nav-text-primary)' }}>{label}</span>
-                                <span className="block text-sm mt-0.5" style={{ color: 'var(--nav-text-secondary)' }}>{hint}</span>
+                                <span className="block text-sm mt-0.5" style={{ color: 'var(--nav-text-secondary)' }}>{hint}{value === 'active' && linkedSalon ? ` ${s.modeActiveSalonHint}` : ''}</span>
                               </span>
                             </label>
                           )

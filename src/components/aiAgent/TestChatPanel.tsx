@@ -97,7 +97,9 @@ function TypingIndicator({ reduceMotion, label }: { reduceMotion: boolean; label
 //
 // `suggestions` (мастер /ai-agent/setup, 16.10.2026): готовые вопросы-кнопки
 // над полем ввода -- нажатие сразу отправляет вопрос, как будто его набрали.
-export default function TestChatPanel({ agentId, fill = false, suggestions }: { agentId: string; fill?: boolean; suggestions?: string[] }) {
+//
+// `onReply`: ответ пришёл, за ответ ИИ списаны деньги -- мастер перечитывает баланс.
+export default function TestChatPanel({ agentId, fill = false, suggestions, onReply }: { agentId: string; fill?: boolean; suggestions?: string[]; onReply?: () => void }) {
   const { lang } = useLanguage()
   const tf = aiAgentFormsDict[lang]
   const reduceMotionRaw = useReducedMotion()
@@ -151,6 +153,7 @@ export default function TestChatPanel({ agentId, fill = false, suggestions }: { 
       const data = await res.json()
       const source: ReplySource | undefined = ['ai', 'template', 'flow', 'stop_phrase', 'budget_depleted'].includes(data.source) ? data.source : undefined
       setMessages(prev => [...prev, { role: 'agent', text: String(data.replyText || ''), source }])
+      onReply?.()
     } catch {
       setSendError(true)
     }

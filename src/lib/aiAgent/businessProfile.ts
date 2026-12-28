@@ -21,6 +21,16 @@ export const EMPTY_PROFILE: BusinessProfile = { phone: '', address: '', hours: '
 const FIELDS: ProfileField[] = ['phone', 'address', 'hours']
 const LABELS: Record<ProfileField, string> = { phone: 'Телефон', address: 'Адрес', hours: 'Часы работы' }
 
+// Предел длины поля (он же maxLength в форме). Строка длиннее это не поле, а
+// описание одним абзацем, начатое с «Адрес: …»: она остаётся свободным текстом.
+export const FIELD_LIMITS: Record<ProfileField, number> = { phone: 40, address: 100, hours: 100 }
+
+// Телефоном считается один номер без слов: форма хранит только его, и
+// «пишите в WhatsApp» или имя рядом с номером при сохранении пропали бы.
+const PHONE_LINE = /^(?=.*\d)\+?[\d\s()-]+$/
+
+const fits = (field: ProfileField, value: string) => value.length <= FIELD_LIMITS[field] && (field !== 'phone' || PHONE_LINE.test(value))
+
 const oneLine = (v: string) => v.replace(/\s+/g, ' ').trim()
 
 export function composeDescription(p: BusinessProfile): string {
@@ -45,7 +55,7 @@ export function parseDescription(description: string | null | undefined): Busine
     const value = line.slice(LABELS[field].length + 2)
     // Пустое значение или лишние пробелы: такую строку писал не мастер, она
     // остаётся в свободном тексте как есть.
-    if (!value || value !== oneLine(value)) break
+    if (!value || value !== oneLine(value) || !fits(field, value)) break
     out[field] = value
     rest = end === -1 ? '' : rest.slice(end + 1)
     from = index + 1

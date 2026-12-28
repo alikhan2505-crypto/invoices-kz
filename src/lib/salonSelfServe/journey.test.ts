@@ -48,6 +48,21 @@ describe('loadJourneyFacts', () => {
     const f = await loadJourneyFacts(fake as unknown as SupabaseClient, { id: 's1', crm_org_id: 'org1', status: 'draft' }, 'u1')
     expect(f).toEqual({ hasSalon: true, bookingCount: 2, hasAgent: true, crmLinked: true, published: false })
   })
+  it('черновик мастера агентом не считается, запущенный и уже отвечающий считаются', async () => {
+    const fake = new FakeDb()
+    const hasAgent = async () => (await loadJourneyFacts(fake as unknown as SupabaseClient, { id: 's1', crm_org_id: null, status: 'draft' }, 'u1')).hasAgent
+    const row = { id: 'a1', user_id: 'u1', salon_site_id: 's1', is_enabled: false, launched_at: null as string | null }
+    fake.tables.ai_agents = [row]
+    expect(await hasAgent()).toBe(false)
+    // Второй агент того же салона запущен: порядок строк не важен.
+    fake.tables.ai_agents = [row, { ...row, id: 'a2', launched_at: '2026-12-28T00:00:00Z' }]
+    expect(await hasAgent()).toBe(true)
+    // Старый агент без launched_at, но включён и с каналом: клиентам он отвечает.
+    fake.tables.ai_agents = [{ ...row, is_enabled: true }]
+    expect(await hasAgent()).toBe(false)
+    fake.tables.ai_agent_channel_connections = [{ agent_id: 'a1', channel: 'whatsapp', status: 'active' }]
+    expect(await hasAgent()).toBe(true)
+  })
   it('agent of another owner does not count', async () => {
     const fake = new FakeDb()
     fake.tables.ai_agents = [{ id: 'a2', user_id: 'u2', salon_site_id: 's1' }]

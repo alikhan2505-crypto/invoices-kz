@@ -26,9 +26,13 @@ describe('шаблоны', () => {
 
 describe('detectTemplate', () => {
   it('узнаёт каждый шаблон по полям агента', () => {
-    for (const k of TEMPLATE_KEYS) {
+    for (const k of ['shop', 'services', 'other'] as const) {
       expect(detectTemplate({ ...templateFields(k, false), salon_site_id: null })).toBe(k)
     }
+  })
+  it('без привязки салоном не считается: «Другое» с целью «собирать заявки» и магазин без города выглядят так же', () => {
+    expect(detectTemplate({ ...templateFields('salon', false), salon_site_id: null })).toBeNull()
+    expect(detectTemplate({ ...AGENT_TEMPLATES.other, goal: 'qualify_lead', salon_site_id: null })).toBeNull()
   })
   it('привязанный салон: всегда салон, даже если поля правили', () => {
     expect(detectTemplate({ tone: 'caring', goal: 'answer_questions', collect_fields: ['budget'], salon_site_id: 's1' })).toBe('salon')
@@ -78,6 +82,15 @@ describe('applyTemplate', () => {
   it('салон появился позже: цель «заявка» меняется на «запись»', () => {
     const row = { ...templateFields('salon', false), salon_site_id: null }
     expect(applyTemplate(row, 'salon', true)).toEqual({ goal: 'book_appointment' })
+  })
+  it('салон привязывают к черновику с правленым тоном: цель становится записью, тон остаётся', () => {
+    const row = { goal: 'qualify_lead', tone: 'caring', collect_fields: ['name', 'phone'], salon_site_id: null }
+    expect(applyTemplate(row, 'salon', true)).toEqual({ goal: 'book_appointment' })
+  })
+  it('с салона без планировщика на «Другое»: цель меняется, только если прошлый выбор известен', () => {
+    const row = { ...templateFields('salon', false), salon_site_id: null }
+    expect(applyTemplate(row, 'other', false, 'salon')).toEqual({ goal: 'answer_questions' })
+    expect(applyTemplate(row, 'other', false)).toEqual({})
   })
   it('уход с салона возвращает поля', () => {
     const row = { ...templateFields('salon', true), salon_site_id: 's1' }

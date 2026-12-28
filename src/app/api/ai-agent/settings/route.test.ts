@@ -40,9 +40,10 @@ beforeEach(() => {
   vi.stubEnv('SALON_SELF_SERVE_PUBLIC', '')
   vi.spyOn(console, 'error').mockImplementation(() => {})
   fake.tables.profiles = [
-    { id: 'u1', company_name: 'ИП Динара', phone: '87010000000', bin_iin: '1', iik: 'KZ1', bik: 'B', ...PRO },
+    { id: 'u1', company_name: 'ИП Динара', phone: '87010000000', bin_iin: '1', ...PRO },
     { id: 'u2', company_name: 'ТОО Клиент', ...PRO },
   ]
+  fake.tables.bank_accounts = [{ user_id: 'u2', iik: 'KZ2', bik: 'B2' }, { user_id: 'u1', iik: 'KZ1', bik: 'B1' }]
   fake.tables.salon_sites = [
     { id: 's-foreign', slug: 'foreign', owner_profile_id: 'u2', created_at: '000001', status: 'draft', crm_org_id: null, salon: { ...SALON, name: 'Чужой салон' } },
     { id: 's1', slug: 'dinara', owner_profile_id: 'u1', created_at: '000002', status: 'draft', crm_org_id: null, salon: SALON },
@@ -146,6 +147,16 @@ describe('POST draft с agentId: смена шаблона', () => {
     await post({ draft: true, agentId: 'a1', template: 'shop' })
     expect(fake.tables.ai_agent_flows).toHaveLength(1)
   })
+  it('с салона без планировщика на «Другое»: прошлый выбор присылает мастер', async () => {
+    fake.tables.salon_sites = []
+    draft()
+    await post({ draft: true, agentId: 'a1', template: 'salon' })
+    expect(agents()[0].goal).toBe('qualify_lead')
+    await post({ draft: true, agentId: 'a1', template: 'other', from: 'cafe' })
+    expect(agents()[0].goal).toBe('qualify_lead')
+    await post({ draft: true, agentId: 'a1', template: 'other', from: 'salon' })
+    expect(agents()[0].goal).toBe('answer_questions')
+  })
   it('поменянное в расширенных настройках не затирается', async () => {
     draft({ goal: 'qualify_lead', tone: 'caring', collect_fields: ['name', 'phone', 'city', 'Размер'] })
     await post({ draft: true, agentId: 'a1', template: 'services' })
@@ -184,15 +195,36 @@ describe('GET: данные для мастера', () => {
     expect(json).toMatchObject({
       wizard: true,
       agent: { template: 'salon', salonLinked: true },
-      salon: { name: 'Салон Динары', phone: '+77763555177', address: 'Алматы', hours: '10:00-20:00', services: 2, masters: 2 },
-      prefill: { companyName: 'ИП Динара', phone: '87010000000', requisitesReady: true },
+      salon: { name: 'Салон Динары', phone: '+77763555177', address: '', hours: '10:00-20:00', services: 2, masters: 2 },
+      prefill: { companyName: 'ИП Динара', phone: '87010000000', requisites: 'ready' },
+      salonReadFailed: false,
     })
   })
+  it('адрес салона дополняется городом, если его там нет', async () => {
+    fake.tables.ai_agents = [{ id: 'a1', user_id: 'u1', ...ROW, salon_site_id: 's1' }]
+    const address = async (a: string) => { fake.tables.salon_sites[1].salon = { ...SALON, address: a }; return (await (await get('?agentId=a1')).json()).salon.address }
+    expect(await address('Абая 10')).toBe('Алматы, Абая 10')
+    expect(await address('г. Алматы, Абая 10')).toBe('г. Алматы, Абая 10')
+  })
+  it('реквизиты: нет БИН это профиль, нет счёта это банки', async () => {
+    fake.tables.ai_agents = [{ id: 'a1', user_id: 'u1', ...ROW }]
+    const requisites = async () => (await (await get('?agentId=a1')).json()).prefill.requisites
+    expect(await requisites()).toBe('ready')
+    fake.tables.bank_accounts[1].bik = ' '
+    expect(await requisites()).toBe('bank')
+    fake.tables.profiles[0].bin_iin = ''
+    expect(await requisites()).toBe('company')
+  })
+  it('связанный салон не прочитался: это не «салон пуст»', async () => {
+    h.salonError = true
+    fake.tables.ai_agents = [{ id: 'a1', user_id: 'u1', ...ROW, salon_site_id: 's1' }]
+    expect(await (await get('?agentId=a1')).json()).toMatchObject({ agent: { salonLinked: true }, salon: null, salonReadFailed: true })
+  })
   it('салон есть, но ещё не связан; реквизиты не заполнены', async () => {
-    fake.tables.profiles[0].iik = ''
+    fake.tables.bank_accounts = []
     fake.tables.ai_agents = [{ id: 'a1', user_id: 'u1', ...ROW }]
     const json = await (await get('?agentId=a1')).json()
-    expect(json).toMatchObject({ agent: { template: 'other', salonLinked: false }, salon: { services: 2 }, prefill: { requisitesReady: false } })
+    expect(json).toMatchObject({ agent: { template: 'other', salonLinked: false }, salon: { services: 2 }, prefill: { requisites: 'bank' } })
   })
   it('салон не прочитался: страница работает, салона нет', async () => {
     h.salonError = true

@@ -1,7 +1,8 @@
 // Шаблоны бизнеса для мастера /ai-agent/setup (28.12.2026, выбор основателя:
 // четыре сразу). Шаблон это не отдельная сущность в базе: он записывается в
 // обычные поля агента (цель, тон, какие данные собирать), а какой шаблон
-// выбран, видно по этим же полям (detectTemplate). Чистый модуль без сети.
+// выбран, видно по этим же полям (detectTemplate). Это догадка: по ней можно
+// показать карточку, но не привязывать салон и не менять цель. Чистый модуль без сети.
 
 export type TemplateKey = 'salon' | 'shop' | 'services' | 'other'
 export const TEMPLATE_KEYS: TemplateKey[] = ['salon', 'shop', 'services', 'other']
@@ -48,7 +49,9 @@ function matches(row: TemplateRow, f: TemplateFields): boolean {
 /** Какой шаблон стоит у агента. null: настройки не похожи ни на один. */
 export function detectTemplate(row: TemplateRow): TemplateKey | null {
   if (row.salon_site_id) return 'salon'
-  const exact = TEMPLATE_KEYS.find(k => matches(row, templateFields(k, false)))
+  // Салон без планировщика по полям не отличить от «Другого» с целью «собирать
+  // заявки», поэтому без привязки салоном не считаем: выбор помнит мастер.
+  const exact = TEMPLATE_KEYS.find(k => k !== 'salon' && matches(row, templateFields(k, false)))
   if (exact) return exact
   // Тон или цель поправили в расширенных настройках: магазин и услуги видно по
   // собираемым данным, у остальных они одинаковые и ничего не говорят.
@@ -58,12 +61,15 @@ export function detectTemplate(row: TemplateRow): TemplateKey | null {
 // Что записать в строку агента при выборе шаблона. Поле пишется, только если
 // сейчас в нём значение прошлого шаблона или колонки по умолчанию: всё, что
 // владелец поменял сам, остаётся. Название и описание не трогаются никогда.
-export function applyTemplate(row: TemplateRow, next: TemplateKey, salonLinked: boolean): TemplatePatch {
-  const prev = detectTemplate(row)
-  const known: TemplateFields[] = [COLUMN_DEFAULTS, ...(prev ? [templateFields(prev, true), templateFields(prev, false)] : [])]
+// picked: карточка, выбранная в мастере до этого (по полям её видно не всегда).
+export function applyTemplate(row: TemplateRow, next: TemplateKey, salonLinked: boolean, picked: TemplateKey | null = null): TemplatePatch {
+  const known: TemplateFields[] = [COLUMN_DEFAULTS]
+  for (const prev of [detectTemplate(row), picked]) if (prev) known.push(templateFields(prev, true), templateFields(prev, false))
   const target = templateFields(next, salonLinked)
   const patch: TemplatePatch = {}
-  if (row.goal !== target.goal && known.some(k => k.goal === row.goal)) patch.goal = target.goal
+  // Владелец сам связывает агента с салоном: заявка становится записью.
+  const linking = next === 'salon' && salonLinked && !row.salon_site_id && row.goal === SALON_GOAL_WITHOUT_PLANNER
+  if (row.goal !== target.goal && (linking || known.some(k => k.goal === row.goal))) patch.goal = target.goal
   if (row.tone !== target.tone && known.some(k => k.tone === row.tone)) patch.tone = target.tone
   if (!sameFields(row.collect_fields, target.collect_fields) && known.some(k => sameFields(row.collect_fields, k.collect_fields))) {
     patch.collect_fields = target.collect_fields

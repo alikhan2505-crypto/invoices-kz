@@ -63,7 +63,8 @@ async function loadOwnSalon(userId: string): Promise<SalonRef | null | 'error'> 
 }
 
 // Салон для мастера: уже связанный с агентом, иначе свой (его можно связать).
-async function loadWizardSalon(userId: string, linkedId: string | null): Promise<SalonRef | null> {
+// 'error' -- связанный салон не прочитался: это не «салон пуст».
+async function loadWizardSalon(userId: string, linkedId: string | null): Promise<SalonRef | null | 'error'> {
   if (linkedId) {
     try {
       const { data, error } = await supabase.from('salon_sites').select('id, salon').eq('id', linkedId).maybeSingle()
@@ -71,7 +72,7 @@ async function loadWizardSalon(userId: string, linkedId: string | null): Promise
       if (data) return data as SalonRef
     } catch (e: any) {
       console.error('ai-agent/settings: linked salon lookup failed:', e?.message || e)
-      return null
+      return 'error'
     }
   }
   const own = await loadOwnSalon(userId)
@@ -80,13 +81,27 @@ async function loadWizardSalon(userId: string, linkedId: string | null): Promise
 
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 
+// Чего не хватает счёту от агента. Банк кабинет хранит в bank_accounts
+// (/profile/banks), название и БИН -- в профиле (/profile/requisites). Сбой
+// чтения -- не повод просить заполнить то, что, может быть, заполнено.
+async function missingRequisites(userId: string, owner: { company_name?: unknown; bin_iin?: unknown } | null): Promise<'ready' | 'company' | 'bank'> {
+  if (!text(owner?.company_name) || !text(owner?.bin_iin)) return 'company'
+  const { data, error } = await supabase.from('bank_accounts').select('iik, bik').eq('user_id', userId)
+  if (error) {
+    console.error('ai-agent/settings: bank accounts lookup failed:', error.message)
+    return 'ready'
+  }
+  return (data || []).some(b => text(b.iik) && text(b.bik)) ? 'ready' : 'bank'
+}
+
 // Чем мастер заполняет пустые поля шага «О вас»: салон из планировщика, иначе
 // название и телефон из профиля. Отдаётся только тем, кому открыт мастер.
 async function wizardExtras(userId: string, linkedSalonId: string | null) {
-  const [salonRef, { data: owner }] = await Promise.all([
+  const [found, { data: owner }] = await Promise.all([
     loadWizardSalon(userId, linkedSalonId),
-    supabase.from('profiles').select('company_name, phone, bin_iin, iik, bik').eq('id', userId).maybeSingle(),
+    supabase.from('profiles').select('company_name, phone, bin_iin').eq('id', userId).maybeSingle(),
   ])
+  const salonRef = found === 'error' ? null : found
   const salon = (salonRef?.salon && typeof salonRef.salon === 'object' ? salonRef.salon : {}) as Record<string, unknown>
   const city = text(salon.city)
   const address = text(salon.address)
@@ -94,15 +109,16 @@ async function wizardExtras(userId: string, linkedSalonId: string | null) {
     salon: salonRef ? {
       name: text(salon.name),
       phone: text(salon.phone),
-      address: address.toLowerCase().includes(city.toLowerCase()) ? address : [city, address].filter(Boolean).join(', '),
+      // Без улицы поле остаётся пустым: один город выглядел бы заполненным адресом.
+      address: !address || address.toLowerCase().includes(city.toLowerCase()) ? address : `${city}, ${address}`,
       hours: text(salon.workingHours),
       ...salonKnowledge(salon),
     } : null,
+    salonReadFailed: found === 'error',
     prefill: {
       companyName: text(owner?.company_name),
       phone: text(owner?.phone),
-      // Чего не хватает счёту от агента: он выставляется от этих реквизитов.
-      requisitesReady: [owner?.company_name, owner?.bin_iin, owner?.iik, owner?.bik].every(v => text(v).length > 0),
+      requisites: await missingRequisites(userId, owner),
     },
   }
 }
@@ -207,7 +223,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     wizard,
-    ...(extras ? { salon: extras.salon, prefill: extras.prefill } : {}),
+    ...(extras ? extras : {}),
     agent: agent ? {
       // Шаблон бизнеса (по полям агента) и связан ли салон -- только мастеру.
       ...(wizard ? { template: detectTemplate(agent), salonLinked: !!agent.salon_site_id } : {}),
@@ -268,7 +284,7 @@ export async function GET(req: NextRequest) {
 // «Запустить» (agents/[id]/launch).
 async function saveDraft(userId: string, body: Record<string, unknown>) {
   if (!(await canUseSetupWizard(supabase, userId))) return NextResponse.json({ error: 'admin_only' }, { status: 403 })
-  const { agentId, template } = body
+  const { agentId, template, from } = body
   if (!isTemplateKey(template)) return NextResponse.json({ error: 'invalid template' }, { status: 400 })
   if (agentId !== undefined && typeof agentId !== 'string') return NextResponse.json({ error: 'invalid agentId' }, { status: 400 })
 
@@ -304,7 +320,7 @@ async function saveDraft(userId: string, body: Record<string, unknown>) {
   // Уже связанный салон остаётся тем же (и при сбое чтения не отвязывается).
   const linkedId: string | null = agent.salon_site_id ?? null
   const salonId = template === 'salon' ? linkedId ?? ownSalon?.id ?? null : null
-  const patch = { ...applyTemplate(agent, template, !!salonId), ...(salonId !== linkedId ? { salon_site_id: salonId } : {}) }
+  const patch = { ...applyTemplate(agent, template, !!salonId, isTemplateKey(from) ? from : null), ...(salonId !== linkedId ? { salon_site_id: salonId } : {}) }
   let saved = { id: agent.id, name: agent.name, status: agent.status, is_enabled: agent.is_enabled }
   if (Object.keys(patch).length > 0) {
     // launched_at в условии: агент, запущенный в другой вкладке, не меняется.

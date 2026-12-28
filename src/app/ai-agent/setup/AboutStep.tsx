@@ -3,15 +3,15 @@ import type { MouseEvent, ReactNode, Ref } from 'react'
 import type { AiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
 import type { AiAgentFormsDict } from '@/lib/i18n/aiAgentForms'
 import type { TemplateKey } from '@/lib/aiAgent/agentTemplates'
-import type { BusinessProfile } from '@/lib/aiAgent/businessProfile'
+import { freeText, FIELD_LIMITS } from '@/lib/aiAgent/businessProfile'
 import { businessStepComplete, MIN_BUSINESS_DESCRIPTION_CHARS } from '@/lib/aiAgent/setupWizard'
 import { plannerPhoneInput } from '@/lib/planner/bookingForm'
+import type { AboutForm } from './aboutForm'
 import { CheckIcon, INPUT_CLS, LINK_CLS, PRIMARY_BTN, PRIMARY_STYLE, SECONDARY_BTN } from './wizardUi'
 
 // Шаг 2 «О вас»: название, телефон, адрес, часы и описание. Сохраняет и
 // переходит дальше SetupWizard, здесь только форма и подсказки под шаблон.
 
-export type AboutForm = BusinessProfile & { name: string }
 export type KaspiShop = { id: string; name: string; isActive: boolean }
 export type LeaveHandler = (e: MouseEvent<HTMLAnchorElement>, href: string) => void
 
@@ -35,8 +35,9 @@ export default function AboutStep({ headingRef, ...p }: {
   template: TemplateKey
   form: AboutForm
   onChange: (patch: Partial<AboutForm>) => void
-  // Связанный салон: сколько услуг и мастеров знает агент. null: не связан.
-  linkedSalon: { services: number; masters: number } | null
+  // Связанный салон: что агент знает из планировщика. null: не связан.
+  // readFailed: салон сейчас не прочитался, пустым его не называем.
+  linkedSalon: { services: number; masters: number; hours: string; readFailed: boolean } | null
   // Салона нет и владелец ещё не сказал «Продолжить без планировщика».
   askPlanner: boolean
   onSkipPlanner: () => void
@@ -88,8 +89,10 @@ export default function AboutStep({ headingRef, ...p }: {
   )
 
   // Описание обязательно, пока агенту неоткуда больше узнать о бизнесе.
-  const descOptional = !!p.shop || !!linkedSalon?.services
-  const descLen = form.text.trim().length
+  const salonKnown = !!linkedSalon && (linkedSalon.readFailed || linkedSalon.services > 0)
+  const descOptional = !!p.shop || salonKnown
+  // Та же мера, что у businessStepComplete: иначе счётчик уходил в минус.
+  const descLen = freeText(form.text).trim().length
   const enough = businessStepComplete(form.text, false)
 
   return (
@@ -101,9 +104,11 @@ export default function AboutStep({ headingRef, ...p }: {
           <span className="mt-1" style={{ color: 'var(--nav-success)' }}><CheckIcon /></span>
           <div className="min-w-0">
             <div className="text-sm font-semibold" style={textStyle}>{s.salonLinkedTitle}</div>
-            <p className="text-sm mt-0.5" style={{ color: 'var(--nav-text-secondary)' }}>
-              {linkedSalon.services > 0 ? s.salonLinkedCounts(linkedSalon.services, linkedSalon.masters) : s.salonLinkedEmpty}
-            </p>
+            {!linkedSalon.readFailed && (
+              <p className="text-sm mt-0.5" style={{ color: 'var(--nav-text-secondary)' }}>
+                {linkedSalon.services > 0 ? s.salonLinkedCounts(linkedSalon.services, linkedSalon.masters) : s.salonLinkedEmpty}
+              </p>
+            )}
             {link(p.hrefs.salonSettings, s.salonEditLink)}
           </div>
         </div>
@@ -146,21 +151,30 @@ export default function AboutStep({ headingRef, ...p }: {
               value={form.phone} onChange={e => onChange({ phone: plannerPhoneInput(e.target.value) })} />
           </Field>
           <Field label={s.addressLabel}>
-            <input className={INPUT_CLS} style={textStyle} maxLength={200} autoComplete="street-address" placeholder={s.addressPlaceholder}
+            <input className={INPUT_CLS} style={textStyle} maxLength={FIELD_LIMITS.address} autoComplete="street-address" placeholder={s.addressPlaceholder}
               value={form.address} onChange={e => onChange({ address: e.target.value })} />
           </Field>
-          <Field label={s.hoursLabel}>
-            <input className={INPUT_CLS} style={textStyle} maxLength={120} placeholder={s.hoursPlaceholder}
-              value={form.hours} onChange={e => onChange({ hours: e.target.value })} />
-          </Field>
+          {linkedSalon?.hours ? (
+            <div className="min-w-0">
+              <div className={LABEL_CLS} style={textStyle}>
+                {s.hoursLabel}<span className="font-normal" style={{ color: 'var(--nav-text-muted)' }}>{` (${s.hoursFromPlanner})`}</span>
+              </div>
+              <p className="sm:min-h-11 sm:flex sm:items-center text-sm break-words" style={textStyle}>{linkedSalon.hours}</p>
+            </div>
+          ) : !linkedSalon?.readFailed && (
+            <Field label={s.hoursLabel}>
+              <input className={INPUT_CLS} style={textStyle} maxLength={FIELD_LIMITS.hours} placeholder={s.hoursPlaceholder}
+                value={form.hours} onChange={e => onChange({ hours: e.target.value })} />
+            </Field>
+          )}
         </div>
         <div>
           <Field label={s.descLabel} hint={descOptional ? s.optional : undefined}>
             <textarea className={`${INPUT_CLS} min-h-[140px]`} style={textStyle} placeholder={s.descPlaceholder[template]} aria-describedby="setup-desc-hint"
               value={form.text} onChange={e => onChange({ text: e.target.value })} />
           </Field>
-          <div id="setup-desc-hint" className="text-sm mt-1" style={{ color: enough && !linkedSalon?.services ? 'var(--nav-success)' : 'var(--nav-text-muted)' }}>
-            {linkedSalon?.services ? s.descSalonHint : enough ? s.descEnough : descOptional ? null : s.descMore(MIN_BUSINESS_DESCRIPTION_CHARS - descLen)}
+          <div id="setup-desc-hint" className="text-sm mt-1" style={{ color: enough && !salonKnown ? 'var(--nav-success)' : 'var(--nav-text-muted)' }}>
+            {salonKnown ? s.descSalonHint : enough ? s.descEnough : descOptional ? null : s.descMore(MIN_BUSINESS_DESCRIPTION_CHARS - descLen)}
           </div>
           {/* Скринридеру только пересечение порога, а не каждое нажатие. */}
           {!descOptional && (
@@ -169,10 +183,13 @@ export default function AboutStep({ headingRef, ...p }: {
         </div>
       </div>
 
-      <div className="mt-3 text-sm" style={{ color: 'var(--nav-text-muted)' }}>
-        <p>{s.invoicesNote}</p>
-        {!p.requisitesReady && link(p.hrefs.requisites, s.invoicesFillLink)}
-      </div>
+      {/* Агент связанного салона записывает, а счета из диалога не выставляет. */}
+      {!linkedSalon && (
+        <div className="mt-3 text-sm" style={{ color: 'var(--nav-text-muted)' }}>
+          <p>{s.invoicesNote}</p>
+          {!p.requisitesReady && link(p.hrefs.requisites, s.invoicesFillLink)}
+        </div>
+      )}
 
       <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.saveError ? s.saveError : null}</div>
       <div className="flex items-center justify-between gap-3 mt-4">

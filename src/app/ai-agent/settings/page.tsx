@@ -241,6 +241,8 @@ export default function AiAgentSettings() {
   const [agentId, setAgentId] = useState<string | null>(null)
   // Черновик мастера: ещё не запущен, сверху плашка «Продолжить настройку».
   const [setupPending, setSetupPending] = useState(false)
+  // Мастер прислал ?template=salon (планировщика ещё нет): вернём ему же.
+  const [setupTemplate, setSetupTemplate] = useState('')
   const [connections, setConnections] = useState<AgentConnection[]>([])
   const [oauthNotice, setOauthNotice] = useState<'connected' | 'error' | null>(null)
   const [forbidden, setForbidden] = useState(false)
@@ -453,6 +455,7 @@ export default function AiAgentSettings() {
           return
         }
         setSetupPending(data.wizard === true && data.agent?.isDraft === true)
+        if (params.get('template') === 'salon') setSetupTemplate('&template=salon')
         // ?new=1 ignores the returned agent (it's just "most recent") and
         // keeps the form blank so save() CREATES -- only the suggested name
         // prefill is taken.
@@ -617,6 +620,8 @@ export default function AiAgentSettings() {
     }
     if (ok) {
       setStatusSaved(true)
+      // Включили здесь: агент запущен и отвечает, плашка черновика уже неправда.
+      if (next) setSetupPending(false)
       statusTimerRef.current = setTimeout(() => setStatusSaved(false), SAVED_FLASH_MS)
     } else {
       setIsEnabled(!next)
@@ -910,7 +915,7 @@ export default function AiAgentSettings() {
         {setupPending && agentId && (
           <div role="status" className="rounded-2xl p-4 mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2" style={{ background: 'var(--nav-accent-soft)' }}>
             <span className="text-sm min-w-0 flex-1 basis-56" style={{ color: 'var(--nav-text-primary)' }}>{sd.draftNotice}</span>
-            <Link href={`/ai-agent/setup?agent=${encodeURIComponent(agentId)}`}
+            <Link href={`/ai-agent/setup?agent=${encodeURIComponent(agentId)}${setupTemplate}`}
               className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-semibold"
               style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
               {sd.continueSetup}
