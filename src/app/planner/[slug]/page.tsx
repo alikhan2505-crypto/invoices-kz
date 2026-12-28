@@ -5,6 +5,10 @@ import QRCode from 'qrcode'
 import type { AnalyticsSummary } from '@/lib/planner/analytics'
 import { serviceKey } from '@/lib/salonCrm/price'
 import { supabase } from '@/lib/supabase'
+import {
+  buildDayColumns, defaultBookingTime, mastersForService, plannerPhoneInput, manualBookingPhone, type SalonRoster,
+} from '@/lib/planner/bookingForm'
+import './planner-form.css'
 
 type LoginState = { code: string; botUsername: string; qrDataUrl: string | null }
 
@@ -88,7 +92,13 @@ const STRINGS = {
     close: 'Закрыть',
     addBookingTitle: 'Добавить бронь',
     serviceLabel: 'Услуга',
-    masterOptional: 'Мастер (необязательно)',
+    chooseService: 'Выберите услугу',
+    masterLabel: 'Мастер',
+    anyMaster: 'Без мастера',
+    noMasterForService: 'Эту услугу пока не делает ни один мастер. Отметьте мастеров в настройках салона.',
+    dateLabel: 'Дата',
+    timeLabel: 'Время',
+    phoneIncomplete: 'Номер телефона: 10 цифр после +7',
     clientName: 'Имя клиента',
     clientPhone: 'Телефон клиента',
     saving: 'Сохраняю…',
@@ -171,7 +181,14 @@ const STRINGS = {
     close: 'Жабу',
     addBookingTitle: 'Жазылу қосу',
     serviceLabel: 'Қызмет',
-    masterOptional: 'Шебер (міндетті емес)',
+    // kk: 28.12 жаңа жолдар, вычитка основателя әлі жоқ (непроверено).
+    chooseService: 'Қызметті таңдаңыз',
+    masterLabel: 'Шебер',
+    anyMaster: 'Шебер көрсетілмеген',
+    noMasterForService: 'Бұл қызметті әзірге бірде-бір шебер орындамайды. Шеберлерді салон баптауларында белгілеңіз.',
+    dateLabel: 'Күні',
+    timeLabel: 'Уақыты',
+    phoneIncomplete: 'Телефон нөмірі: +7-ден кейін 10 цифр',
     clientName: 'Клиенттің аты',
     clientPhone: 'Клиенттің телефоны',
     saving: 'Сақталуда…',
@@ -410,38 +427,9 @@ function dayKey(iso: string) {
   return new Date(new Date(iso).getTime() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
+// Колонки таблицы дня: src/lib/planner/bookingForm.ts buildDayColumns (только мастера с записями
+// в этот день, каждый один раз; замечания основателя 28.12).
 type ColumnDef = { key: string; label: string; category: string | null }
-
-// Columns start from the salon's configured category->masters roster
-// (masterCategories, from GET /api/planner/bookings) so an empty column
-// still reads as "this master is free", not just "nobody booked yet" --
-// the whole point of a resource-calendar view. Any master in the flat
-// `masters` list but not assigned to a category gets its own uncategorized
-// column; any master_name a booking carries that isn't in `masters` at
-// all (legacy/ad-hoc data) does too; a trailing "unassigned" column only
-// when at least one booking that day actually has no master.
-function buildTimelineColumns(
-  masterCategories: { name: string; masters: string[] }[],
-  masters: string[],
-  dayBookings: Booking[],
-  lang: Lang,
-): ColumnDef[] {
-  const unassigned = t(lang, 'unassigned')
-  const categorized = new Set(masterCategories.flatMap(c => c.masters))
-  const uncategorized = masters.filter(m => !categorized.has(m))
-  const extra = Array.from(new Set(
-    dayBookings.map(b => b.master_name).filter((m): m is string => !!m && !masters.includes(m))
-  ))
-  const hasUnassigned = dayBookings.some(b => !b.master_name)
-
-  const columns: ColumnDef[] = []
-  for (const cat of masterCategories) {
-    for (const m of cat.masters) columns.push({ key: m, label: m, category: cat.name })
-  }
-  for (const m of [...uncategorized, ...extra]) columns.push({ key: m, label: m, category: null })
-  if (hasUnassigned) columns.push({ key: unassigned, label: unassigned, category: null })
-  return columns
-}
 
 // Consecutive columns sharing the same (non-null) category collapse into
 // one spanning header cell, matching the reference layout -- an
@@ -483,15 +471,15 @@ function CompactBookingCard({ booking: b, lang, onOpen }: { booking: Booking; la
 // manually-bordered div grid kept missing) basically for free, and
 // table-layout:fixed + an unset <col> per data column makes them share
 // the full available width evenly, however many there are.
-function DayTable({ dayBookings, masters, masterCategories, lang, onOpen }: {
+function DayTable({ dayBookings, roster, lang, onOpen }: {
   dayBookings: Booking[]
-  masters: string[]
-  masterCategories: { name: string; masters: string[] }[]
+  roster: SalonRoster
   lang: Lang
   onOpen: (b: Booking) => void
 }) {
-  const columns = buildTimelineColumns(masterCategories, masters, dayBookings, lang)
+  const columns = buildDayColumns(roster, dayBookings, t(lang, 'unassigned'))
   const runs = categoryRuns(columns)
+  const hasCategories = columns.some(c => c.category)
   const times = Array.from(new Set(dayBookings.map(b => fmtTime(b.starts_at, lang)))).sort()
   const cellMap = new Map<string, Booking[]>()
   for (const b of dayBookings) {
@@ -502,20 +490,23 @@ function DayTable({ dayBookings, masters, masterCategories, lang, onOpen }: {
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px]" style={{ tableLayout: 'fixed', borderCollapse: 'collapse' }}>
+      {/* Ширина по числу колонок: с одним мастером таблица не шире экрана телефона. */}
+      <table className="w-full" style={{ tableLayout: 'fixed', borderCollapse: 'collapse', minWidth: 64 + columns.length * 140 }}>
         <colgroup>
           <col style={{ width: 64 }} />
           {columns.map(col => <col key={col.key} />)}
         </colgroup>
         <thead>
-          <tr>
-            <th className="plnr-border border" />
-            {runs.map((run, i) => (
-              <th key={i} colSpan={run.span} className="plnr-border border text-xs font-semibold plnr-text-2 px-2 py-1 truncate">
-                {run.category || ' '}
-              </th>
-            ))}
-          </tr>
+          {hasCategories && (
+            <tr>
+              <th className="plnr-border border" />
+              {runs.map((run, i) => (
+                <th key={i} colSpan={run.span} className="plnr-border border text-xs font-semibold plnr-text-2 px-2 py-1 truncate">
+                  {run.category || ' '}
+                </th>
+              ))}
+            </tr>
+          )}
           <tr>
             <th className="plnr-border border" />
             {columns.map(col => (
@@ -853,6 +844,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [services, setServices] = useState<string[]>([])
   const [masters, setMasters] = useState<string[]>([])
   const [masterCategories, setMasterCategories] = useState<{ name: string; masters: string[] }[]>([])
   const [crmLinked, setCrmLinked] = useState(false)
@@ -867,7 +859,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [showAddForm, setShowAddForm] = useState(false)
   const [messageFor, setMessageFor] = useState<Booking | null>(null)
-  const [rescheduleFor, setRescheduleFor] = useState<string | null>(null)
+  const [rescheduleFor, setRescheduleFor] = useState<Booking | null>(null)
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
   const todayKey = dayKey(new Date().toISOString())
   const [selectedDateKey, setSelectedDateKey] = useState(todayKey)
@@ -920,6 +912,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
     if (bookingsRes.ok) {
       const data = await bookingsRes.json()
       setBookings(data.bookings)
+      setServices(data.services || [])
       setMasters(data.masters || [])
       setMasterCategories(data.masterCategories || [])
       setCrmLinked(Boolean(data.crmLinked))
@@ -1016,6 +1009,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
     byDay.get(k)!.push(b)
   }
   const selectedBookings = byDay.get(selectedDateKey) || []
+  const roster: SalonRoster = { services, masters, masterCategories }
 
   return (
     <main className="planner-shell plnr-page min-h-screen" data-planner-theme={theme}>
@@ -1213,8 +1207,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
                   ) : (
                     <DayTable
                       dayBookings={selectedBookings}
-                      masters={masters}
-                      masterCategories={masterCategories}
+                      roster={roster}
                       lang={lang}
                       onOpen={setSelectedBooking}
                     />
@@ -1242,7 +1235,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
           lang={lang}
           onClose={() => setSelectedBooking(null)}
           onMessage={selectedBooking.conversation_id ? () => { setMessageFor(selectedBooking); setSelectedBooking(null) } : null}
-          onReschedule={() => { setRescheduleFor(selectedBooking.id); setSelectedBooking(null) }}
+          onReschedule={() => { setRescheduleFor(selectedBooking); setSelectedBooking(null) }}
           onCancel={() => { setSelectedBooking(null); void cancelBooking(selectedBooking.id) }}
         />
       )}
@@ -1250,13 +1243,19 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
         <ClientProfileModal client={selectedClient} lang={lang} onClose={() => setSelectedClient(null)} />
       )}
       {showAddForm && (
-        <AddBookingModal lang={lang} onClose={() => setShowAddForm(false)} onSaved={() => { setShowAddForm(false); void load() }} />
+        <AddBookingModal
+          lang={lang}
+          roster={roster}
+          initialDate={selectedDateKey}
+          onClose={() => setShowAddForm(false)}
+          onSaved={() => { setShowAddForm(false); void load() }}
+        />
       )}
       {messageFor && (
         <MessageModal booking={messageFor} lang={lang} onClose={() => setMessageFor(null)} onSent={() => setMessageFor(null)} />
       )}
       {rescheduleFor && (
-        <RescheduleModal bookingId={rescheduleFor} lang={lang} onClose={() => setRescheduleFor(null)} onSaved={() => { setRescheduleFor(null); void load() }} />
+        <RescheduleModal booking={rescheduleFor} lang={lang} onClose={() => setRescheduleFor(null)} onSaved={() => { setRescheduleFor(null); void load() }} />
       )}
     </main>
   )
@@ -1265,7 +1264,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
 function ModalShell({ title, lang, onClose, children }: { title: string; lang: Lang; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50" onClick={onClose}>
-      <div className="plnr-card rounded-xl p-5 w-full max-w-sm space-y-3" onClick={e => e.stopPropagation()}>
+      <div className="plnr-card rounded-xl p-5 w-full max-w-sm space-y-3 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="font-medium">{title}</h3>
           {/* 44x44 tap target per DESIGN.md's icon-action-button rule --
@@ -1287,25 +1286,72 @@ function ModalShell({ title, lang, onClose, children }: { title: string; lang: L
   )
 }
 
-const inputClass = 'plnr-input w-full border rounded-lg px-3 py-2 text-sm'
+// 16 px на телефоне: iOS Safari приближает страницу при фокусе на поле мельче 16 px (замечание 1).
+const inputClass = 'plnr-input w-full min-w-0 min-h-11 border rounded-lg px-3 py-2 text-base sm:text-sm'
+const fieldLabelClass = 'block text-xs font-medium plnr-text-2 mb-1'
 
-function AddBookingModal({ lang, onClose, onSaved }: { lang: Lang; onClose: () => void; onSaved: () => void }) {
+// Дата и время с подписями и уже заполнены: на iPhone пустое поле даты рисуется пустой
+// плашкой без подсказки, и основатель не видел, куда нажать (замечание 4).
+function DateTimeFields({ lang, date, time, onDate, onTime, idPrefix }: {
+  lang: Lang
+  date: string
+  time: string
+  onDate: (v: string) => void
+  onTime: (v: string) => void
+  idPrefix: string
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <div className="min-w-0">
+        <label htmlFor={`${idPrefix}-date`} className={fieldLabelClass}>{t(lang, 'dateLabel')}</label>
+        <input id={`${idPrefix}-date`} type="date" value={date} onChange={e => onDate(e.target.value)} className={`${inputClass} plnr-datetime`} />
+      </div>
+      <div className="min-w-0">
+        <label htmlFor={`${idPrefix}-time`} className={fieldLabelClass}>{t(lang, 'timeLabel')}</label>
+        <input id={`${idPrefix}-time`} type="time" value={time} onChange={e => onTime(e.target.value)} className={`${inputClass} plnr-datetime`} />
+      </div>
+    </div>
+  )
+}
+
+function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
+  lang: Lang
+  roster: SalonRoster
+  initialDate: string
+  onClose: () => void
+  onSaved: () => void
+}) {
+  // Услуга и мастер из списка салона (замечания 2 и 3). Салон без списка услуг (старые салоны
+  // админа) по-прежнему вписывает услугу текстом.
+  const hasServiceList = roster.services.length > 0
   const [serviceName, setServiceName] = useState('')
   const [masterName, setMasterName] = useState('')
-  const [date, setDate] = useState('')
-  const [time, setTime] = useState('')
+  const [date, setDate] = useState(initialDate)
+  const [time, setTime] = useState(() => defaultBookingTime(initialDate, Date.now()))
   const [clientName, setClientName] = useState('')
   const [clientPhone, setClientPhone] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const masterOptions = hasServiceList ? mastersForService(roster, serviceName) : roster.masters
+  const noMasterForService = hasServiceList && !!serviceName && roster.masters.length > 0 && masterOptions.length === 0
+
+  function chooseService(v: string) {
+    setServiceName(v)
+    const options = mastersForService(roster, v)
+    // Один мастер на услугу: выбираем его сразу; прежний выбор, который эту услугу не делает, сбрасываем.
+    setMasterName(prev => (options.length === 1 ? options[0] : options.includes(prev) ? prev : ''))
+  }
+
   async function save() {
-    setSaving(true)
     setError(null)
+    const phone = manualBookingPhone(clientPhone)
+    if ('error' in phone) { setError(t(lang, 'phoneIncomplete')); return }
+    setSaving(true)
     const res = await fetch('/api/planner/bookings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceName, masterName, date, time, clientName, clientPhone }),
+      body: JSON.stringify({ serviceName, masterName, date, time, clientName, clientPhone: phone.phone ?? '' }),
     })
     const data = await res.json().catch(() => ({}))
     setSaving(false)
@@ -1315,20 +1361,58 @@ function AddBookingModal({ lang, onClose, onSaved }: { lang: Lang; onClose: () =
 
   return (
     <ModalShell title={t(lang, 'addBookingTitle')} lang={lang} onClose={onClose}>
-      <div className="space-y-2">
-        <input value={serviceName} onChange={e => setServiceName(e.target.value)} placeholder={t(lang, 'serviceLabel')} className={inputClass} />
-        <input value={masterName} onChange={e => setMasterName(e.target.value)} placeholder={t(lang, 'masterOptional')} className={inputClass} />
-        <div className="flex gap-2">
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass} />
-          <input type="time" value={time} onChange={e => setTime(e.target.value)} className={inputClass} />
+      <div className="space-y-3">
+        <div>
+          <label htmlFor="add-service" className={fieldLabelClass}>{t(lang, 'serviceLabel')}</label>
+          {hasServiceList ? (
+            <select id="add-service" value={serviceName} onChange={e => chooseService(e.target.value)} className={inputClass}>
+              <option value="" disabled>{t(lang, 'chooseService')}</option>
+              {roster.services.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          ) : (
+            <input id="add-service" value={serviceName} onChange={e => setServiceName(e.target.value)} className={inputClass} />
+          )}
         </div>
-        <input value={clientName} onChange={e => setClientName(e.target.value)} placeholder={t(lang, 'clientName')} className={inputClass} />
-        <input value={clientPhone} onChange={e => setClientPhone(e.target.value)} placeholder={t(lang, 'clientPhone')} type="tel" inputMode="tel" autoComplete="off" className={inputClass} />
-        {error && <div className="text-sm text-red-400">{error}</div>}
+        {roster.masters.length > 0 && (
+          <div>
+            <label htmlFor="add-master" className={fieldLabelClass}>{t(lang, 'masterLabel')}</label>
+            <select
+              id="add-master"
+              value={masterName}
+              onChange={e => setMasterName(e.target.value)}
+              disabled={hasServiceList && !serviceName}
+              className={`${inputClass} disabled:opacity-50`}
+            >
+              <option value="">{t(lang, 'anyMaster')}</option>
+              {masterOptions.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+            {noMasterForService && <p className="text-xs plnr-text-3 mt-1">{t(lang, 'noMasterForService')}</p>}
+          </div>
+        )}
+        <DateTimeFields lang={lang} date={date} time={time} onDate={setDate} onTime={setTime} idPrefix="add" />
+        <div>
+          <label htmlFor="add-client" className={fieldLabelClass}>{t(lang, 'clientName')}</label>
+          <input id="add-client" value={clientName} onChange={e => setClientName(e.target.value)} autoComplete="off" className={inputClass} />
+        </div>
+        <div>
+          <label htmlFor="add-phone" className={fieldLabelClass}>{t(lang, 'clientPhone')}</label>
+          <input
+            id="add-phone"
+            value={clientPhone}
+            onChange={e => setClientPhone(plannerPhoneInput(e.target.value))}
+            placeholder="+7 777 123 45 67"
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            spellCheck={false}
+            className={`${inputClass} tabular-nums`}
+          />
+        </div>
+        {error && <div role="alert" className="text-sm text-red-400">{error}</div>}
         <button
           disabled={saving || !serviceName.trim() || !date || !time}
           onClick={save}
-          className="w-full plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 text-sm font-medium"
+          className="w-full min-h-11 plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 text-sm font-medium"
         >
           {saving ? t(lang, 'saving') : t(lang, 'add')}
         </button>
@@ -1453,9 +1537,11 @@ function MessageModal({ booking, lang, onClose, onSent }: { booking: Booking; la
   )
 }
 
-function RescheduleModal({ bookingId, lang, onClose, onSaved }: { bookingId: string; lang: Lang; onClose: () => void; onSaved: () => void }) {
-  const [date, setDate] = useState('')
-  const [time, setTime] = useState('')
+function RescheduleModal({ booking, lang, onClose, onSaved }: { booking: Booking; lang: Lang; onClose: () => void; onSaved: () => void }) {
+  const bookingId = booking.id
+  // Поля сразу показывают текущие дату и время записи (по Алматы), а не пустые плашки.
+  const [date, setDate] = useState(() => dayKey(booking.starts_at))
+  const [time, setTime] = useState(() => new Date(new Date(booking.starts_at).getTime() + 5 * 60 * 60 * 1000).toISOString().slice(11, 16))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -1475,16 +1561,13 @@ function RescheduleModal({ bookingId, lang, onClose, onSaved }: { bookingId: str
 
   return (
     <ModalShell title={t(lang, 'rescheduleTitle')} lang={lang} onClose={onClose}>
-      <div className="space-y-2">
-        <div className="flex gap-2">
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass} />
-          <input type="time" value={time} onChange={e => setTime(e.target.value)} className={inputClass} />
-        </div>
-        {error && <div className="text-sm text-red-400">{error}</div>}
+      <div className="space-y-3">
+        <DateTimeFields lang={lang} date={date} time={time} onDate={setDate} onTime={setTime} idPrefix="move" />
+        {error && <div role="alert" className="text-sm text-red-400">{error}</div>}
         <button
           disabled={saving || !date || !time}
           onClick={save}
-          className="w-full plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 text-sm font-medium"
+          className="w-full min-h-11 plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 text-sm font-medium"
         >
           {saving ? t(lang, 'saving') : t(lang, 'reschedule')}
         </button>

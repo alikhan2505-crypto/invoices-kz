@@ -1,0 +1,29 @@
+/* Поля форм планировщика (/planner/[slug]): «Добавить бронь» и «Перенести».
+   Отдельный файл, а не globals.css: новый CSS-чанк не залипает в edge-кэше со старыми стилями.
+
+   Замечание основателя 28.12.2026 (iPhone, Safari): дата и время в форме не видны или тёмные.
+   1. Сайтовое правило `select { -webkit-text-fill-color: var(--field-ink) }` красит текст списка
+      почти чёрным при светлой ОС, а .planner-shell перекрывает это только у input и textarea.
+   2. При ручной тёмной теме сайта `[data-theme="dark"] input` с !important перекрашивает поля
+      планировщика в цвета сайта, хотя у планировщика своя тема.
+   3. Значение даты и времени в WebKit рисуется во внутреннем элементе; задаём ему цвет явно. */
+.planner-shell .plnr-input {
+  background-color: var(--p-card-2) !important;
+  border-color: var(--p-border) !important;
+  color: var(--p-text) !important;
+  -webkit-text-fill-color: var(--p-text) !important;
+}
+.planner-shell .plnr-input::placeholder {
+  color: var(--p-text-3) !important;
+  -webkit-text-fill-color: var(--p-text-3) !important;
+}
+.planner-shell select.plnr-input option {
+  background-color: var(--p-card);
+  color: var(--p-text);
+}
+.planner-shell .plnr-datetime::-webkit-date-and-time-value,
+.planner-shell .plnr-datetime::-webkit-datetime-edit {
+  color: var(--p-text);
+  -webkit-text-fill-color: var(--p-text);
+  text-align: left;
+}
