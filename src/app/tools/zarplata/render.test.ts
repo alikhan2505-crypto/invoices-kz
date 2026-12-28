@@ -3,14 +3,15 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TOOL_LANGS, formatTenge } from '@/lib/tools-i18n'
 import ZarplataTool from './ZarplataTool'
-import { zarplataDict } from './dict'
+import { zarplataDict, zarplataDictFor } from './dict'
+import type { NormsYear } from '@/lib/kzNorms'
 
 // Серверная отрисовка стартового состояния (300 000 ₸, из начисленной,
 // обычный работник, вычет включён): H1, интро, результат, FAQ и источники
 // должны быть в HTML сразу, без браузера. Данные берутся из константной
 // таблицы SPEC (вектор V06), не из самой функции.
 
-const html = (lang: 'ru' | 'kk' | 'en') => renderToStaticMarkup(createElement(ZarplataTool, { lang }))
+const html = (lang: 'ru' | 'kk' | 'en', year: NormsYear = 2026) => renderToStaticMarkup(createElement(ZarplataTool, { lang, year }))
 const text = (markup: string) => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 
 describe('ZarplataTool server render', () => {
@@ -75,6 +76,27 @@ describe('ZarplataTool server render', () => {
       // Логотип (BrandWordmark) рисуется SVG со своими цветами: в проверку не входит.
       const markup = html(lang).replace(/<svg[\s\S]*?<\/svg>/g, '')
       expect(markup).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb\(|bg-gray|text-gray|border-gray/)
+    })
+  }
+})
+
+// Задача № 34: с 01.01.2027 страница передаёт год 2027. 300 000 ₸ по нормам 2027:
+// ОПВ 30 000, ВОСМС 6 000, база ИПН 123 210, ИПН 12 321, на руки 251 679,
+// ОПВР 4,5% = 13 500, СО 13 500, СН 15 840, ООСМС 9 000, стоимость 351 840.
+describe('ZarplataTool server render, 2027 norms', () => {
+  for (const lang of TOOL_LANGS) {
+    it(`${lang}: 2027 numbers, title and OPVR rate`, () => {
+      const markup = html(lang, 2027)
+      const t = zarplataDictFor(2027)[lang]
+      expect(markup).toContain(t.h1)
+      expect(t.h1).toContain('2027')
+      const plain = text(markup).replace(/[\u00a0\u202f]/g, ' ')
+      for (const v of [251_679, 30_000, 6_000, 12_321, 123_210, 13_500, 15_840, 9_000, 351_840, 4_693, 110_000, 140_790]) {
+        expect(plain, `${lang}: ${v}`).toContain(formatTenge(v).replace(/[\u00a0\u202f]/g, ' '))
+      }
+      expect(plain).toContain(lang === 'en' ? '4.5%' : '4,5%')
+      expect(plain).not.toMatch(/3[,.]5%/)
+      expect(text(markup)).not.toMatch(/\{\w+\}|undefined|NaN|\[object/)
     })
   }
 })

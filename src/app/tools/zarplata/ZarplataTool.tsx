@@ -4,22 +4,14 @@ import Link from 'next/link'
 import BrandWordmark from '@/components/BrandWordmark'
 import KkReviewNotice from '@/components/KkReviewNotice'
 import {
-  BASE_DEDUCTION,
-  CAP_20_MZP,
-  CAP_40_MZP,
-  CAP_50_MZP,
-  CAP_7_MZP,
-  IPN_THRESHOLD_YEAR,
   MAX_GROSS,
-  MRP_2026,
-  MZP_2026,
   PAYROLL_CATEGORIES,
-  SN_FLOOR_OBJECT,
-  SOCIAL_DEDUCTION,
   calculatePayroll,
   grossFromNet,
   minGrossReachingThreshold,
+  payrollNorms,
   type EmployerRegime,
+  type NormsYear,
   type PayrollCategory,
   type PayrollResult,
   type PayrollWarningCode,
@@ -30,7 +22,7 @@ import ToolLangSwitch from '@/lib/tools-i18n/ToolLangSwitch'
 import ToolCta from '@/lib/tools-i18n/ToolCta'
 import { logToolEvent } from '@/lib/tools-i18n/toolEvents'
 import { useToolView } from '@/lib/tools-i18n/useToolEvents'
-import { checkedDate, fill, SOURCE_LINKS, zarplataDict } from './dict'
+import { checkedDate, fill, sourceLinksFor, zarplataDictFor } from './dict'
 
 // Калькулятор зарплаты 2026, один и тот же для /tools/zarplata,
 // /tools/kk/zarplata и /tools/en/zarplata: язык приходит пропсом из page.tsx
@@ -39,6 +31,8 @@ import { checkedDate, fill, SOURCE_LINKS, zarplataDict } from './dict'
 // ввод, подпись строк и раскладка. Лимитов, квот и серверных роутов нет:
 // расчёт локальный, крючок это CTA внизу. Стартовое состояние считается в
 // useMemo и честно рендерится на сервере (без window в теле компонента).
+// Год норм (задача № 34) приходит пропсом: его считает серверная страница по
+// времени Алматы, чтобы сервер и браузер показали одни и те же суммы.
 
 const digits = (s: string) => s.replace(/\D/g, '')
 // Разряды пробелами прямо в поле: «300 000» читается, «300000» нет.
@@ -55,11 +49,24 @@ function isDisabledCategory(c: PayrollCategory) {
   return c === 'disabled12Indefinite' || c === 'disabled12Term' || c === 'disabled3'
 }
 
-export default function ZarplataTool({ lang }: { lang: ToolLang }) {
-  const t = zarplataDict[lang]
+export default function ZarplataTool({ lang, year }: { lang: ToolLang; year: NormsYear }) {
+  const t = zarplataDictFor(year)[lang]
   const chrome = TOOL_CHROME[lang]
   const sep = t.decimalSeparator
-  const date = checkedDate(lang)
+  const date = checkedDate(lang, year)
+  // Суммы года: те же имена, что у констант 2026 в payroll.ts, но из норм выбранного года.
+  const N = payrollNorms(year)
+  const MRP = N.mrp
+  const MZP = N.mzp
+  const BASE_DEDUCTION = N.baseDeduction
+  const IPN_THRESHOLD_YEAR = N.ipnThresholdYear
+  const SN_FLOOR_OBJECT = N.snFloorObject
+  const CAP_50_MZP = N.cap50
+  const CAP_20_MZP = N.cap20
+  const CAP_40_MZP = N.cap40
+  const CAP_7_MZP = N.cap7
+  const SOCIAL_DEDUCTION = N.socialDeduction
+  const SOURCE_LINKS = sourceLinksFor(year)
 
   const [mode, setMode] = useState<'gross' | 'net'>('gross')
   const [amount, setAmount] = useState('300000')
@@ -89,6 +96,7 @@ export default function ZarplataTool({ lang }: { lang: ToolLang }) {
       bornBefore1975: born1975,
       monthIndex: Number(month) || 1,
       priorTaxableCum: manual ? Number(prior) || 0 : undefined,
+      year,
     }
     if (mode === 'gross') {
       const r = calculatePayroll({ gross: n, ...o })
@@ -97,10 +105,10 @@ export default function ZarplataTool({ lang }: { lang: ToolLang }) {
     const rev = grossFromNet(n, o)
     if (rev.tooLarge || !rev.result || (rev.gross ?? 0) > MAX_GROSS) return { kind: 'tooLarge' }
     return { kind: 'ok', r: rev.result, warnings: rev.warnings, alternatives: rev.alternatives }
-  }, [amount, mode, category, baseDeduction, regime, hire, born1975, month, manual, prior])
+  }, [amount, mode, category, baseDeduction, regime, hire, born1975, month, manual, prior, year])
 
   // Подсказка у выбора месяца: с какой начисленной месяц вообще влияет на результат.
-  const monthFrom = useMemo(() => minGrossReachingThreshold({ category, baseDeduction }) ?? MAX_GROSS, [category, baseDeduction])
+  const monthFrom = useMemo(() => minGrossReachingThreshold({ category, baseDeduction, year }) ?? MAX_GROSS, [category, baseDeduction, year])
 
   const onChange = (fn: () => void) => {
     fn()
@@ -218,8 +226,8 @@ export default function ZarplataTool({ lang }: { lang: ToolLang }) {
       vosms: r.exempt.vosms ? t.exemptOsms : fill(t.exVosms, { base: m(r.bases.vosms), value: m(r.vosms), cap: m(CAP_20_MZP) }),
       ipn: fill(t.exIpn, { calc: ipnCalc, value: m(r.ipn), threshold: m(IPN_THRESHOLD_YEAR) }),
       base: baseText,
-      opvr: r.exempt.opvrBorn1975 ? t.exemptOpvr1975 : r.exempt.opvr ? t.exemptOpvr : fill(t.exOpvr, { base: m(r.bases.opvr), value: m(r.opvr), mzp: m(MZP_2026) }),
-      so: r.exempt.so ? t.exemptSo : fill(t.exSo, { base: m(r.bases.so), value: m(r.so), mzp: m(MZP_2026), cap: m(CAP_7_MZP) }),
+      opvr: r.exempt.opvrBorn1975 ? t.exemptOpvr1975 : r.exempt.opvr ? t.exemptOpvr : fill(t.exOpvr, { base: m(r.bases.opvr), value: m(r.opvr), mzp: m(MZP) }),
+      so: r.exempt.so ? t.exemptSo : fill(t.exSo, { base: m(r.bases.so), value: m(r.so), mzp: m(MZP), cap: m(CAP_7_MZP) }),
       sn:
         r.input.employerRegime === 'simplified'
           ? t.exSnSimple
@@ -297,7 +305,7 @@ export default function ZarplataTool({ lang }: { lang: ToolLang }) {
     // Тексты предупреждений собираются из кодов, числа берутся из констант и результата.
     const warningText = (code: PayrollWarningCode): string => {
       switch (code) {
-        case 'w1': return fill(r.gross < MZP_2026 ? (r.exempt.opvr ? t.w1NoOpvr : t.warnings.w1) : t.w1Base, { mzp: m(MZP_2026) })
+        case 'w1': return fill(r.gross < MZP ? (r.exempt.opvr ? t.w1NoOpvr : t.warnings.w1) : t.w1Base, { mzp: m(MZP) })
         case 'w4': return fill(r.exempt.opvr ? t.w4NoOpvr : t.warnings.w4, { cap50: m(CAP_50_MZP), cap20: m(CAP_20_MZP), cap40: m(CAP_40_MZP) })
         case 'w5': return fill(t.warnings.w5, { cap7: m(CAP_7_MZP) })
         case 'w6': return fill(t.warnings.w6, { floor: m(SN_FLOOR_OBJECT), value: m(r.sn) })
@@ -416,8 +424,8 @@ export default function ZarplataTool({ lang }: { lang: ToolLang }) {
   }
 
   const consts: Array<[string, number]> = [
-    [t.consts.mrp, MRP_2026],
-    [t.consts.mzp, MZP_2026],
+    [t.consts.mrp, MRP],
+    [t.consts.mzp, MZP],
     [t.consts.deduction, BASE_DEDUCTION],
     [t.consts.threshold, IPN_THRESHOLD_YEAR],
     [t.consts.cap50, CAP_50_MZP],
@@ -457,7 +465,7 @@ export default function ZarplataTool({ lang }: { lang: ToolLang }) {
           {t.h1}
         </h1>
         <p className="text-sm mb-6" style={{ color: 'var(--nav-text-secondary)' }}>
-          {fill(t.intro, { mrp: m(MRP_2026), mzp: m(MZP_2026), date })}
+          {fill(t.intro, { mrp: m(MRP), mzp: m(MZP), date })}
         </p>
 
         <div className="nav-glass rounded-2xl p-5 mb-4">

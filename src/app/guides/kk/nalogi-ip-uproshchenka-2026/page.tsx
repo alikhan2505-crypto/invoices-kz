@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import GuideShell from '../../GuideShell'
+import Norms2027Notice from '../../Norms2027Notice'
 import { getGuide, guideAlternates, guideMetaTitle } from '@/lib/guides'
 
 const guide = getGuide('nalogi-ip-uproshchenka-2026')!
@@ -28,6 +29,7 @@ export const metadata: Metadata = {
 export default function Page() {
   return (
     <GuideShell guide={guide} lang="kk">
+      <Norms2027Notice lang="kk" />
       <p className="lead">
         2026 жылғы 1 қаңтардан бастап жаңа Салық кодексі (18.07.2025 № 214-VIII) қолданыста, және оңайлатылған
         декларациядағы ЖК үшін ережелер айтарлықтай өзгерді. Бастысы: мөлшерлеме енді үйреншікті 3% орнына{' '}

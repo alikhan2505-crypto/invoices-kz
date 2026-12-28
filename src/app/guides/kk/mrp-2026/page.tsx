@@ -2,6 +2,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import GuideShell from '../../GuideShell'
+import Norms2027Notice from '../../Norms2027Notice'
 import { getGuide, guideAlternates, guideMetaTitle } from '@/lib/guides'
 import {
   MRP_2026,
@@ -44,6 +45,7 @@ export default function Page() {
   const checked = formatKkDate(MRP_CHECKED)
   return (
     <GuideShell guide={guide} lang="kk">
+      <Norms2027Notice lang="kk" />
       <p className="lead">
         Қысқаша жауап: 2026 жылға айлық есептік көрсеткіш (АЕК, орысша МРП) <strong>{formatTenge(MRP_2026)}</strong>.
         Мөлшерін 2025 жылғы 8 желтоқсандағы № 239-VIII «2026-2028 жылдарға арналған республикалық бюджет туралы» ҚР

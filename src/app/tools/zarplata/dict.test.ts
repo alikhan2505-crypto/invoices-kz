@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { toolMetadata, toolUrl, toolAlternates, toolFaqJsonLd, formatTenge, TOOL_LANGS } from '@/lib/tools-i18n'
 import { BASE_DEDUCTION, MRP_2026, PAYROLL_CHECKED, RATE_OOSMS, RATE_OPV, RATE_OPVR, RATE_SN, RATE_SO, RATE_VOSMS, calculatePayroll, ipnBaseZeroUpTo } from '@/lib/payroll'
-import { checkedDate, fill, SOURCE_LINKS, zarplataDict } from './dict'
+import { checkedDate, fill, SOURCE_LINKS, sourceLinksFor, zarplataDict, zarplataDictFor } from './dict'
 
 // Страховка языковых версий /tools/zarplata (схема: docs/tools-i18n-pattern.md).
 // Строки словаря, не функции: плейсхолдеры {name} раскрывает fill().
@@ -263,5 +263,75 @@ describe('zarplata dictionary', () => {
     expect(zarplataDict.ru.exemptOpv).toContain('По умолчанию не удерживается')
     expect(zarplataDict.en.guideLink).toBe('MRP and minimum wage in 2026 (ru)')
     expect(zarplataDict.en.warnings.w3).toContain("employee's request")
+  })
+})
+
+// Задача № 34: с 01.01.2027 калькулятор берёт нормы 2027 года (МРП 4 693, МЗП 110 000,
+// ОПВР 4,5%, закон о бюджете № 14-I ст. 8). Строки 2026 года не меняются.
+describe('zarplata dictionary by year', () => {
+  const d26 = zarplataDictFor(2026)
+  const d27 = zarplataDictFor(2027)
+
+  it('2026 is the current dictionary', () => {
+    expect(d26).toBe(zarplataDict)
+    expect(d26.ru.opvr).toBe('ОПВР 3,5%, пенсионные взносы работодателя')
+    expect(d26.ru.srcBudget).toBe('Закон РК о республиканском бюджете № 239-VIII: ст. 7 (МРП и МЗП на 2026 год)')
+    expect(sourceLinksFor(2026)).toEqual(SOURCE_LINKS)
+  })
+
+  it('2027 titles, OPVR rate and budget law follow the year', () => {
+    expect(toolMetadata('zarplata', 'ru', d27.ru.seo).title).toBe('Зарплата на руки 2027 РК: калькулятор ИПН, ОПВ, ВОСМС')
+    expect(d27.ru.h1).toBe('Калькулятор зарплаты в Казахстане на 2027 год')
+    expect(d27.ru.opvr).toBe('ОПВР 4,5%, пенсионные взносы работодателя')
+    expect(d27.kk.opvr).toBe('ЖМЗЖ 4,5%, жұмыс берушінің зейнетақы жарналары')
+    expect(d27.en.opvr).toBe('OPVR 4.5%, employer pension contributions')
+    expect(d27.ru.exOpvr.startsWith('{base} × 4,5% = {value}.')).toBe(true)
+    expect(d27.en.exOpvr.startsWith('{base} × 4.5% = {value}.')).toBe(true)
+    expect(d27.ru.consts.mrp).toBe('МРП на 2027 год')
+    expect(d27.kk.consts.mzp).toBe('2027 жылғы ЕТЖ')
+    expect(d27.ru.srcBudget).toBe('Закон РК о республиканском бюджете № 14-I: ст. 8 (МРП и МЗП на 2027 год)')
+    expect(d27.kk.srcBudget).toBe('Республикалық бюджет туралы № 14-I ҚР Заңы: 8-бап (2027 жылға АЕК және ЕТЖ)')
+    expect(d27.en.srcBudget).toBe('Law of Kazakhstan on the republican budget No. 14-I: art. 8 (MRP and minimum wage for 2027)')
+    expect(sourceLinksFor(2027).budget).toBe('https://adilet.zan.kz/rus/docs/Z2600000014')
+    expect(sourceLinksFor(2027).nk).toBe(SOURCE_LINKS.nk)
+  })
+
+  it('2027 FAQ numbers come from the 2027 calculation', () => {
+    const r = calculatePayroll({ gross: 300_000, year: 2027 })
+    expect([r.opv, r.vosms, r.ipnDetail.base, r.ipn, r.net]).toEqual([30_000, 6_000, 123_210, 12_321, 251_679])
+    for (const lang of TOOL_LANGS) {
+      const a = d27[lang].faq[0].a
+      for (const v of [r.gross, r.opv, r.vosms, r.ipnDetail.base, r.ipn, r.net, 140_790]) {
+        expect(a, `${lang}: ${v}`).toContain(formatTenge(v))
+      }
+      expect(d27[lang].faq[1].a).toContain(formatTenge(ipnBaseZeroUpTo({ year: 2027 })))
+      expect(d27[lang].faq[2].a, lang).toContain(formatTenge(4_693))
+      expect(d27[lang].faq[2].a, lang).toContain(lang === 'en' ? '4.5%' : '4,5%')
+    }
+    expect(d27.ru.faq[0].q).toBe('Как рассчитать зарплату на руки в 2027 году?')
+  })
+
+  it('2027 keeps the same keys and placeholders, and no 2026 rate is left', () => {
+    const ru26 = new Map(leaves(d26.ru))
+    for (const lang of TOOL_LANGS) {
+      const l27 = leaves(d27[lang])
+      expect(l27.map(([p]) => p)).toEqual(leaves(d26[lang]).map(([p]) => p))
+      for (const [path, text] of l27) {
+        if (lang === 'ru') expect(placeholders(text), path).toEqual(placeholders(ru26.get(path) ?? ''))
+        expect(text, `${lang} ${path}`).not.toMatch(/3[,.]5%|239-VIII/)
+      }
+      // 2026 остаётся только в ссылке на гайд «МРП 2026» и во фразе про вычет многодетным в кодексе 2026 года.
+      const rest = flatten(d27[lang])
+        .replace(/mrp-2026/g, '')
+        .replace(/МРП и МЗП в 2026 году|2026 жылғы АЕК және ЕТЖ|MRP and minimum wage in 2026/g, '')
+        .replace(/Налоговом кодексе 2026 года|2026 жылғы Салық кодексінде|The 2026 Tax Code has no deduction/g, '')
+      expect(rest, lang).not.toContain('2026')
+    }
+  })
+
+  it('checked date: 28.12.2026 for the 2027 norms', () => {
+    expect(checkedDate('ru', 2027)).toBe('28.12.2026')
+    expect(checkedDate('en', 2027)).toBe('2026-12-28')
+    expect(checkedDate('ru')).toBe(checkedDate('ru', 2026))
   })
 })

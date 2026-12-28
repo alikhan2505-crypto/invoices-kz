@@ -23,6 +23,7 @@ import {
   grossFromNet,
   ipnBaseZeroUpTo,
   minGrossReachingThreshold,
+  payrollNorms,
   type EmployerRegime,
   type PayrollCategory,
   type PayrollInput,
@@ -857,5 +858,121 @@ describe('payroll: properties', () => {
         prev = ipn
       }
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 2027 (задача № 34): МРП 4 693, МЗП 110 000 (Закон № 14-I ст. 8), ОПВР 4,5% (ЕНПФ).
+// Цифры посчитаны вручную по тем же статьям, что и 2026; год по умолчанию 2026.
+// ---------------------------------------------------------------------------
+
+describe('payroll: нормы 2027 года', () => {
+  it('payrollNorms(2027): пороги и потолки от МРП 4 693 и МЗП 110 000', () => {
+    const n = payrollNorms(2027)
+    expect(n.mrp).toBe(4_693)
+    expect(n.mzp).toBe(110_000)
+    expect(n.baseDeduction).toBe(140_790)
+    expect(n.ipnThresholdYear).toBe(39_890_500)
+    expect(n.snFloorObject).toBe(65_702)
+    expect(n.cap50).toBe(5_500_000)
+    expect(n.cap7).toBe(770_000)
+    expect(n.cap20).toBe(2_200_000)
+    expect(n.cap40).toBe(4_400_000)
+    expect(n.floor1).toBe(110_000)
+    expect(n.snSoleFixed).toBe(4_693)
+    expect(n.socialDeduction.disabled3).toBe(882 * 4_693)
+    expect(n.rateOpvr).toEqual([45, 1000])
+  })
+
+  it('payrollNorms(2026) совпадает с прежними константами', () => {
+    const n = payrollNorms(2026)
+    expect(n.mrp).toBe(MRP_2026)
+    expect(n.mzp).toBe(MZP_2026)
+    expect(n.baseDeduction).toBe(BASE_DEDUCTION)
+    expect(n.ipnThresholdYear).toBe(IPN_THRESHOLD_YEAR)
+    expect(n.snFloorObject).toBe(SN_FLOOR_OBJECT)
+    expect(n.cap50).toBe(CAP_50_MZP)
+    expect(n.cap7).toBe(CAP_7_MZP)
+    expect(n.cap20).toBe(CAP_20_MZP)
+    expect(n.cap40).toBe(CAP_40_MZP)
+    expect(n.floor1).toBe(FLOOR_1_MZP)
+    expect(n.snSoleFixed).toBe(SN_SOLE_FIXED)
+    expect(n.socialDeduction).toEqual(SOCIAL_DEDUCTION)
+  })
+
+  it('300 000 в 2027: ИПН 12 321, на руки 251 679, ОПВР 13 500, стоимость 351 840', () => {
+    const r = calculatePayroll({ gross: 300_000, year: 2027 })
+    expect(r.input.year).toBe(2027)
+    expect(r.opv).toBe(30_000)
+    expect(r.vosms).toBe(6_000)
+    expect(r.ipnDetail.baseDeduction).toBe(140_790)
+    expect(r.ipnDetail.base).toBe(123_210)
+    expect(r.ipn).toBe(12_321)
+    expect(r.net).toBe(251_679)
+    expect(r.opvr).toBe(13_500)
+    expect(r.so).toBe(13_500)
+    expect(r.sn).toBe(15_840)
+    expect(r.oosms).toBe(9_000)
+    expect(r.employerCost).toBe(351_840)
+  })
+
+  it('год по умолчанию 2026: 300 000 даёт прежние суммы', () => {
+    const a = calculatePayroll({ gross: 300_000 })
+    const b = calculatePayroll({ gross: 300_000, year: 2026 })
+    expect(a.input.year).toBe(2026)
+    expect(a).toEqual(b)
+    expect(a.opvr).toBe(10_500)
+  })
+
+  it('ниже МЗП 2027 (100 000): ОПВР и СО от 110 000, предупреждение w1', () => {
+    const r = calculatePayroll({ gross: 100_000, year: 2027 })
+    expect(r.bases.opvr).toBe(110_000)
+    expect(r.opvr).toBe(4_950)
+    expect(r.bases.so).toBe(110_000)
+    expect(r.so).toBe(5_500)
+    expect(r.warnings).toContain('w1')
+    // в 2026 те же 100 000 выше МЗП 85 000 (но 100 000 - ОПВ 10 000 = 90 000 тоже выше)
+    expect(calculatePayroll({ gross: 100_000 }).warnings).not.toContain('w1')
+  })
+
+  it('потолки 2027 на 6 000 000', () => {
+    const r = calculatePayroll({ gross: 6_000_000, year: 2027 })
+    expect(r.opv).toBe(550_000)
+    expect(r.vosms).toBe(44_000)
+    expect(r.oosms).toBe(132_000)
+    expect(r.opvr).toBe(247_500)
+    expect(r.so).toBe(38_500)
+    expect(r.capped).toEqual({ opv: true, opvr: true, vosms: true, oosms: true })
+  })
+
+  it('СН 2027: пол 14 МРП = 65 702 и фиксированный 1 МРП у ИП', () => {
+    const floor = calculatePayroll({ gross: 50_000, year: 2027 })
+    expect(floor.snFloorApplied).toBe(true)
+    expect(floor.bases.sn).toBe(65_702)
+    expect(floor.sn).toBe(3_942)
+    const sole = calculatePayroll({ gross: 300_000, employerRegime: 'soleGeneral', year: 2027 })
+    expect(sole.sn).toBe(4_693)
+  })
+
+  it('обратный расчёт 2027 находит ту же начисленную', () => {
+    const rev = grossFromNet(251_679, { year: 2027 })
+    expect(rev.gross).toBe(300_000)
+    expect(rev.result?.input.year).toBe(2027)
+    // те же 251 679 на руки в 2026 дают другую начисленную
+    expect(grossFromNet(251_679).gross).not.toBe(300_000)
+  })
+
+  it('подсказки считают по году: база ИПН ноль и порог 15%', () => {
+    const zero27 = ipnBaseZeroUpTo({ year: 2027 })
+    expect(calculatePayroll({ gross: zero27, year: 2027 }).ipnDetail.baseBeforeSocial).toBe(0)
+    expect(calculatePayroll({ gross: zero27 + 1, year: 2027 }).ipnDetail.baseBeforeSocial).toBeGreaterThan(0)
+    expect(zero27).toBeGreaterThan(ipnBaseZeroUpTo())
+    const min27 = minGrossReachingThreshold({ year: 2027 })
+    expect(min27).not.toBeNull()
+    expect(min27!).toBeGreaterThan(minGrossReachingThreshold()!)
+    const f27 = firstGrossWithIpn({ year: 2027 })!
+    expect(f27).toBeGreaterThan(zero27)
+    expect(calculatePayroll({ gross: f27, year: 2027 }).ipn).toBeGreaterThanOrEqual(1)
+    expect(calculatePayroll({ gross: f27 - 1, year: 2027 }).ipn).toBe(0)
   })
 })

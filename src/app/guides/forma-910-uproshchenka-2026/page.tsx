@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import GuideShell from '../GuideShell'
+import Norms2027Notice from '../Norms2027Notice'
 import { getGuide, guideAlternates, guideMetaTitle } from '@/lib/guides'
 import {
   EXAMPLE_HALF_YEAR_INCOME,
@@ -77,6 +78,7 @@ export default function Page() {
   const rate = `${F910_BASE_RATE_PERCENT}%`
   return (
     <GuideShell guide={guide} lang="ru">
+      <Norms2027Notice lang="ru" variant="forma910" />
       <p className="lead">
         Короткий ответ: форму 910.00 ИП на упрощёнке сдаёт <strong>раз в полугодие</strong>, до 15 августа и до
         15 февраля, а налог {rate} платит до 25-го числа того же месяца. Ближайшая сдача: за II полугодие 2026

@@ -1,24 +1,34 @@
 import type { Metadata } from 'next'
 import { toolMetadata } from '@/lib/tools-i18n'
 import ToolJsonLd from '@/lib/tools-i18n/ToolJsonLd'
+import { normsYearAt } from '@/lib/kzNorms'
 import NalogiTool from './NalogiTool'
-import { nalogiDict, nalogiFaqJsonLd } from './dict'
+import { nalogiDictFor, nalogiFaqJsonLd } from './dict'
 
 // Языковая версия /tools/nalogi (ru). Серверная обёртка: metadata
 // (canonical + hreflang ru/kk/en), schema.org (WebApplication + FAQPage),
 // сам калькулятор — клиентский NalogiTool. Схема — docs/tools-i18n-pattern.md.
 const LANG = 'ru' as const
-const t = nalogiDict[LANG]
 
-export const metadata: Metadata = toolMetadata('nalogi', LANG, t.seo)
+// Год норм (задача № 34): страница статическая и пересобирается раз в час (ISR),
+// год берётся по времени Алматы при сборке. 1 января калькулятор сам переходит
+// на нормы нового года без деплоя. Год уходит в клиентский компонент пропсом,
+// чтобы сервер и браузер показали одно и то же.
+export const revalidate = 3600
+
+export function generateMetadata(): Metadata {
+  return toolMetadata('nalogi', LANG, nalogiDictFor(normsYearAt(new Date()))[LANG].seo)
+}
 
 export default function Page() {
+  const year = normsYearAt(new Date())
+  const t = nalogiDictFor(year)[LANG]
   return (
     <>
       <ToolJsonLd slug="nalogi" lang={LANG} name={t.h1} description={t.seo.description} />
       {/* Строка из своего словаря, '<' уже экранирован в nalogiFaqJsonLd. */}
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: nalogiFaqJsonLd(LANG) }} />
-      <NalogiTool lang={LANG} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: nalogiFaqJsonLd(LANG, year) }} />
+      <NalogiTool lang={LANG} year={year} />
     </>
   )
 }

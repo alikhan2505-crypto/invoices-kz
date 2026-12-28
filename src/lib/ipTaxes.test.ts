@@ -175,3 +175,54 @@ describe('calculateIpTaxes: ГФСС по умолчанию и вариант �
     expect(r.contributionsLaw).toBe(30_000 + 15_000 + 5_950)
   })
 })
+
+// 2027: МЗП 110 000 (Закон № 14-I ст. 8), ОПВР 4,5% (ЕНПФ), ВОСМС 5% от 1,4 МЗП = 7 700.
+describe('calculateIpTaxes: нормы 2027 года', () => {
+  it('минимальная база 2027: ОПВ 11 000 + ОПВР 4 950 + СО 5 500 + ВОСМС 7 700 = 29 150', () => {
+    const r = calculateIpTaxes({ monthlyIncome: 0, contributionBase: 110_000, bornBefore1975: false, taxRatePercent: 4, year: 2027 })
+    expect(r.pensionBase).toBe(110_000)
+    expect(r.opv).toBe(11_000)
+    expect(r.opvr).toBe(4_950)
+    expect(r.so).toBe(5_500)
+    expect(r.soLaw).toBe(5_500)
+    expect(r.vosms).toBe(7_700)
+    expect(r.contributionsMonthly).toBe(29_150)
+  })
+
+  it('та же минимальная база в 2026 по-прежнему 21 675 (год по умолчанию 2026)', () => {
+    const r = calculateIpTaxes({ monthlyIncome: 0, contributionBase: 85_000, bornBefore1975: false, taxRatePercent: 4 })
+    expect(r.contributionsMonthly).toBe(21_675)
+    const explicit = calculateIpTaxes({ monthlyIncome: 0, contributionBase: 85_000, bornBefore1975: false, taxRatePercent: 4, year: 2026 })
+    expect(explicit).toEqual(r)
+  })
+
+  it('база 85 000 в 2027 ниже МЗП и подтягивается к 110 000', () => {
+    const r = calculateIpTaxes({ monthlyIncome: 0, contributionBase: 85_000, bornBefore1975: false, taxRatePercent: 4, year: 2027 })
+    expect(r.pensionBase).toBe(110_000)
+    expect(r.contributionsMonthly).toBe(29_150)
+  })
+
+  it('коридоры 2027: СО не выше 5% от 7 МЗП (38 500), ОПВ не выше 10% от 50 МЗП (550 000)', () => {
+    const r = calculateIpTaxes({ monthlyIncome: 0, contributionBase: 10_000_000, bornBefore1975: false, taxRatePercent: 4, year: 2027 })
+    expect(r.so).toBe(38_500)
+    expect(r.soLaw).toBe(38_500)
+    expect(r.opv).toBe(550_000)
+    expect(r.opvr).toBe(247_500)
+  })
+
+  it('300 000 в 2027: ОПВР 13 500, СО 13 500, ВОСМС 7 700', () => {
+    const r = calculateIpTaxes({ monthlyIncome: 1_000_000, contributionBase: 300_000, bornBefore1975: false, taxRatePercent: 4, year: 2027 })
+    expect(r.opv).toBe(30_000)
+    expect(r.opvr).toBe(13_500)
+    expect(r.so).toBe(13_500)
+    expect(r.soLaw).toBe(15_000)
+    expect(r.vosms).toBe(7_700)
+    expect(r.contributionsMonthly).toBe(64_700)
+    expect(r.taxMonthly).toBe(40_000)
+  })
+
+  it('нулевой доход в 2027: только ВОСМС 7 700', () => {
+    const r = calculateIpTaxes({ monthlyIncome: 0, contributionBase: 0, bornBefore1975: false, taxRatePercent: 4, year: 2027 })
+    expect(r.contributionsMonthly).toBe(7_700)
+  })
+})

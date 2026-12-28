@@ -4,13 +4,14 @@ import Link from 'next/link'
 import BrandWordmark from '@/components/BrandWordmark'
 import KkReviewNotice from '@/components/KkReviewNotice'
 import { track } from '@vercel/analytics'
-import { calculateIpTaxes, MRP_2026, MZP_2026 } from '@/lib/ipTaxes'
+import { calculateIpTaxes } from '@/lib/ipTaxes'
+import { normsFor, opvrPercent, simplifiedIncomeLimit, vatRegistrationThreshold, type NormsYear } from '@/lib/kzNorms'
 import { formatTenge, isToolLocalized, toolLinkPath, toolsIndexPath, TOOL_CHROME, type ToolLang } from '@/lib/tools-i18n'
 import ToolLangSwitch from '@/lib/tools-i18n/ToolLangSwitch'
 import ToolCta from '@/lib/tools-i18n/ToolCta'
 import { logToolEvent } from '@/lib/tools-i18n/toolEvents'
 import { useToolView } from '@/lib/tools-i18n/useToolEvents'
-import { nalogiDict, type RichLine } from './dict'
+import { nalogiDictFor, type RichLine } from './dict'
 
 // Калькулятор налогов ИП на упрощёнке — 2026, один и тот же для
 // /tools/nalogi, /tools/kk/nalogi и /tools/en/nalogi: язык приходит пропсом
@@ -18,14 +19,13 @@ import { nalogiDict, type RichLine } from './dict'
 // docs/tools-i18n-pattern.md. Чистая логика и границы взносов живут в
 // src/lib/ipTaxes.ts (покрыто тестами); здесь только ввод и разбор. Лимита
 // нет: расчёт локальный и ничего не стоит, крючок — CTA.
+//
+// Год норм (задача № 34) тоже приходит пропсом: его считает серверная страница
+// по времени Алматы (normsYearAt), чтобы сервер и браузер показали одно и то же.
 
 const digits = (s: string) => s.replace(/\D/g, '')
 // Разряды пробелами прямо в поле: «1 000 000» читается, «10000000» — нет.
 const grouped = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-
-// Пороги из кодекса в тенге (МРП 2026 — 4 325 ₸).
-const SIMPLIFIED_LIMIT_YEAR = 600_000 * MRP_2026 // 2 595 000 000 ₸
-const VAT_THRESHOLD_YEAR = 10_000 * MRP_2026 // 43 250 000 ₸
 
 const RATES = ['2', '3', '4', '5', '6'] as const
 
@@ -33,11 +33,15 @@ function Rich({ line }: { line: RichLine }) {
   return <>{line.pre}<b>{line.b}</b>{line.post}</>
 }
 
-export default function NalogiTool({ lang }: { lang: ToolLang }) {
-  const t = nalogiDict[lang]
+export default function NalogiTool({ lang, year }: { lang: ToolLang; year: NormsYear }) {
+  const t = nalogiDictFor(year)[lang]
   const chrome = TOOL_CHROME[lang]
+  const MZP = normsFor(year).mzp
+  // Пороги из кодекса в тенге: 600 000 МРП и 10 000 МРП года.
+  const SIMPLIFIED_LIMIT_YEAR = simplifiedIncomeLimit(year)
+  const VAT_THRESHOLD_YEAR = vatRegistrationThreshold(year)
   const [income, setIncome] = useState('1000000')
-  const [base, setBase] = useState(String(MZP_2026))
+  const [base, setBase] = useState(String(MZP))
   const [before1975, setBefore1975] = useState(false)
   const [rate, setRate] = useState('4')
   const [touched, setTouched] = useState(false)
@@ -47,7 +51,8 @@ export default function NalogiTool({ lang }: { lang: ToolLang }) {
     contributionBase: Number(base) || 0,
     bornBefore1975: before1975,
     taxRatePercent: Number(rate) || 4,
-  }), [income, base, before1975, rate])
+    year,
+  }), [income, base, before1975, rate, year])
 
   const onChange = (fn: () => void) => { fn(); if (!touched) { setTouched(true); track('tool_nalogi_calc', { lang }) } }
 
@@ -66,9 +71,9 @@ export default function NalogiTool({ lang }: { lang: ToolLang }) {
   // выглядела ошибкой, когда введённая база вышла за коридор МЗП.
   const baseNum = Number(base) || 0
   const baseNotes: string[] = []
-  if (baseNum > 0 && baseNum < MZP_2026) baseNotes.push(t.baseRaisedToMin(formatTenge(MZP_2026)))
-  if (baseNum - r.opv > 7 * MZP_2026) baseNotes.push(t.baseSoCapped(formatTenge(7 * MZP_2026)))
-  if (baseNum > 50 * MZP_2026) baseNotes.push(t.basePensionCapped(formatTenge(50 * MZP_2026)))
+  if (baseNum > 0 && baseNum < MZP) baseNotes.push(t.baseRaisedToMin(formatTenge(MZP)))
+  if (baseNum - r.opv > 7 * MZP) baseNotes.push(t.baseSoCapped(formatTenge(7 * MZP)))
+  if (baseNum > 50 * MZP) baseNotes.push(t.basePensionCapped(formatTenge(50 * MZP)))
 
   const annual = (Number(income) || 0) * 12
   const thresholdWarning = annual > SIMPLIFIED_LIMIT_YEAR
@@ -108,14 +113,14 @@ export default function NalogiTool({ lang }: { lang: ToolLang }) {
     { key: 'opvr', label: t.opvrRow, value: r.opvr,
       formula: before1975 ? `0 — ${f.before1975}`
         : r.pensionBase === 0 ? `0 — ${f.noIncome}`
-        : `${formatTenge(r.pensionBase)} × ${pct(3.5)} = ${formatTenge(r.opvr)}${corridorNote(r.pensionBase, f.pensionCorridor)}` },
+        : `${formatTenge(r.pensionBase)} × ${pct(opvrPercent(year))} = ${formatTenge(r.opvr)}${corridorNote(r.pensionBase, f.pensionCorridor)}` },
     { key: 'so', label: t.soRow, value: r.so,
       formula: r.soBase === 0 ? `0 — ${f.noIncome}`
         : soAfterOpv === r.soBase
           ? `(${f.soAfterOpv(formatTenge(baseNum), formatTenge(r.opv))}) × ${pct(5)} = ${formatTenge(r.so)}`
           : `${formatTenge(r.soBase)} × ${pct(5)} = ${formatTenge(r.so)} (${f.soAfterOpv(formatTenge(baseNum), formatTenge(r.opv))} = ${formatTenge(soAfterOpv)}; ${f.soCorridor})` },
     { key: 'vosms', label: t.vosmsRow, value: r.vosms,
-      formula: `${String(1.4).replace('.', sep)} × ${formatTenge(MZP_2026)} × ${pct(5)} = ${formatTenge(r.vosms)} — ${f.fixed}` },
+      formula: `${String(1.4).replace('.', sep)} × ${formatTenge(MZP)} × ${pct(5)} = ${formatTenge(r.vosms)} — ${f.fixed}` },
   ]
   const contribFormula = `${[r.opv, r.opvr, r.so, r.vosms].map(v => formatTenge(v)).join(' + ')} = ${formatTenge(r.contributionsMonthly)}`
   const totalFormula = `${formatTenge(r.taxMonthly)} + ${formatTenge(r.contributionsMonthly)} = ${formatTenge(r.totalMonthly)}`
@@ -175,7 +180,7 @@ export default function NalogiTool({ lang }: { lang: ToolLang }) {
                 value={grouped(base)}
                 onChange={e => onChange(() => setBase(digits(e.target.value).slice(0, 12)))} />
               <div id="nalogi-base-hint" className={hint} style={{ color: 'var(--nav-text-muted)' }}>
-                {t.baseHint(formatTenge(MZP_2026))}
+                {t.baseHint(formatTenge(MZP))}
                 {baseNotes.map(note => (
                   <span key={note} className="block mt-0.5 ph-no-capture" style={{ color: 'var(--nav-text-secondary)' }}>{note}</span>
                 ))}
@@ -249,7 +254,7 @@ export default function NalogiTool({ lang }: { lang: ToolLang }) {
               ) : (
                 <p className="mb-2">{t.soNote.same}</p>
               )}
-              {baseNum > 7 * MZP_2026 && <p className="mb-2">{t.soNote.corridor}</p>}
+              {baseNum > 7 * MZP && <p className="mb-2">{t.soNote.corridor}</p>}
               <Link href={`${t.guideHref}#so-dva-sposoba`} hrefLang={lang === 'kk' ? 'kk' : 'ru'} style={{ color: 'var(--nav-accent)' }}>{t.soNote.more}</Link>
             </div>
           )}
