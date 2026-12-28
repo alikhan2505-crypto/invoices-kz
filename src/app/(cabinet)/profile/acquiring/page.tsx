@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
 import { getActivePlan } from '@/lib/plan'
+import { lapsedPaidPlan } from '@/lib/proGate'
 import { parseStatementFile, AcquiringParseError } from '@/lib/acquiringParse'
 import { findMatches, AcquiringMatch, OpenInvoice } from '@/lib/acquiringMatch'
 import { useLanguage } from '@/components/LanguageProvider'
@@ -379,6 +380,7 @@ export default function AcquiringPage() {
   )
 
   const ap = getActivePlan(profile)
+  const proLapsed = lapsedPaidPlan(profile) === 'pro'
   // ЭСФ и BCC — только для админов (15.10.2026). ЭСФ клиентам везде «Скоро»
   // (КГД ещё не выдал боевой доступ), а приложение BCC не одобрено банком
   // для продакшена — форма с логином/паролем ИС ЭСФ и кнопка «Подключить
@@ -614,7 +616,8 @@ export default function AcquiringPage() {
                 className={`${CARD_HOVER}`}
                 icon={<BankIcon />}
                 title={proGateText.title}
-                description={t.proLockedHint}
+                lapsed={proLapsed}
+                description={proLapsed ? proGateText.lapsedText : t.proLockedHint}
                 badge={t.proBadge}
               />
             )}

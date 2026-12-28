@@ -14,6 +14,7 @@ import Skeleton from '@/components/Skeleton'
 import { useAppDialog } from '@/components/AppDialog'
 import { SIGNED_DOCUMENTS_BUCKET } from '@/lib/signedDocuments'
 import { getActivePlan } from '@/lib/plan'
+import { lapsedPaidPlan } from '@/lib/proGate'
 
 type Contract = {
   id: string
@@ -91,6 +92,7 @@ export default function Contracts() {
   const [file, setFile] = useState<File | null>(null)
   // null — тариф ещё не загружен: подсказку «ЭЦП — на Про» не показываем заранее.
   const [canEcp, setCanEcp] = useState<boolean | null>(null)
+  const [proLapsed, setProLapsed] = useState(false)
 
   useEffect(() => { load() }, [])
 
@@ -105,6 +107,7 @@ export default function Contracts() {
     setContracts(c || [])
     // Хранить договоры можно на любом тарифе, а подписывать ЭЦП — только на Про.
     setCanEcp(getActivePlan(planProfile).canEcp)
+    setProLapsed(lapsedPaidPlan(planProfile) === 'pro')
 
     if (c && c.length > 0) {
       const { data: sigs } = await supabase
@@ -181,7 +184,7 @@ export default function Contracts() {
           />
 
           {canEcp === false && (
-            <ProGateBanner variant="note" className="mb-4" description={t.ecpProOnlyNote} />
+            <ProGateBanner variant="note" className="mb-4" lapsed={proLapsed} description={proLapsed ? t.ecpLapsedNote : t.ecpProOnlyNote} />
           )}
 
           {showForm && (

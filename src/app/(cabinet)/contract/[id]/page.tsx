@@ -10,6 +10,7 @@ import { ProGateBanner, useProGateText } from '@/components/ProGate'
 import Skeleton from '@/components/Skeleton'
 import { contractsDict } from '@/lib/i18n/contracts'
 import { getActivePlan } from '@/lib/plan'
+import { lapsedPaidPlan } from '@/lib/proGate'
 import SignatureSection from '@/components/SignatureSection'
 
 export default function ContractPage() {
@@ -82,6 +83,8 @@ export default function ContractPage() {
     </PageContainer>
   )
 
+  const proLapsed = lapsedPaidPlan(profile) === 'pro'
+
   return (
     <PageContainer>
       <PageHeader title={contract.title} backHref="/profile/contracts" />
@@ -128,8 +131,9 @@ export default function ContractPage() {
           className="flex-1"
           icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>}
           title={proGateText.title}
+          lapsed={proLapsed}
           badge={t.proBadge}
-          description={t.ecpProOnlyNote}
+          description={proLapsed ? t.ecpLapsedNote : t.ecpProOnlyNote}
         />
         </div>
         )}

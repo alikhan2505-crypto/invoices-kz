@@ -36,6 +36,7 @@ vi.mock('@/lib/supabase', () => ({
           created_at: '2026-10-15T10:00:00', knp: '859', public_token: 'x',
           services: [{ name: 'Услуга', qty: 1, price: 100, unit: 'шт', type: 'service' }],
         },
+        contracts: { id: 'c-1', title: 'Договор поставки', client_name: 'ТОО «Клиент»', created_at: '2026-10-15T10:00:00' },
         bank_accounts: { bank_name: 'Банк', iik: 'KZ1', bik: 'X', kbe: '19' },
       }
       const q: any = new Proxy({}, {
@@ -54,6 +55,10 @@ import Documents from './profile/documents/page'
 import Templates from './profile/templates/page'
 import InvoiceView from './invoice/[id]/page'
 import Upgrade from './upgrade/page'
+import Acquiring from './profile/acquiring/page'
+import Contracts from './profile/contracts/page'
+import Contract from './contract/[id]/page'
+import Signature from './profile/signature/page'
 
 const LAPSED = { id: 'u1', plan: 'pro', plan_expires_at: '2026-11-01T06:00:00', company_name: 'ТОО', bin_iin: '1' }
 const FREE = { id: 'u1', plan: 'free', plan_expires_at: null, company_name: 'ТОО', bin_iin: '1' }
@@ -184,5 +189,46 @@ describe('/upgrade', () => {
     await open(Upgrade, ACTIVE)
     expect(text()).toContain('У вас тариф Про до 01.01.2099')
     expect(text()).not.toContain('истёк')
+  })
+})
+
+// Функции уровня Про: сверка выписки (canAcquiring) и подпись договора ЭЦП (canEcp).
+describe.each([
+  ['Эквайринг', Acquiring, 'Тариф Про закончился. После продления функция снова откроется.', 'Доступно на тарифе Про'],
+  ['Договоры', Contracts, 'снова сможете подписывать документы ЭЦП', 'Подписание ЭЦП — на тарифе Про.'],
+  ['Договор', Contract, 'снова сможете подписывать документы ЭЦП', 'Подписание ЭЦП — на тарифе Про.'],
+] as const)('%s', (name, page, lapsedLine, freeLine) => {
+  const link = () => [...host.querySelectorAll('a')].find(a => a.getAttribute('href') === '/upgrade')
+  it('Про закончился: «Продлить Про»', async () => {
+    await open(page, LAPSED)
+    expect(link()?.textContent).toBe('Продлить Про')
+    expect(text()).toContain(lapsedLine)
+    if (name !== 'Договоры') expect(text()).toContain('Продлите Про')
+    expect(text()).not.toContain('Доступно на тарифе Про')
+    expect(text()).not.toContain('на тарифе Про.')
+  })
+  it('Бесплатный: прежний замок', async () => {
+    await open(page, FREE)
+    expect(link()?.textContent).toBe('Перейти к тарифам')
+    expect(text()).toContain(freeLine)
+    expect(text()).not.toContain('Продлит')
+  })
+  it('Базовый закончился: звать продлить Про нельзя', async () => {
+    await open(page, { ...LAPSED, plan: 'basic' })
+    expect(link()?.textContent).toBe('Перейти к тарифам')
+    expect(text()).not.toContain('Продлит')
+  })
+  it('Действующий Про: замка нет', async () => {
+    await open(page, ACTIVE)
+    expect(link()).toBeUndefined()
+  })
+})
+
+describe('Подпись и печать: хватает Базового', () => {
+  it('Про закончился: текст про Базовый, «Продлите Про» нет', async () => {
+    await open(Signature, LAPSED)
+    expect(text()).toContain('Подпись и печать появятся в счёте с тарифа Базовый.')
+    expect(text()).toContain('Перейти к тарифам')
+    expect(text()).not.toContain('Продлит')
   })
 })

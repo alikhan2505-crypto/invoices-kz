@@ -111,6 +111,17 @@ describe('ProGateBanner', () => {
     expect(html).not.toContain('flex items-center gap-3 mb-2')
   })
 
+  it('lapsed: заголовок карточки и ссылка «продлить», пояснение своё (№ 43)', () => {
+    const card = renderToStaticMarkup(createElement(ProGateBanner, { title: 'Доступно на тарифе Про', badge: 'Про', description: 'своё', lapsed: true }))
+    expect(card).toContain('Продлите Про')
+    expect(card).toContain('>Продлить Про</a>')
+    expect(card).toContain('своё')
+    expect(card).not.toContain('Доступно на тарифе Про')
+    const note = renderToStaticMarkup(createElement(ProGateBanner, { variant: 'note', description: 'своё', lapsed: true }))
+    expect(note).toContain('>Продлить Про</a>')
+    expect(note).not.toContain('Продлите Про')
+  })
+
   it('note: строка пояснения со ссылкой в конце, без карточки', () => {
     const html = renderToStaticMarkup(createElement(ProGateBanner, {
       variant: 'note', description: 'Подписание ЭЦП на тарифе Про.',

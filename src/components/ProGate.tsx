@@ -27,6 +27,7 @@ import { PLAN_PRICES } from '@/lib/plans/pricing'
 //     <ProGateBanner title={useProGateText().title} badge={t.proBadge} icon={<BankIcon />} />  -- карточка с кнопкой
 //     <ProGateBanner variant="note" description={t.ecpProOnlyNote} />                        -- строка со ссылкой
 //     icon -- значок слева от заголовка карточки (BankIcon и т.п.); description у карточки необязателен.
+//     lapsed -- как у <ProGate>. Только для функций уровня Про: где хватает Базового (signature), не ставить.
 //
 // Только отрисовка: кто и когда видит замок, решает страница. Ссылка обычная
 // (работает и в новой вкладке), префетч выключен: /upgrade тяжёлая страница.
@@ -101,6 +102,8 @@ export type ProGateBannerProps = {
   description?: React.ReactNode
   variant?: 'card' | 'note'
   title?: React.ReactNode
+  /** Про был и закончился: заголовок карточки и ссылка говорят «продлить». */
+  lapsed?: boolean
   badge?: string
   cta?: string
   href?: string
@@ -110,12 +113,13 @@ export type ProGateBannerProps = {
 }
 
 export function ProGateBanner({
-  description, variant = 'card', title, badge, cta, href = '/upgrade', icon, animate = true, className,
+  description, variant = 'card', title: ownTitle, lapsed, badge, cta, href = '/upgrade', icon, animate = true, className,
 }: ProGateBannerProps) {
   const words = useProGateText()
   const reduceMotion = !!useReducedMotion()
   const move = animate && !reduceMotion
-  const label = cta ?? words.cta
+  const label = cta ?? (lapsed ? words.lapsedCta : words.cta)
+  const title = lapsed ? words.lapsedTitle : ownTitle
 
   if (variant === 'note') {
     return (

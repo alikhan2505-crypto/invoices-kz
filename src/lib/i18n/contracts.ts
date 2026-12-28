@@ -39,6 +39,8 @@ export interface ContractsContent {
   proLockedHint: string
   goToPlansButton: string
   ecpProOnlyNote: string
+  // То же для того, у кого Про закончился. Слова те же, что ecpLapsedText на странице счёта.
+  ecpLapsedNote: string
 }
 
 export const contractsDict: Record<'ru' | 'kk' | 'en', ContractsContent> = {
@@ -83,6 +85,7 @@ export const contractsDict: Record<'ru' | 'kk' | 'en', ContractsContent> = {
     proLockedHint: 'Доступно на тарифе Про',
     goToPlansButton: 'Перейти к тарифам',
     ecpProOnlyNote: 'Подписание ЭЦП — на тарифе Про.',
+    ecpLapsedNote: 'Тариф Про закончился. После продления вы снова сможете подписывать документы ЭЦП.',
   },
   kk: {
     headerLabel: 'Шарттар',
@@ -125,6 +128,7 @@ export const contractsDict: Record<'ru' | 'kk' | 'en', ContractsContent> = {
     proLockedHint: 'Про тарифінде қолжетімді',
     goToPlansButton: 'Тарифтерге өту',
     ecpProOnlyNote: 'ЭЦҚ-мен қол қою — Про тарифінде.',
+    ecpLapsedNote: 'Про тарифі аяқталды. Ұзартқаннан кейін құжаттарға қайтадан ЭЦҚ қоя аласыз.', // kk не вычитан (№ 43)
   },
   en: {
     headerLabel: 'Contracts',
@@ -167,5 +171,6 @@ export const contractsDict: Record<'ru' | 'kk' | 'en', ContractsContent> = {
     proLockedHint: 'Available on the Pro plan',
     goToPlansButton: 'View plans',
     ecpProOnlyNote: 'Signing with a digital signature (ЭЦП) is on the Pro plan.',
+    ecpLapsedNote: 'Your Pro plan has ended. You can sign documents with ЭЦП again once you renew.',
   },
 }
