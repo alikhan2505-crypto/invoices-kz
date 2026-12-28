@@ -4,6 +4,9 @@ import { validateBookingInput, normalizeBookingToolInput, resolveAgainstList, ty
 import { createNotification } from '@/lib/notifications'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
 import { escapeHtml } from '@/lib/htmlEscape'
+import { DEFAULT_BOOKING_MINUTES, almatyHm, masterBusyMessage, minutesForService, type MasterConflict, type ServiceMinutes } from '@/lib/planner/bookingConflict'
+import { loadMasterConflict } from '@/lib/planner/bookingConflictDb'
+import { loadAgentSalonInfo } from './salonContext'
 
 // The create_booking_draft executor a salon-linked agent passes to
 // generateAiReply's bookingTool param -- one shared implementation,
@@ -19,7 +22,7 @@ export function buildBookingToolExecutor(
   supabase: SupabaseClient,
   agent: { id: string },
   conversationId: string,
-  salonInfo: { siteId: string; services: string[]; masters: string[] },
+  salonInfo: { siteId: string; services: string[]; masters: string[]; serviceMinutes?: ServiceMinutes },
 ) {
   return {
     execute: async (raw: BookingToolInput) => {
@@ -51,6 +54,21 @@ export function buildBookingToolExecutor(
       const serviceName = resolveAgainstList(validated.serviceName, salonInfo.services)
       const masterName = validated.masterName ? resolveAgainstList(validated.masterName, salonInfo.masters) : undefined
 
+      // Мастер в это время уже занят (находка основателя 28.12): черновик не создаём, модель получает
+      // ошибку с занятым интервалом и предлагает клиенту другое время.
+      const serviceMinutes = salonInfo.serviceMinutes || {}
+      const conflict = await loadMasterConflict(supabase, salonInfo.siteId, {
+        masterName: masterName ?? null,
+        startsAt: validated.startsAt,
+        minutes: minutesForService(serviceName, serviceMinutes) ?? DEFAULT_BOOKING_MINUTES,
+      }, serviceMinutes)
+      if (conflict) {
+        return {
+          outcome: 'draft_pending' as const,
+          error: `Это время занято: ${busyForModel(conflict)}. Черновик записи не создан. Предложи клиенту другое время или другого мастера.`,
+        }
+      }
+
       const draftId = await createBookingDraft(supabase, {
         agentId: agent.id,
         conversationId,
@@ -65,6 +83,11 @@ export function buildBookingToolExecutor(
       return { outcome: 'draft_pending' as const, draftId }
     },
   }
+}
+
+// Для модели без имени чужого клиента: занятый интервал мастера.
+function busyForModel(c: MasterConflict): string {
+  return `у мастера ${c.masterName} уже есть запись ${almatyHm(c.startsAt)}–${almatyHm(c.endsAt)}`
 }
 
 export async function createBookingDraft(supabase: SupabaseClient, args: {
@@ -143,7 +166,7 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
 export async function confirmBookingDraft(
   supabase: SupabaseClient,
   draftId: string,
-): Promise<{ ok: boolean; error?: string; bookingId?: string }> {
+): Promise<{ ok: boolean; error?: string; bookingId?: string; code?: 'master_busy'; conflict?: MasterConflict }> {
   const fail = async (msg: string) => {
     await supabase
       .from('ai_agent_booking_drafts')
@@ -165,6 +188,22 @@ export async function confirmBookingDraft(
 
     let bookingId: string | null = draft.booking_id
     if (!bookingId) {
+      // Пока черновик ждал, время мастера могли занять (ручная запись, другой черновик): подтверждать
+      // поверх нельзя (находка основателя 28.12). Черновик уходит в «ошибку» с понятной строкой:
+      // владелец переносит время в чате с клиентом или отклоняет.
+      const salonInfo = await loadAgentSalonInfo(supabase, draft.site_id)
+      const serviceMinutes = salonInfo?.serviceMinutes || {}
+      const minutes = draft.duration_minutes ?? minutesForService(draft.service_name, serviceMinutes)
+      const conflict = await loadMasterConflict(supabase, draft.site_id, {
+        masterName: draft.master_name,
+        startsAt: draft.starts_at,
+        minutes: minutes ?? DEFAULT_BOOKING_MINUTES,
+      }, serviceMinutes)
+      if (conflict) {
+        const failed = await fail(masterBusyMessage(conflict, 'ru'))
+        return { ...failed, code: 'master_busy' as const, conflict }
+      }
+
       const { data: booking, error: bookingError } = await supabase.from('salon_bookings').insert({
         site_id: draft.site_id,
         master_name: draft.master_name,
@@ -172,7 +211,7 @@ export async function confirmBookingDraft(
         client_name: draft.customer_name,
         client_phone: draft.customer_phone,
         starts_at: draft.starts_at,
-        duration_minutes: draft.duration_minutes,
+        duration_minutes: minutes,
         conversation_id: draft.conversation_id,
         source: 'ai_draft',
       }).select('id').single()

@@ -111,3 +111,41 @@ describe('POST /api/planner/bookings: услуга и мастер из спис
     expect((await get()).services).toEqual(['Маникюр', 'Педикюр', 'Окрашивание'])
   })
 })
+
+// Находка основателя 28.12: две записи к одному мастеру на одно время сервер принимал.
+describe('POST /api/planner/bookings: мастер занят', () => {
+  const kz = (hm: string) => new Date(`2026-12-30T${hm}:00+05:00`).toISOString()
+  const larisa15 = {
+    id: 'x1', site_id: 's1', master_name: 'Лариса', service_name: 'Маникюр', client_name: 'Салтанат',
+    starts_at: kz('15:00'), duration_minutes: null, status: 'confirmed',
+  }
+  beforeEach(() => {
+    h.salonInfo = { ...ROSTER, serviceMinutes: { 'маникюр': 90 } } as typeof h.salonInfo
+    fake.tables.salon_bookings = [{ ...larisa15 }]
+  })
+
+  it('пересечение с записью того же мастера: 409 master_busy с временем и клиентом, записи нет', async () => {
+    const r = await post({ ...base, time: '16:00' })
+    expect(r.status).toBe(409)
+    expect(r.json.code).toBe('master_busy')
+    expect(r.json.conflict).toMatchObject({ masterName: 'Лариса', clientName: 'Салтанат', start: '15:00', end: '16:30' })
+    expect(r.json.error).toContain('15:00–16:30')
+    expect(fake.tables.salon_bookings).toHaveLength(1)
+  })
+  it('стык после конца чужой записи: запись создана, длительность услуги сохранена', async () => {
+    const r = await post({ ...base, time: '16:30' })
+    expect(r.status).toBe(200)
+    expect(fake.tables.salon_bookings[1]).toMatchObject({ master_name: 'Лариса', duration_minutes: 90 })
+  })
+  it('другой мастер в то же время: запись создана', async () => {
+    const r = await post({ ...base, serviceName: 'Окрашивание', masterName: 'Павел', time: '15:00' })
+    expect(r.status).toBe(200)
+  })
+  it('отменённая запись время не держит', async () => {
+    fake.tables.salon_bookings[0].status = 'cancelled'
+    expect((await post({ ...base, time: '15:00' })).status).toBe(200)
+  })
+  it('в ответе GET есть минуты услуг для формы', async () => {
+    expect((await get()).serviceMinutes).toEqual({ 'маникюр': 90 })
+  })
+})

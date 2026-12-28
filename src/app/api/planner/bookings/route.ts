@@ -7,6 +7,8 @@ import { servicePriceMap } from '@/lib/salonCrm/price'
 import { salonSelfServeAvailableFor } from '@/lib/salonSelfServe/gate'
 import { loadJourneyFacts, plannerHint, type PlannerHint } from '@/lib/salonSelfServe/journey'
 import { manualBookingPhone, validateManualBooking, type ManualBookingError } from '@/lib/planner/bookingForm'
+import { DEFAULT_BOOKING_MINUTES, masterBusyMessage, masterBusyPayload, minutesForService } from '@/lib/planner/bookingConflict'
+import { loadMasterConflict } from '@/lib/planner/bookingConflictDb'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -84,6 +86,8 @@ export async function GET(req: NextRequest) {
     services: salonInfo?.services || [],
     masters: salonInfo?.masters || [],
     masterCategories: salonInfo?.masterCategories || [],
+    // «Минут» услуг: форма заранее показывает, когда мастер занят (находка основателя 28.12).
+    serviceMinutes: salonInfo?.serviceMinutes || {},
     crmLinked,
     servicePrices: crmLinked ? servicePriceMap((site?.salon as { services?: unknown } | null)?.services) : {},
     nextStep,
@@ -134,6 +138,17 @@ export async function POST(req: NextRequest) {
   const startsAt = resolveKzDateTime(date, time)
   if (!startsAt) return NextResponse.json({ error: 'Некорректные дата или время' }, { status: 400 })
 
+  // Мастер уже занят в это время (находка основателя 28.12: две записи к Ларисе на одно время).
+  // Длительность записи: присланная, иначе «Минут» услуги; она же сохраняется в записи.
+  const serviceMinutes = salonInfo?.serviceMinutes || {}
+  const storedMinutes = durationMinutes ?? minutesForService(serviceName, serviceMinutes)
+  const conflict = await loadMasterConflict(
+    supabase, session.siteId,
+    { masterName, startsAt, minutes: storedMinutes ?? DEFAULT_BOOKING_MINUTES },
+    serviceMinutes,
+  )
+  if (conflict) return NextResponse.json(masterBusyPayload(conflict, masterBusyMessage(conflict, 'ru')), { status: 409 })
+
   const { data: booking, error } = await supabase.from('salon_bookings').insert({
     site_id: session.siteId,
     master_name: masterName,
@@ -141,7 +156,7 @@ export async function POST(req: NextRequest) {
     client_name: clientName,
     client_phone: clientPhone,
     starts_at: startsAt,
-    duration_minutes: durationMinutes,
+    duration_minutes: storedMinutes,
     source: 'manual',
   }).select('id').single()
   if (error || !booking) {

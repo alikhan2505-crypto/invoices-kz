@@ -9,13 +9,20 @@ vi.hoisted(() => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-test-key'
 })
 const h = vi.hoisted(() => ({
-  booking: null as null | { id: string; site_id: string; status: string; starts_at: string },
+  booking: null as null | { id: string; site_id: string; status: string; starts_at: string; master_name?: string | null; service_name?: string; duration_minutes?: number | null },
   updates: [] as Record<string, unknown>[],
   // Условия последнего UPDATE: [метод, колонка, значение].
   where: [] as [string, string, unknown][],
   // Сколько строк «изменил» UPDATE: 0 значит, что запись успели поменять между чтением и записью.
   changed: 1,
+  // Пересечение с записью того же мастера (находка основателя 28.12): что вернёт проверка и с чем её звали.
+  conflict: null as null | Record<string, unknown>,
+  conflictCalls: [] as unknown[][],
 }))
+vi.mock('@/lib/planner/bookingConflictDb', () => ({
+  loadMasterConflict: async (...args: unknown[]) => { h.conflictCalls.push(args); return h.conflict },
+}))
+vi.mock('@/lib/aiAgent/salonContext', () => ({ loadAgentSalonInfo: async () => ({ serviceMinutes: { 'маникюр': 90 } }) }))
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
@@ -52,6 +59,8 @@ beforeEach(() => {
   h.updates = []
   h.where = []
   h.changed = 1
+  h.conflict = null
+  h.conflictCalls = []
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -120,5 +129,34 @@ describe('PATCH /api/planner/bookings/[id] race with a parallel change', () => {
     const res = await patch(body)
     expect(res.status).toBe(409)
     expect(typeof (await res.json()).error).toBe('string')
+  })
+})
+
+describe('PATCH /api/planner/bookings/[id] reschedule onto a busy master', () => {
+  const kz = (hm: string) => new Date(`2026-12-30T${hm}:00+05:00`).toISOString()
+  beforeEach(() => {
+    h.booking = { id: 'b1', site_id: 'site1', status: 'confirmed', starts_at: FUTURE, master_name: 'Лариса', service_name: 'Маникюр', duration_minutes: null }
+  })
+
+  it('overlap with another booking of the same master: 409 master_busy, nothing written', async () => {
+    h.conflict = { bookingId: 'b2', masterName: 'Лариса', clientName: 'Салтанат', startsAt: kz('15:00'), endsAt: kz('16:30') }
+    const res = await patch({ date: '2026-12-30', time: '16:00' })
+    expect(res.status).toBe(409)
+    const json = await res.json()
+    expect(json.code).toBe('master_busy')
+    expect(json.conflict).toMatchObject({ masterName: 'Лариса', clientName: 'Салтанат', start: '15:00', end: '16:30' })
+    expect(h.updates).toHaveLength(0)
+  })
+
+  it('the moved booking is excluded from the check and keeps its service length', async () => {
+    expect((await patch({ date: '2026-12-30', time: '16:00' })).status).toBe(200)
+    expect(h.conflictCalls[0][1]).toBe('site1')
+    expect(h.conflictCalls[0][2]).toMatchObject({ masterName: 'Лариса', startsAt: kz('16:00'), minutes: 90, excludeId: 'b1' })
+  })
+
+  it('a booking without a master is moved without a check', async () => {
+    h.booking!.master_name = null
+    expect((await patch({ date: '2026-12-30', time: '16:00' })).status).toBe(200)
+    expect(h.conflictCalls).toHaveLength(0)
   })
 })

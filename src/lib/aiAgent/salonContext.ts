@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { almatyHm, bookingMinutes, serviceMinutesMap, type ServiceMinutes } from '@/lib/planner/bookingConflict'
 
 export type SalonInfo = {
   siteId: string
@@ -12,7 +13,11 @@ export type SalonInfo = {
   // loadAgentSalonInfo already fetches the salon row it lives on.
   masterCategories: { name: string; masters: string[] }[]
   workingHours?: string
-  upcomingBookings: { startsAt: string; masterName: string | null }[]
+  // Конец слота (длительность записи, иначе услуги, иначе 60 минут): находка основателя 28.12,
+  // агент видел только начала и мог предложить время внутри чужой записи.
+  upcomingBookings: { startsAt: string; endsAt?: string; masterName: string | null }[]
+  // «Минут» услуг из мастера салона (ключ serviceKey): проверка пересечения записей мастера.
+  serviceMinutes?: ServiceMinutes
 }
 
 // Loads a salon's own services/masters/hours (+ this week's confirmed
@@ -48,11 +53,12 @@ export async function loadAgentSalonInfo(
           .filter((c): c is { name: string; masters: string[] } => c !== null)
       : []
     const workingHours = typeof salon.workingHours === 'string' ? salon.workingHours : undefined
+    const serviceMinutes = serviceMinutesMap(salon.services)
 
     const weekAhead = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
     const { data: bookings } = await supabase
       .from('salon_bookings')
-      .select('starts_at, master_name')
+      .select('starts_at, master_name, service_name, duration_minutes')
       .eq('site_id', siteId)
       .eq('status', 'confirmed')
       .gte('starts_at', new Date().toISOString())
@@ -67,7 +73,12 @@ export async function loadAgentSalonInfo(
       masters,
       masterCategories,
       workingHours,
-      upcomingBookings: (bookings || []).map((b) => ({ startsAt: b.starts_at, masterName: b.master_name })),
+      upcomingBookings: (bookings || []).map((b) => ({
+        startsAt: b.starts_at,
+        endsAt: new Date(new Date(b.starts_at).getTime() + bookingMinutes(b, serviceMinutes) * 60 * 1000).toISOString(),
+        masterName: b.master_name,
+      })),
+      serviceMinutes,
     }
   } catch {
     return null
@@ -132,11 +143,12 @@ export function buildSalonBlock(info: SalonInfo): string {
   if (info.upcomingBookings.length) {
     const busy = info.upcomingBookings
       .map((b) => {
-        const when = new Date(b.startsAt).toLocaleString('ru-KZ', { timeZone: 'Asia/Almaty', dateStyle: 'short', timeStyle: 'short' })
+        const start = new Date(b.startsAt).toLocaleString('ru-KZ', { timeZone: 'Asia/Almaty', dateStyle: 'short', timeStyle: 'short' })
+        const when = b.endsAt ? `${start}–${almatyHm(b.endsAt)}` : start
         return b.masterName ? `${when} (${b.masterName})` : when
       })
       .join('; ')
-    lines.push(`Уже занятые слоты на ближайшую неделю: ${busy}.`)
+    lines.push(`Уже занятые слоты на ближайшую неделю: ${busy}. У мастера не предлагай время, которое пересекается с его занятым слотом.`)
   }
   return `Данные салона «${info.name}»:\n${lines.join('\n')}`
 }

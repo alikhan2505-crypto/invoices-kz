@@ -44,3 +44,16 @@ describe('buildSalonBlock', () => {
     expect(block.match(/\([а-яё]+\)/g)?.length).toBe(15) // 14 table rows + 1 for "Сейчас:"
   })
 })
+
+// Находка основателя 28.12: агент видел только начала занятых слотов, без длительности, и мог
+// предложить время внутри чужой записи. Теперь у слота есть конец (минуты записи или услуги).
+describe('buildSalonBlock busy slots', () => {
+  it('a busy slot shows its start and end, so the model sees the whole interval', () => {
+    const block = buildSalonBlock({
+      siteId: 'x', name: 'Тест', services: [], masters: ['Лариса'], masterCategories: [],
+      upcomingBookings: [{ startsAt: '2026-12-30T10:00:00.000Z', endsAt: '2026-12-30T11:30:00.000Z', masterName: 'Лариса' }],
+    })
+    expect(block).toMatch(/30\.12\.2026, 15:00–16:30 \(Лариса\)/)
+    expect(block).toContain('не предлагай время, которое пересекается')
+  })
+})

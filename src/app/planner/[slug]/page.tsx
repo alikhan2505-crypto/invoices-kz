@@ -9,6 +9,11 @@ import {
   buildDayColumns, defaultBookingTime, mastersForService, plannerPhoneInput, manualBookingPhone, type SalonRoster,
   bookableServices, masterAfterServiceChange,
 } from '@/lib/planner/bookingForm'
+import {
+  DEFAULT_BOOKING_MINUTES, bookingMinutes, findMasterConflict, masterBusyIntervals, masterBusyLine, masterBusyMessage,
+  minutesForService, type MasterConflict, type ServiceMinutes,
+} from '@/lib/planner/bookingConflict'
+import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
 import './planner-form.css'
 
 type LoginState = { code: string; botUsername: string; qrDataUrl: string | null }
@@ -100,6 +105,7 @@ const STRINGS = {
     noMasterForService: 'Эту услугу пока не делает ни один мастер. Отметьте мастеров в настройках салона.',
     hiddenServices: 'Без мастера скрыты: {list}. Отметьте мастеров в настройках салона.',
     noServicesWithMasters: 'Ни у одной услуги пока нет мастера. Отметьте в настройках салона, кто какие услуги делает.',
+    timeBusy: 'Это время занято',
     dateLabel: 'Дата',
     timeLabel: 'Время',
     phoneIncomplete: 'Номер телефона: 10 цифр после +7',
@@ -194,6 +200,8 @@ const STRINGS = {
     masterRequired: 'Жазылу қосу үшін шеберді таңдаңыз.',
     hiddenServices: 'Шебері жоқ қызметтер жасырылды: {list}. Шеберлерді салон баптауларында белгілеңіз.',
     noServicesWithMasters: 'Әзірге бірде-бір қызметке шебер белгіленбеген. Қай шебер қандай қызмет көрсететінін салон баптауларында белгілеңіз.',
+    // Не вычитано основателем (28.12.2026).
+    timeBusy: 'Бұл уақыт бос емес',
     dateLabel: 'Күні',
     timeLabel: 'Уақыты',
     phoneIncomplete: 'Телефон нөмірі: +7-ден кейін 10 цифр',
@@ -861,6 +869,8 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
   // «Сейчас» для вечерней сверки: фиксируется при загрузке расписания, а не в рендере.
   const [nowMs, setNowMs] = useState(0)
   const [servicePrices, setServicePrices] = useState<Record<string, number | null>>({})
+  // «Минут» услуг салона: формы записи заранее показывают, когда мастер занят (находка основателя 28.12).
+  const [serviceMinutes, setServiceMinutes] = useState<ServiceMinutes>({})
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -926,6 +936,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
       setCrmLinked(Boolean(data.crmLinked))
       setNowMs(Date.now())
       setServicePrices(data.servicePrices || {})
+      setServiceMinutes(data.serviceMinutes || {})
       const step = data.nextStep && data.nextStep.key === 'agent' ? data.nextStep : null
       setNextStep(step)
       if (step) {
@@ -953,7 +964,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
     })
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
-      setError(data.error || t(lang, 'decideFailed'))
+      setError(busyErrorText(data, lang) || data.error || t(lang, 'decideFailed'))
     }
     await load()
     setBusyId(null)
@@ -1254,6 +1265,8 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
         <AddBookingModal
           lang={lang}
           roster={roster}
+          bookings={bookings}
+          serviceMinutes={serviceMinutes}
           initialDate={selectedDateKey}
           onClose={() => setShowAddForm(false)}
           onSaved={() => { setShowAddForm(false); void load() }}
@@ -1263,7 +1276,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
         <MessageModal booking={messageFor} lang={lang} onClose={() => setMessageFor(null)} onSent={() => setMessageFor(null)} />
       )}
       {rescheduleFor && (
-        <RescheduleModal booking={rescheduleFor} lang={lang} onClose={() => setRescheduleFor(null)} onSaved={() => { setRescheduleFor(null); void load() }} />
+        <RescheduleModal booking={rescheduleFor} bookings={bookings} serviceMinutes={serviceMinutes} lang={lang} onClose={() => setRescheduleFor(null)} onSaved={() => { setRescheduleFor(null); void load() }} />
       )}
     </main>
   )
@@ -1300,31 +1313,81 @@ const fieldLabelClass = 'block text-xs font-medium plnr-text-2 mb-1'
 
 // Дата и время с подписями и уже заполнены: на iPhone пустое поле даты рисуется пустой
 // плашкой без подсказки, и основатель не видел, куда нажать (замечание 4).
-function DateTimeFields({ lang, date, time, onDate, onTime, idPrefix }: {
+function DateTimeFields({ lang, date, time, onDate, onTime, idPrefix, timeBusy = false, busyLine = null }: {
   lang: Lang
   date: string
   time: string
   onDate: (v: string) => void
   onTime: (v: string) => void
   idPrefix: string
+  // Выбранное время пересекается с записью мастера: поле подсвечено, под ним «Это время занято».
+  timeBusy?: boolean
+  // «Лариса: занято 15:00–16:30, 18:00–19:00» под полями, когда выбраны мастер и дата.
+  busyLine?: string | null
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2">
-      <div className="min-w-0">
-        <label htmlFor={`${idPrefix}-date`} className={fieldLabelClass}>{t(lang, 'dateLabel')}</label>
-        <input id={`${idPrefix}-date`} type="date" value={date} onChange={e => onDate(e.target.value)} className={`${inputClass} plnr-datetime`} />
+    <div className="space-y-1">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="min-w-0">
+          <label htmlFor={`${idPrefix}-date`} className={fieldLabelClass}>{t(lang, 'dateLabel')}</label>
+          <input id={`${idPrefix}-date`} type="date" value={date} onChange={e => onDate(e.target.value)} className={`${inputClass} plnr-datetime`} />
+        </div>
+        <div className="min-w-0">
+          <label htmlFor={`${idPrefix}-time`} className={fieldLabelClass}>{t(lang, 'timeLabel')}</label>
+          <input
+            id={`${idPrefix}-time`}
+            type="time"
+            value={time}
+            onChange={e => onTime(e.target.value)}
+            aria-invalid={timeBusy || undefined}
+            aria-describedby={timeBusy ? `${idPrefix}-time-busy` : undefined}
+            className={`${inputClass} plnr-datetime ${timeBusy ? 'ring-2 ring-red-500' : ''}`}
+          />
+          {timeBusy && <p id={`${idPrefix}-time-busy`} className={`${busyTextClass} mt-1`} style={busyTextStyle}>{t(lang, 'timeBusy')}</p>}
+        </div>
       </div>
-      <div className="min-w-0">
-        <label htmlFor={`${idPrefix}-time`} className={fieldLabelClass}>{t(lang, 'timeLabel')}</label>
-        <input id={`${idPrefix}-time`} type="time" value={time} onChange={e => onTime(e.target.value)} className={`${inputClass} plnr-datetime`} />
-      </div>
+      {busyLine && <p className={busyTextClass} style={busyTextStyle}>{busyLine}</p>}
     </div>
   )
 }
 
-function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
+// Красный текст занятости, читаемый в обеих темах планировщика: light-dark() следует color-scheme
+// .planner-shell (светлая, тёмная, авто). Браузер без light-dark() берёт text-red-500 из класса.
+const busyTextClass = 'text-xs font-medium text-red-500'
+const busyTextStyle = { color: 'light-dark(var(--color-red-700), var(--color-red-400))' }
+
+// Ответ 409 master_busy от сервера (запись, перенос, подтверждение черновика) строкой на языке планировщика.
+function busyErrorText(data: { code?: string; conflict?: Partial<MasterConflict> } | null, lang: Lang): string | null {
+  const c = data?.code === 'master_busy' ? data.conflict : null
+  if (!c?.masterName || !c.startsAt || !c.endsAt) return null
+  return masterBusyMessage({ bookingId: '', masterName: c.masterName, clientName: c.clientName ?? null, startsAt: c.startsAt, endsAt: c.endsAt }, lang)
+}
+
+// Занятость мастера в форме записи и переноса, до нажатия кнопки (просьба основателя 28.12): строка
+// с занятыми интервалами дня и пересечение выбранного времени с учётом длительности услуги.
+function masterBusyState(args: {
+  bookings: Booking[]
+  serviceMinutes: ServiceMinutes
+  masterName: string | null
+  date: string
+  time: string
+  minutes: number
+  excludeId?: string
+  lang: Lang
+}): { busyLine: string | null; clash: MasterConflict | null } {
+  const { bookings, serviceMinutes, masterName, date, time, minutes, excludeId, lang } = args
+  if (!masterName || !date) return { busyLine: null, clash: null }
+  const intervals = masterBusyIntervals(bookings, masterName, date, serviceMinutes, excludeId)
+  const startsAt = resolveKzDateTime(date, time)
+  const clash = startsAt ? findMasterConflict(bookings, { masterName, startsAt, minutes, excludeId }, serviceMinutes) : null
+  return { busyLine: intervals.length ? masterBusyLine(masterName, intervals, lang) : null, clash }
+}
+
+function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, onClose, onSaved }: {
   lang: Lang
   roster: SalonRoster
+  bookings: Booking[]
+  serviceMinutes: ServiceMinutes
   initialDate: string
   onClose: () => void
   onSaved: () => void
@@ -1358,10 +1421,16 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
 
   const missingMaster = masterRequired && !masterName
   const noBookableServices = hasServiceList && serviceOptions.length === 0
+  // Длительность новой записи: «Минут» услуги из мастера салона, иначе 60.
+  const { busyLine, clash } = masterBusyState({
+    bookings, serviceMinutes, masterName: masterName || null, date, time, lang,
+    minutes: minutesForService(serviceName, serviceMinutes) ?? DEFAULT_BOOKING_MINUTES,
+  })
 
   async function save() {
     setError(null)
     if (missingMaster) { setError(t(lang, 'masterRequired')); return }
+    if (clash) { setError(masterBusyMessage(clash, lang)); return }
     const phone = manualBookingPhone(clientPhone)
     if ('error' in phone) { setError(t(lang, 'phoneIncomplete')); return }
     setSaving(true)
@@ -1375,7 +1444,7 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
     if (!res.ok) {
       const localized = data.code === 'master_required' ? t(lang, 'masterRequired')
         : data.code === 'service_without_masters' ? t(lang, 'noMasterForService')
-        : null
+        : busyErrorText(data, lang)
       setError(localized || data.error || t(lang, 'saveFailed'))
       return
     }
@@ -1417,7 +1486,16 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
             {noMasterForService && <p className="text-xs plnr-text-3 mt-1">{t(lang, 'noMasterForService')}</p>}
           </div>
         )}
-        <DateTimeFields lang={lang} date={date} time={time} onDate={setDate} onTime={setTime} idPrefix="add" />
+        <DateTimeFields
+          lang={lang}
+          date={date}
+          time={time}
+          onDate={v => { setDate(v); setError(null) }}
+          onTime={v => { setTime(v); setError(null) }}
+          idPrefix="add"
+          timeBusy={!!clash}
+          busyLine={busyLine}
+        />
         <div>
           <label htmlFor="add-client" className={fieldLabelClass}>{t(lang, 'clientName')}</label>
           <input id="add-client" value={clientName} onChange={e => setClientName(e.target.value)} autoComplete="off" className={inputClass} />
@@ -1436,12 +1514,12 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
             className={`${inputClass} tabular-nums`}
           />
         </div>
-        {error && <div role="alert" className="text-sm text-red-400">{error}</div>}
+        {error && <div role="alert" className="text-sm text-red-400" style={busyTextStyle}>{error}</div>}
         {!error && missingMaster && !!serviceName.trim() && masterOptions.length > 0 && (
           <p className="text-xs plnr-text-3">{t(lang, 'masterRequired')}</p>
         )}
         <button
-          disabled={saving || !serviceName.trim() || !date || !time || missingMaster}
+          disabled={saving || !serviceName.trim() || !date || !time || missingMaster || !!clash}
           onClick={save}
           className="w-full min-h-11 plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 text-sm font-medium"
         >
@@ -1568,15 +1646,29 @@ function MessageModal({ booking, lang, onClose, onSent }: { booking: Booking; la
   )
 }
 
-function RescheduleModal({ booking, lang, onClose, onSaved }: { booking: Booking; lang: Lang; onClose: () => void; onSaved: () => void }) {
+function RescheduleModal({ booking, bookings, serviceMinutes, lang, onClose, onSaved }: {
+  booking: Booking
+  bookings: Booking[]
+  serviceMinutes: ServiceMinutes
+  lang: Lang
+  onClose: () => void
+  onSaved: () => void
+}) {
   const bookingId = booking.id
   // Поля сразу показывают текущие дату и время записи (по Алматы), а не пустые плашки.
   const [date, setDate] = useState(() => dayKey(booking.starts_at))
   const [time, setTime] = useState(() => new Date(new Date(booking.starts_at).getTime() + 5 * 60 * 60 * 1000).toISOString().slice(11, 16))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Сама переносимая запись себе не мешает; отменённую сервер двигает без проверки.
+  const { busyLine, clash } = masterBusyState({
+    bookings, serviceMinutes, date, time, lang, excludeId: bookingId,
+    masterName: booking.status === 'cancelled' ? null : booking.master_name,
+    minutes: bookingMinutes(booking, serviceMinutes),
+  })
 
   async function save() {
+    if (clash) { setError(masterBusyMessage(clash, lang)); return }
     setSaving(true)
     setError(null)
     const res = await fetch(`/api/planner/bookings/${bookingId}`, {
@@ -1586,17 +1678,26 @@ function RescheduleModal({ booking, lang, onClose, onSaved }: { booking: Booking
     })
     const data = await res.json().catch(() => ({}))
     setSaving(false)
-    if (!res.ok) { setError(data.error || t(lang, 'rescheduleFailed')); return }
+    if (!res.ok) { setError(busyErrorText(data, lang) || data.error || t(lang, 'rescheduleFailed')); return }
     onSaved()
   }
 
   return (
     <ModalShell title={t(lang, 'rescheduleTitle')} lang={lang} onClose={onClose}>
       <div className="space-y-3">
-        <DateTimeFields lang={lang} date={date} time={time} onDate={setDate} onTime={setTime} idPrefix="move" />
-        {error && <div role="alert" className="text-sm text-red-400">{error}</div>}
+        <DateTimeFields
+          lang={lang}
+          date={date}
+          time={time}
+          onDate={v => { setDate(v); setError(null) }}
+          onTime={v => { setTime(v); setError(null) }}
+          idPrefix="move"
+          timeBusy={!!clash}
+          busyLine={busyLine}
+        />
+        {error && <div role="alert" className="text-sm text-red-400" style={busyTextStyle}>{error}</div>}
         <button
-          disabled={saving || !date || !time}
+          disabled={saving || !date || !time || !!clash}
           onClick={save}
           className="w-full min-h-11 plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 text-sm font-medium"
         >

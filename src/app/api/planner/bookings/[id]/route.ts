@@ -3,6 +3,9 @@ import { createClient } from '@supabase/supabase-js'
 import { requirePlannerSession } from '@/lib/plannerAuth'
 import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
 import { formatAmount } from '@/lib/salonCrm/saleDraft'
+import { loadAgentSalonInfo } from '@/lib/aiAgent/salonContext'
+import { bookingMinutes, masterBusyMessage, masterBusyPayload } from '@/lib/planner/bookingConflict'
+import { loadMasterConflict } from '@/lib/planner/bookingConflictDb'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -25,7 +28,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if ('error' in session) return NextResponse.json({ error: session.error }, { status: session.status })
   const { id } = await params
 
-  const { data: booking } = await supabase.from('salon_bookings').select('id, site_id, status, starts_at').eq('id', id).maybeSingle()
+  const { data: booking } = await supabase.from('salon_bookings').select('id, site_id, status, starts_at, master_name, service_name, duration_minutes').eq('id', id).maybeSingle()
   if (!booking || booking.site_id !== session.siteId) return NextResponse.json({ error: 'Запись не найдена' }, { status: 404 })
   if (booking.status === 'completed') return NextResponse.json({ error: 'Визит уже подтверждён, его нельзя отменить или перенести' }, { status: 409 })
 
@@ -45,6 +48,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } else if (typeof body?.date === 'string' && typeof body?.time === 'string') {
     const startsAt = resolveKzDateTime(body.date, body.time)
     if (!startsAt) return NextResponse.json({ error: 'Некорректные дата или время' }, { status: 400 })
+    // Перенос на время, когда мастер уже занят другой записью (находка основателя 28.12). Сама
+    // переносимая запись в проверке не участвует; отменённую можно двигать без проверки.
+    if (booking.master_name && booking.status !== 'cancelled') {
+      const salonInfo = await loadAgentSalonInfo(supabase, session.siteId)
+      const serviceMinutes = salonInfo?.serviceMinutes || {}
+      const conflict = await loadMasterConflict(
+        supabase, session.siteId,
+        { masterName: booking.master_name, startsAt, minutes: bookingMinutes(booking, serviceMinutes), excludeId: booking.id },
+        serviceMinutes,
+      )
+      if (conflict) return NextResponse.json(masterBusyPayload(conflict, masterBusyMessage(conflict, 'ru')), { status: 409 })
+    }
     update.starts_at = startsAt
   } else {
     return NextResponse.json({ error: 'Нечего обновлять' }, { status: 400 })

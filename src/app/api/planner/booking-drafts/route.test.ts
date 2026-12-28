@@ -86,6 +86,20 @@ describe('POST /api/planner/booking-drafts', () => {
     expect(await res.json()).toEqual({ error: 'Черновик уже обрабатывается' })
   })
 
+  it('мастер в это время уже занят: 409 master_busy с временем и клиентом той записи', async () => {
+    h.confirm.mockResolvedValue({
+      ok: false, code: 'master_busy',
+      error: 'Лариса: в это время уже есть запись 15:00–16:30, Салтанат. Выберите другое время или мастера.',
+      conflict: { bookingId: 'b9', masterName: 'Лариса', clientName: 'Салтанат', startsAt: '2026-12-30T10:00:00.000Z', endsAt: '2026-12-30T11:30:00.000Z' },
+    })
+    const res = await post(JSON.stringify({ draftId: 'd1', action: 'approve' }))
+    expect(res.status).toBe(409)
+    const json = await res.json()
+    expect(json.code).toBe('master_busy')
+    expect(json.conflict).toMatchObject({ masterName: 'Лариса', clientName: 'Салтанат', start: '15:00', end: '16:30' })
+    expect(json.error).toContain('15:00–16:30')
+  })
+
   it('сбой отклонения: 502 без текста ошибки базы', async () => {
     h.rejectError = { message: 'permission denied for table ai_agent_booking_drafts' }
     const res = await post(JSON.stringify({ draftId: 'd1', action: 'reject' }))

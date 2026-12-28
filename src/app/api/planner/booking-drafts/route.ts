@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { requirePlannerSession } from '@/lib/plannerAuth'
 import { confirmBookingDraft } from '@/lib/aiAgent/bookingSend'
+import { masterBusyPayload } from '@/lib/planner/bookingConflict'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -79,6 +80,10 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await confirmBookingDraft(supabase, draftId)
+  // Мастер в это время уже занят: 409 с данными пересечения, планировщик показывает строку на своём языке.
+  if (!result.ok && result.code === 'master_busy' && result.conflict) {
+    return NextResponse.json(masterBusyPayload(result.conflict, result.error || 'Мастер в это время занят'), { status: 409 })
+  }
   if (!result.ok) {
     // 'draft already claimed' = a concurrent approve won the atomic claim
     // -- not a failure of this draft, just a duplicate click.
