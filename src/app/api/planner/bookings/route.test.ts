@@ -2,16 +2,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { FakeDb } from '@/lib/salonSelfServe/fakeDb.test-util'
 
-const h = vi.hoisted(() => ({ db: null as unknown as { from: (t: string) => unknown }, available: true }))
+const h = vi.hoisted(() => ({
+  db: null as unknown as { from: (t: string) => unknown },
+  available: true,
+  salonInfo: { services: [] as string[], masters: [] as string[], masterCategories: [] as { name: string; masters: string[] }[] },
+}))
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({ from: (t: string) => h.db.from(t), auth: { admin: {} } }),
 }))
 vi.mock('@/lib/plannerAuth', () => ({ requirePlannerSession: async () => ({ ownerProfileId: 'u1', siteId: 's1' }) }))
-vi.mock('@/lib/aiAgent/salonContext', () => ({ loadAgentSalonInfo: async () => ({ masters: [], masterCategories: [] }) }))
+vi.mock('@/lib/aiAgent/salonContext', () => ({ loadAgentSalonInfo: async () => h.salonInfo }))
 vi.mock('@/lib/salonSelfServe/gate', () => ({ salonSelfServeAvailableFor: async () => h.available }))
 
-import { GET } from './route'
+import { GET, POST } from './route'
 
 let fake: FakeDb
 const soon = () => new Date(Date.now() + 86400_000).toISOString()
@@ -40,5 +44,49 @@ describe('GET /api/planner/bookings nextStep', () => {
     const json = await get()
     expect(json.nextStep).toBeNull()
     expect(json.bookings).toHaveLength(3)
+  })
+})
+
+// Салон основателя из прохода 28.12: категории = услуга → мастера (мастер /salon/new).
+const ROSTER = {
+  services: ['Маникюр', 'Педикюр', 'Окрашивание'],
+  masters: ['Лариса', 'Павел'],
+  masterCategories: [
+    { name: 'Маникюр', masters: ['Лариса'] },
+    { name: 'Окрашивание', masters: ['Лариса', 'Павел'] },
+  ],
+}
+
+const post = async (body: Record<string, unknown>) => {
+  const res = await POST(new NextRequest('http://localhost/api/planner/bookings', { method: 'POST', body: JSON.stringify(body) }))
+  return { status: res.status, json: await res.json() }
+}
+const base = { serviceName: 'Маникюр', masterName: 'Лариса', date: '2026-12-30', time: '15:23', clientName: 'Салтанат' }
+
+describe('POST /api/planner/bookings: услуга и мастер из списка салона', () => {
+  beforeEach(() => { h.salonInfo = ROSTER; fake.tables.salon_bookings = [] })
+
+  it('услуга и мастер салона: запись создана, телефон 8… сохранён как +7…', async () => {
+    const r = await post({ ...base, clientPhone: '87752121218' })
+    expect(r.status).toBe(200)
+    expect(fake.tables.salon_bookings).toHaveLength(1)
+    expect(fake.tables.salon_bookings[0]).toMatchObject({ service_name: 'Маникюр', master_name: 'Лариса', client_phone: '+77752121218' })
+  })
+  it('услуга, вписанная руками мимо списка: 400, записи нет', async () => {
+    const r = await post({ ...base, serviceName: 'Дете линг', masterName: null })
+    expect(r.status).toBe(400)
+    expect(fake.tables.salon_bookings).toHaveLength(0)
+  })
+  it('мастер, которого нет в салоне: 400', async () => {
+    expect((await post({ ...base, masterName: 'Саша' })).status).toBe(400)
+  })
+  it('мастер салона, который не делает эту услугу: 400', async () => {
+    expect((await post({ ...base, masterName: 'Павел' })).status).toBe(400)
+  })
+  it('неполный телефон: 400', async () => {
+    expect((await post({ ...base, clientPhone: '+7 775 21' })).status).toBe(400)
+  })
+  it('в ответе GET есть список услуг салона для выпадающего списка', async () => {
+    expect((await get()).services).toEqual(['Маникюр', 'Педикюр', 'Окрашивание'])
   })
 })
