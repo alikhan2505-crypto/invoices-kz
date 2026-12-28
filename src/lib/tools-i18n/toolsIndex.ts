@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
+import { STORIES_SLUG, publishedStories, storiesSection } from '@/lib/stories'
 import {
   SITE_ORIGIN, TOOL_CHROME, TOOL_LANGS, TOOL_LOCALE, TOOL_OG_LOCALE,
-  toolLinkPath, toolTitle, toolsIndexAlternates, toolsIndexUrl,
+  toolLinkPath, toolTitle, toolUrl, toolsIndexAlternates, toolsIndexUrl,
   type ToolLang, type ToolSeoCopy,
 } from './index'
 
@@ -153,6 +154,16 @@ export const toolsIndexDict: Record<ToolLang, ToolsIndexDict> = {
   },
 }
 
+/**
+ * Плитка раздела «Финансовые истории» (29.12.2026), последней на странице. Она не в groups и не в
+ * toolsIndexCards(): это видео, а не инструмент, и на /guides, где показан список инструментов,
+ * её нет. null, если ни один ролик не опубликован.
+ */
+export function toolsIndexStoriesCard(lang: ToolLang): ToolCard | null {
+  if (publishedStories().length === 0) return null
+  return { slug: STORIES_SLUG, title: storiesSection.title[lang], text: storiesSection.text[lang] }
+}
+
 /** Плоский список карточек в порядке показа — для JSON-LD и тестов. */
 export function toolsIndexCards(lang: ToolLang): ToolCard[] {
   return toolsIndexDict[lang].groups.flatMap(g => g.tools)
@@ -186,6 +197,9 @@ export function toolsIndexJsonLd(lang: ToolLang): string {
   const d = toolsIndexDict[lang]
   const url = toolsIndexUrl(lang)
   const chrome = TOOL_CHROME[lang]
+  const storiesCard = toolsIndexStoriesCard(lang)
+  const items = toolsIndexCards(lang).map(c => ({ name: c.title, url: `${SITE_ORIGIN}${toolLinkPath(c.slug, lang)}` }))
+  if (storiesCard) items.push({ name: storiesCard.title, url: toolUrl(storiesCard.slug, lang) })
   const data = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -199,12 +213,7 @@ export function toolsIndexJsonLd(lang: ToolLang): string {
         publisher: { '@id': `${SITE_ORIGIN}/#organization` },
         mainEntity: {
           '@type': 'ItemList',
-          itemListElement: toolsIndexCards(lang).map((c, i) => ({
-            '@type': 'ListItem',
-            position: i + 1,
-            name: c.title,
-            url: `${SITE_ORIGIN}${toolLinkPath(c.slug, lang)}`,
-          })),
+          itemListElement: items.map((item, i) => ({ '@type': 'ListItem', position: i + 1, ...item })),
         },
       },
       {
