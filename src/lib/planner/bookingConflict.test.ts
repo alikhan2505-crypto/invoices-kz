@@ -103,12 +103,14 @@ describe('занятость мастера за день и тексты', () =
   it('строка занятости ru и kk', () => {
     const list = masterBusyIntervals([b2, larisa15], 'Лариса', '2026-12-30', minutes)
     expect(masterBusyLine('Лариса', list, 'ru')).toBe('Лариса: занято 15:00–16:30, 18:00–19:00')
-    expect(masterBusyLine('Лариса', list, 'kk')).toBe('Лариса: бос емес уақыт 15:00–16:30, 18:00–19:00')
+    expect(masterBusyLine('Лариса', list, 'kk')).toBe('Лариса: 15:00–16:30, 18:00–19:00 аралығы бос емес')
+    expect(masterBusyLine('Лариса', list.slice(0, 1), 'kk')).toBe('Лариса: 15:00–16:30 аралығы бос емес')
   })
   it('отказ по пересечению ru и kk, с клиентом и без', () => {
     const c = findMasterConflict([larisa15], { masterName: 'Лариса', startsAt: at('15:00'), minutes: 60 }, minutes)!
     expect(masterBusyMessage(c, 'ru')).toBe('Лариса: в это время уже есть запись 15:00–16:30, Салтанат. Выберите другое время или мастера.')
     expect(masterBusyMessage({ ...c, clientName: null }, 'ru')).toBe('Лариса: в это время уже есть запись 15:00–16:30. Выберите другое время или мастера.')
-    expect(masterBusyMessage(c, 'kk')).toBe('Лариса: бұл уақытта жазылу бар 15:00–16:30, Салтанат. Басқа уақытты немесе шеберді таңдаңыз.')
+    expect(masterBusyMessage(c, 'kk')).toBe('Лариса: бұл уақытта жазылу бар, 15:00–16:30 аралығы, клиент: Салтанат. Басқа уақытты немесе шеберді таңдаңыз.')
+    expect(masterBusyMessage({ ...c, clientName: null }, 'kk')).toBe('Лариса: бұл уақытта жазылу бар, 15:00–16:30 аралығы. Басқа уақытты немесе шеберді таңдаңыз.')
   })
 })

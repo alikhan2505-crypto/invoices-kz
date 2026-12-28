@@ -135,16 +135,18 @@ export function almatyHm(iso: string): string {
 const range = (i: { startsAt: string; endsAt: string }) => `${almatyHm(i.startsAt)}–${almatyHm(i.endsAt)}`
 
 // Имя мастера стоит в начале и не склоняется: «Занято у Ларисы» для любого имени не построить.
-// kk-строки не вычитаны основателем (28.12.2026).
+// kk-строка вычитана основателем 28.12.2026.
 export function masterBusyLine(masterName: string, intervals: { startsAt: string; endsAt: string }[], lang: 'ru' | 'kk'): string {
   const list = intervals.map(range).join(', ')
-  return lang === 'kk' ? `${masterName}: бос емес уақыт ${list}` : `${masterName}: занято ${list}`
+  return lang === 'kk' ? `${masterName}: ${list} аралығы бос емес` : `${masterName}: занято ${list}`
 }
 
+// kk-строка подтверждена основателем 28.12.2026. Имя клиента не склоняется, поэтому «клиент: …».
 export function masterBusyMessage(c: MasterConflict, lang: 'ru' | 'kk'): string {
   const who = c.clientName ? `, ${c.clientName}` : ''
+  const whoKk = c.clientName ? `, клиент: ${c.clientName}` : ''
   return lang === 'kk'
-    ? `${c.masterName}: бұл уақытта жазылу бар ${range(c)}${who}. Басқа уақытты немесе шеберді таңдаңыз.`
+    ? `${c.masterName}: бұл уақытта жазылу бар, ${range(c)} аралығы${whoKk}. Басқа уақытты немесе шеберді таңдаңыз.`
     : `${c.masterName}: в это время уже есть запись ${range(c)}${who}. Выберите другое время или мастера.`
 }
 
