@@ -1,0 +1,29 @@
+/* Поля кабинета в тёмной теме (№ 43, п. 5, qa 29.12.2026). Отдельный файл, а не globals.css: новый CSS-чанк
+   не застревает на edge после выкладки. Область: <main> кабинета (класс cabinet-fields в layout.tsx),
+   чтобы не задеть планировщик, CRM и кабинеты со своей темой.
+   Тёмная тема бывает двух видов: ОС тёмная без ручного выбора и ручной выбор (data-theme="dark"). */
+
+/* 1. Значок календаря браузер рисовал чёрным: без color-scheme он считает страницу светлой. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cabinet-fields input:is([type="date"], [type="time"], [type="month"], [type="datetime-local"]) {
+    color-scheme: dark;
+  }
+}
+[data-theme="dark"] .cabinet-fields input:is([type="date"], [type="time"], [type="month"], [type="datetime-local"]) {
+  color-scheme: dark;
+}
+
+/* 2. Подсказка в пустом поле заметно тусклее набранного текста, но не ниже 4.5:1.
+   При ОС тёмной поле стоит на карточке (#171A2E): --nav-text-muted даёт 5.4.
+   При ручной тёмной фон поля светлее (#293049), --nav-text-muted там 4.1, поэтому чуть подсвечен до 4.7.
+   !important повторяет правило globals.css, которое иначе победит. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cabinet-fields :is(input, textarea)::placeholder {
+    color: var(--nav-text-muted);
+    -webkit-text-fill-color: var(--nav-text-muted);
+  }
+}
+[data-theme="dark"] .cabinet-fields :is(input, textarea)::placeholder {
+  color: color-mix(in srgb, var(--nav-text-muted) 88%, var(--nav-text-primary)) !important;
+  -webkit-text-fill-color: color-mix(in srgb, var(--nav-text-muted) 88%, var(--nav-text-primary)) !important;
+}

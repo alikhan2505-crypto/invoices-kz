@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { noindexMetadata } from '@/lib/noindex'
 import DesktopShell from '@/components/DesktopShell'
 import SiteNav from '@/components/SiteNav'
+import './cabinet-fields.css'
 
 // Один каркас на весь личный кабинет (счета, история, профиль, тарифы…).
 // Раньше КАЖДАЯ страница сама оборачивала себя в <DesktopShell> + <SiteNav />,
@@ -25,7 +26,7 @@ export const metadata: Metadata = noindexMetadata()
 export default function CabinetLayout({ children }: { children: React.ReactNode }) {
   return (
     <DesktopShell>
-      <main className="page-surface-in-shell min-h-screen pb-6 lg:min-h-full">
+      <main className="page-surface-in-shell cabinet-fields min-h-screen pb-6 lg:min-h-full">
         <SiteNav />
         {children}
       </main>
