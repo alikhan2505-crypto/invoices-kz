@@ -2,7 +2,6 @@ import { MetadataRoute } from 'next'
 import { GUIDES, guideAlternates } from '@/lib/guides'
 import { bikSitemapEntries } from '@/lib/bikRegistry'
 import { ROOT_HUB_LIVE } from '@/lib/rootHub'
-import { STORIES_SLUG, publishedStories } from '@/lib/stories'
 import { TOOL_LANGS, isToolLocalized, toolAlternates, toolUrl, toolsIndexAlternates, toolsIndexUrl } from '@/lib/tools-i18n'
 
 // Все инструменты /tools, которые есть в sitemap (переведённые и нет).
@@ -20,7 +19,7 @@ const LASTMOD = {
   cashierApi: '2026-10-17',
   productLandings: '2026-10-22', // kaspi./agent./salon. (lp/[key], landings.ts)
   tools: '2026-10-24', // + /tools/zarplata (ru, kk, en)
-  toolsIndex: '2026-12-29', // плитка «Финансовые истории»
+  toolsIndex: '2026-12-29', // блок «Финансовые истории» с видео
   guidesIndex: '2026-10-25', // на странице появились карточки гайдов про накладную З-2 и проверку компании по БИН
   guides: '2026-10-22',
   privacy: '2026-10-13',
@@ -76,13 +75,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
             lastModified: LASTMOD.tools,
           }],
     ),
-    // «Финансовые истории» (/tools/stories): lastmod это дата самого нового ролика, поэтому
-    // новая запись в src/lib/stories.ts обновляет его сама. Без роликов страницы здесь нет.
-    ...publishedStories().slice(0, 1).flatMap(newest => TOOL_LANGS.map(lang => ({
-      url: toolUrl(STORIES_SLUG, lang),
-      lastModified: newest.date,
-      alternates: { languages: toolAlternates(STORIES_SLUG) },
-    }))),
     // Индекс инструментов: страница-указатель для набравших /tools руками,
     // на трёх языках.
     ...TOOL_LANGS.map(lang => ({

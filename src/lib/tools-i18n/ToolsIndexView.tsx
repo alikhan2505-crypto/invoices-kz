@@ -2,8 +2,10 @@ import Link from 'next/link'
 import BrandWordmark from '@/components/BrandWordmark'
 import KkReviewNotice from '@/components/KkReviewNotice'
 import ToolLangSwitch from './ToolLangSwitch'
-import { guidesIndexPath, isToolLocalized, toolLinkPath, toolPath, toolsIndexPath, type ToolLang } from './index'
-import { toolsIndexDict, toolsIndexJsonLd, toolsIndexStoriesCard } from './toolsIndex'
+import { guidesIndexPath, isToolLocalized, toolLinkPath, toolsIndexPath, type ToolLang } from './index'
+import { toolsIndexDict, toolsIndexJsonLd } from './toolsIndex'
+import StoriesBlock from './StoriesBlock'
+import { STORIES_CHANNEL_URL, storiesSection, storyItems } from '@/lib/stories'
 
 const INDEX_HREFS: Readonly<Record<ToolLang, string>> = {
   ru: toolsIndexPath('ru'),
@@ -16,7 +18,7 @@ const INDEX_HREFS: Readonly<Record<ToolLang, string>> = {
 // инструмента, а если её пока нет — на русскую с пометкой «орысша»/«in Russian».
 export default function ToolsIndexView({ lang }: { lang: ToolLang }) {
   const t = toolsIndexDict[lang]
-  const stories = toolsIndexStoriesCard(lang)
+  const stories = storyItems(lang)
   return (
     <div className="min-h-screen" style={{ background: 'var(--nav-bg)' }}>
       {/* Строка из своего словаря, '<' уже экранирован в toolsIndexJsonLd. */}
@@ -72,17 +74,15 @@ export default function ToolsIndexView({ lang }: { lang: ToolLang }) {
           </section>
         ))}
 
-        {/* «Финансовые истории»: видео, а не инструмент, поэтому после всех групп и во всю ширину. */}
-        {stories && (
-          <Link
-            href={toolPath(stories.slug, lang)}
-            hrefLang={lang}
-            className="nav-glass rounded-2xl p-5 block mb-7"
-            style={{ color: 'var(--nav-text-primary)' }}
-          >
-            <div className="text-base font-semibold mb-1.5">{stories.title}</div>
-            <div className="text-sm" style={{ color: 'var(--nav-text-secondary)' }}>{stories.text}</div>
-          </Link>
+        {/* «Финансовые истории»: видео, а не инструмент, поэтому после всех групп. key: у другого языка свой плеер. */}
+        {stories.length > 0 && (
+          <StoriesBlock
+            key={lang}
+            title={storiesSection.title[lang]}
+            text={storiesSection.text[lang]}
+            channel={{ label: storiesSection.channel[lang], href: STORIES_CHANNEL_URL }}
+            items={stories}
+          />
         )}
 
         <div className="mt-2">

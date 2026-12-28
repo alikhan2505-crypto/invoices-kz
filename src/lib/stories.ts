@@ -1,15 +1,13 @@
-import type { Metadata } from 'next'
-import { SITE_ORIGIN, TOOL_CHROME, TOOL_LOCALE, toolMetadata, toolUrl, toolsIndexUrl, type ToolLang } from '@/lib/tools-i18n'
+import type { ToolLang } from '@/lib/tools-i18n'
 
-// Раздел «Финансовые истории» в бесплатных инструментах (/tools/stories): короткие
-// документальные ролики о крахах компаний (задание основателя от 29.12.2026, тексты его,
-// посимвольно).
+// Блок «Финансовые истории» на странице бесплатных инструментов (/tools, /tools/kk, /tools/en):
+// короткие документальные ролики о крахах компаний (задание основателя от 29.12.2026, тексты
+// его, посимвольно). Рисует src/lib/tools-i18n/StoriesBlock.tsx.
 //
-// НОВЫЙ РОЛИК = одна запись в stories, страницы править не нужно: список, разметка, картинка
-// превью и дата в sitemap берутся отсюда. Ставить published: true после того, как на YouTube
-// загружены субтитры ru, kk и en. Ролик с published: false не виден нигде.
+// НОВЫЙ РОЛИК = одна запись в stories: плеер, ряд обложек и разметка VideoObject берутся
+// отсюда. В sitemap.ts при этом поднять дату toolsIndex. Ставить published: true после того,
+// как на YouTube загружены субтитры ru, kk и en. Ролик с published: false не виден нигде.
 
-export const STORIES_SLUG = 'stories'
 export const STORIES_CHANNEL_URL = 'https://www.youtube.com/@WhoSignedThisHQ'
 
 type Localized = Record<ToolLang, string>
@@ -78,9 +76,14 @@ export function storyEmbedUrl(youtubeId: string, lang: ToolLang): string {
   return `https://www.youtube.com/embed/${youtubeId}?cc_load_policy=1&cc_lang_pref=${lang}&hl=${lang}&playsinline=1`
 }
 
-/** Обложка для og и JSON-LD. На странице её показывает сам YouTube. */
+/** Обложка для ряда роликов и JSON-LD. В самом плеере её показывает YouTube. */
 export function storyCoverUrl(youtubeId: string): string {
   return `https://i.ytimg.com/vi/${youtubeId}/maxresdefault.jpg`
+}
+
+/** Запасная обложка: есть у каждого ролика, даже если maxresdefault YouTube не сделал. */
+export function storyCoverFallbackUrl(youtubeId: string): string {
+  return `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`
 }
 
 /** 'PT8M25S' -> 8. Округляем до ближайшей минуты, но не меньше одной. */
@@ -107,74 +110,40 @@ export function storyMetaLine(duration: string, lang: ToolLang): string {
   return `${n} ${ruMinutes(n)} · на английском, субтитры на русском`
 }
 
-/**
- * <head> страницы: как у остальных инструментов (canonical, hreflang, og), но картинка
- * превью это обложка самого нового ролика, а не общая картинка про документы.
- */
-export function storiesMetadata(lang: ToolLang, list: readonly Story[] = stories): Metadata {
-  const title = storiesSection.title[lang]
-  const text = storiesSection.text[lang]
-  const visible = publishedStories(list)
-  const meta = toolMetadata(STORIES_SLUG, lang, {
-    title,
-    description: text,
-    keywords: [title, ...visible.map(s => s.title[lang])].join(', '),
-    ogTitle: title,
-    ogDescription: text,
-    ogImageAlt: title,
-  }, '/og/tools-index.png')
-  if (visible.length === 0) return meta
-  const cover = storyCoverUrl(visible[0].youtubeId)
-  return {
-    ...meta,
-    openGraph: { ...meta.openGraph, images: [{ url: cover, width: 1280, height: 720, alt: visible[0].title[lang] }] },
-    twitter: { ...meta.twitter, images: [cover] },
-  }
+/** Ролик на языке страницы, готовый для показа. */
+export interface StoryItem {
+  slug: string
+  title: string
+  text: string
+  meta: string
+  embedUrl: string
+  coverUrl: string
+  coverFallbackUrl: string
 }
 
-/** schema.org: CollectionPage со списком VideoObject и хлебные крошки; '<' экранирован. */
-export function storiesJsonLd(lang: ToolLang, list: readonly Story[] = stories): string {
-  const url = toolUrl(STORIES_SLUG, lang)
-  const chrome = TOOL_CHROME[lang]
-  const name = storiesSection.title[lang]
-  const data = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'CollectionPage',
-        '@id': `${url}#page`,
-        name,
-        description: storiesSection.text[lang],
-        url,
-        inLanguage: TOOL_LOCALE[lang],
-        publisher: { '@id': `${SITE_ORIGIN}/#organization` },
-        mainEntity: {
-          '@type': 'ItemList',
-          itemListElement: publishedStories(list).map((s, i) => ({
-            '@type': 'ListItem',
-            position: i + 1,
-            item: {
-              '@type': 'VideoObject',
-              name: s.title[lang],
-              description: s.text[lang],
-              thumbnailUrl: storyCoverUrl(s.youtubeId),
-              uploadDate: `${s.date}T00:00:00+05:00`,
-              duration: s.duration,
-              embedUrl: `https://www.youtube.com/embed/${s.youtubeId}`,
-              inLanguage: 'en',
-            },
-          })),
-        },
-      },
-      {
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: chrome.breadcrumbHome, item: SITE_ORIGIN },
-          { '@type': 'ListItem', position: 2, name: chrome.breadcrumbTools, item: toolsIndexUrl(lang) },
-          { '@type': 'ListItem', position: 3, name, item: url },
-        ],
-      },
-    ],
-  }
-  return JSON.stringify(data).replace(/</g, '\\u003c')
+/** Что уходит в браузер: только опубликованные ролики и только на языке страницы. */
+export function storyItems(lang: ToolLang, list: readonly Story[] = stories): StoryItem[] {
+  return publishedStories(list).map(s => ({
+    slug: s.slug,
+    title: s.title[lang],
+    text: s.text[lang],
+    meta: storyMetaLine(s.duration, lang),
+    embedUrl: storyEmbedUrl(s.youtubeId, lang),
+    coverUrl: storyCoverUrl(s.youtubeId),
+    coverFallbackUrl: storyCoverFallbackUrl(s.youtubeId),
+  }))
+}
+
+/** schema.org VideoObject на каждый опубликованный ролик, для JSON-LD страницы /tools. */
+export function storyVideoObjects(lang: ToolLang, list: readonly Story[] = stories) {
+  return publishedStories(list).map(s => ({
+    '@type': 'VideoObject',
+    name: s.title[lang],
+    description: s.text[lang],
+    thumbnailUrl: storyCoverUrl(s.youtubeId),
+    uploadDate: `${s.date}T00:00:00+05:00`,
+    duration: s.duration,
+    embedUrl: `https://www.youtube.com/embed/${s.youtubeId}`,
+    inLanguage: 'en',
+  }))
 }

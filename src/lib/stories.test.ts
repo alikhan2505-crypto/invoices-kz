@@ -3,14 +3,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import StoriesView from '@/app/tools/stories/StoriesView'
 import sitemap from '@/app/sitemap'
 import {
-  STORIES_CHANNEL_URL, publishedStories, stories, storiesJsonLd, storiesMetadata, storiesSection,
-  storyEmbedUrl, storyMetaLine, storyMinutes, type Story,
+  STORIES_CHANNEL_URL, publishedStories, stories, storiesSection, storyEmbedUrl, storyItems, storyMetaLine,
+  storyMinutes, storyVideoObjects, type Story,
 } from './stories'
-import { TOOL_LANGS, toolAlternates, toolPath, toolUrl } from './tools-i18n'
-import { toolsIndexCards, toolsIndexJsonLd, toolsIndexStoriesCard } from './tools-i18n/toolsIndex'
+import { TOOL_LANGS, toolsIndexUrl, type ToolLang } from './tools-i18n'
+import StoriesBlock from './tools-i18n/StoriesBlock'
+import ToolsIndexView from './tools-i18n/ToolsIndexView'
+import { toolsIndexCards, toolsIndexJsonLd } from './tools-i18n/toolsIndex'
 
 const CYRILLIC = /[А-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі]/
 
@@ -43,11 +44,11 @@ describe('список роликов', () => {
     }
   })
 
-  it('новые сверху, published: false не попадает ни в список, ни в разметку, ни в <head>', () => {
+  it('новые сверху, published: false не попадает ни на страницу, ни в разметку', () => {
     expect(publishedStories(SAMPLE).map(s => s.slug)).toEqual(['new', 'old'])
-    expect(storiesJsonLd('ru', SAMPLE)).not.toContain('hidden')
-    expect(JSON.stringify(storiesMetadata('ru', SAMPLE))).not.toContain('hidden')
-    expect(JSON.stringify(storiesMetadata('ru', SAMPLE))).toContain('/vi/new/')
+    expect(storyItems('ru', SAMPLE).map(s => s.slug)).toEqual(['new', 'old'])
+    expect(JSON.stringify(storyItems('ru', SAMPLE))).not.toContain('hidden')
+    expect(JSON.stringify(storyVideoObjects('ru', SAMPLE))).not.toContain('hidden')
   })
 })
 
@@ -72,73 +73,98 @@ describe('плеер', () => {
     expect(storyMetaLine('PT1M', 'en')).toMatch(/^1 minute ·/)
   })
 
+})
+
+const block = (lang: ToolLang, list?: readonly Story[]) => renderToStaticMarkup(createElement(StoriesBlock, {
+  title: storiesSection.title[lang],
+  text: storiesSection.text[lang],
+  channel: { label: storiesSection.channel[lang], href: STORIES_CHANNEL_URL },
+  items: storyItems(lang, list),
+}))
+const framesOf = (html: string) => html.match(/<iframe[^>]*>/g) ?? []
+const buttonsOf = (html: string) => html.match(/<button.*?<\/button>/g) ?? []
+
+describe('блок на /tools', () => {
   for (const lang of TOOL_LANGS) {
-    it(`${lang}: страница рисует плеер каждого опубликованного ролика с обязательными атрибутами`, () => {
-      const html = renderToStaticMarkup(createElement(StoriesView, { lang }))
-      const frames = html.match(/<iframe[^>]*>/g) ?? []
-      expect(frames).toHaveLength(publishedStories().length)
-      frames.forEach((f, i) => {
-        const s = publishedStories()[i]
-        expect(f).toContain(`src="${storyEmbedUrl(s.youtubeId, lang).replaceAll('&', '&amp;')}"`)
-        expect(f).toContain('allow="encrypted-media; fullscreen; picture-in-picture"')
-        expect(f).toMatch(/allowfullscreen/i)
-        expect(f).toMatch(/referrerpolicy="strict-origin-when-cross-origin"/i)
-        expect(f).not.toContain('autoplay')
-        expect(f.includes('loading="lazy"')).toBe(i > 0)
-      })
-      expect(html).toContain(storiesSection.title[lang])
-      expect(html).toContain(storyMetaLine(stories[0].duration, lang))
+    it(`${lang}: на странице один плеер новейшего ролика с обязательными атрибутами`, () => {
+      const html = renderToStaticMarkup(createElement(ToolsIndexView, { lang }))
+      const newest = publishedStories()[0]
+      const frames = framesOf(html)
+      expect(frames).toHaveLength(1)
+      expect(frames[0]).toContain(`src="${storyEmbedUrl(newest.youtubeId, lang).replaceAll('&', '&amp;')}"`)
+      expect(frames[0]).toContain('allow="encrypted-media; fullscreen; picture-in-picture"')
+      expect(frames[0]).toMatch(/allowfullscreen/i)
+      expect(frames[0]).toMatch(/referrerpolicy="strict-origin-when-cross-origin"/i)
+      expect(frames[0]).toContain('loading="lazy"')
+      expect(frames[0]).not.toContain('autoplay')
+      for (const s of [storiesSection.title[lang], storiesSection.text[lang], newest.title[lang], newest.text[lang], storyMetaLine(newest.duration, lang)]) {
+        expect(html).toContain(s)
+      }
       expect(html.split(STORIES_CHANNEL_URL)).toHaveLength(2)
+      // Отдельной страницы нет, и ссылок на неё тоже.
+      expect(html).not.toContain('/stories"')
     })
   }
+
+  it('один ролик: ряда обложек нет', () => {
+    const html = block('ru', [SAMPLE[0]])
+    expect(framesOf(html)).toHaveLength(1)
+    expect(buttonsOf(html)).toHaveLength(0)
+    expect(html).not.toContain('<img')
+  })
+
+  it('несколько роликов: плеер один, под ним обложки-кнопки с названиями, отмечен текущий', () => {
+    const list = SAMPLE.map(s => ({ ...s, title: { ...s.title, ru: `Ролик ${s.slug}` } }))
+    const html = block('ru', list)
+    expect(framesOf(html)).toHaveLength(1)
+    expect(framesOf(html)[0]).toContain('/embed/new?')
+    const buttons = buttonsOf(html)
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0]).toContain('aria-pressed="true"')
+    expect(buttons[0]).toContain('Ролик new')
+    expect(buttons[0]).toContain('https://i.ytimg.com/vi/new/maxresdefault.jpg')
+    expect(buttons[1]).toContain('aria-pressed="false"')
+    expect(buttons[1]).toContain('Ролик old')
+    expect(html).not.toContain('/hidden')
+    expect(html.indexOf('<iframe')).toBeLessThan(html.indexOf('<button'))
+  })
+
+  it('роликов нет: блока нет', () => {
+    expect(block('ru', [])).toBe('')
+  })
 })
 
 describe('SEO', () => {
-  it('canonical на себя, взаимный hreflang, свой заголовок, обложка ролика в og', () => {
+  it('VideoObject каждого ролика в разметке /tools, список инструментов прежний', () => {
     for (const lang of TOOL_LANGS) {
-      const m = storiesMetadata(lang)
-      expect(m.title).toBe(`${storiesSection.title[lang]} | invoices.kz`)
-      expect(m.description).toBe(storiesSection.text[lang])
-      expect(m.alternates?.canonical).toBe(toolUrl('stories', lang))
-      expect(m.alternates?.languages).toEqual(toolAlternates('stories'))
-      expect(JSON.stringify(m.openGraph?.images)).toContain(`/vi/${publishedStories()[0].youtubeId}/maxresdefault.jpg`)
+      const raw = toolsIndexJsonLd(lang)
+      expect(raw).not.toContain('<')
+      const graph: Record<string, unknown>[] = JSON.parse(raw)['@graph']
+      const videos = graph.filter(n => n['@type'] === 'VideoObject')
+      expect(videos).toHaveLength(publishedStories().length)
+      expect(videos[0]).toEqual({
+        '@type': 'VideoObject',
+        name: stories[0].title[lang],
+        description: stories[0].text[lang],
+        thumbnailUrl: 'https://i.ytimg.com/vi/fNf5-V0ztCI/maxresdefault.jpg',
+        uploadDate: '2026-12-29T00:00:00+05:00',
+        duration: 'PT8M25S',
+        embedUrl: 'https://www.youtube.com/embed/fNf5-V0ztCI',
+        inLanguage: 'en',
+      })
+      const list = (graph[0].mainEntity as { itemListElement: { name: string }[] }).itemListElement
+      expect(list.map(i => i.name)).toEqual(toolsIndexCards(lang).map(c => c.title))
+      // Этот же список показывают /guides и /guides/kk: ролики туда не попадают.
+      expect(JSON.stringify(toolsIndexCards(lang))).not.toContain(storiesSection.title[lang])
     }
   })
 
-  it('VideoObject со всеми полями на каждый ролик, строка безопасна для <script>', () => {
-    const raw = storiesJsonLd('kk')
-    expect(raw).not.toContain('<')
-    const video = JSON.parse(raw)['@graph'][0].mainEntity.itemListElement[0].item
-    expect(video).toMatchObject({
-      '@type': 'VideoObject',
-      name: stories[0].title.kk,
-      description: stories[0].text.kk,
-      uploadDate: '2026-12-29T00:00:00+05:00',
-      duration: 'PT8M25S',
-      embedUrl: 'https://www.youtube.com/embed/fNf5-V0ztCI',
-    })
-  })
-
-  it('страница есть на трёх адресах и в sitemap, lastmod это дата нового ролика', () => {
-    const byUrl = new Map(sitemap().map(e => [e.url, e]))
-    for (const lang of TOOL_LANGS) {
-      expect(fs.existsSync(path.join(process.cwd(), 'src/app', toolPath('stories', lang), 'page.tsx')), lang).toBe(true)
-      const e = byUrl.get(toolUrl('stories', lang))
-      expect(e?.lastModified, lang).toBe(publishedStories()[0].date)
-      expect(e?.alternates?.languages).toEqual(toolAlternates('stories'))
+  it('отдельной страницы роликов нет: ни маршрутов, ни строк в sitemap', () => {
+    for (const dir of ['', 'kk/', 'en/']) {
+      expect(fs.existsSync(path.join(process.cwd(), `src/app/tools/${dir}stories`)), dir).toBe(false)
     }
-  })
-})
-
-describe('плитка на /tools', () => {
-  it('последняя в разметке индекса, но не в списке инструментов (его показывают и гайды)', () => {
-    for (const lang of TOOL_LANGS) {
-      const card = toolsIndexStoriesCard(lang)
-      expect(card).toEqual({ slug: 'stories', title: storiesSection.title[lang], text: storiesSection.text[lang] })
-      expect(toolsIndexCards(lang).some(c => c.slug === 'stories')).toBe(false)
-      const items = JSON.parse(toolsIndexJsonLd(lang))['@graph'][0].mainEntity.itemListElement
-      expect(items).toHaveLength(toolsIndexCards(lang).length + 1)
-      expect(items.at(-1)).toMatchObject({ position: items.length, name: card!.title, url: toolUrl('stories', lang) })
-    }
+    const urls = sitemap().map(e => e.url)
+    expect(urls.filter(u => u.includes('stories'))).toEqual([])
+    for (const lang of TOOL_LANGS) expect(urls).toContain(toolsIndexUrl(lang))
   })
 })
