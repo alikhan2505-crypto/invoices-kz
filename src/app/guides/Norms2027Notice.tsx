@@ -61,7 +61,13 @@ export default function Norms2027Notice({ lang, variant = 'general' }: { lang: '
         {variant === 'forma910' ? t.f910 : ''}
         {t.body}{' '}
         {t.linkHead}
-        <Link href={t.href} hrefLang={lang}>{t.link}</Link>
+        <Link
+          href={t.href}
+          hrefLang={lang}
+          style={{ color: 'var(--nav-text-primary)', fontWeight: 600, textDecoration: 'underline', textUnderlineOffset: '3px' }}
+        >
+          {t.link}
+        </Link>
         {t.linkTail}
       </p>
       {lang === 'kk' && KK_UNREVIEWED && (
