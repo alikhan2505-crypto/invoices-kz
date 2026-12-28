@@ -163,7 +163,7 @@ export function buildSalonBlock(info: SalonInfo): string {
   if (info.services.length) lines.push(`Услуги: ${info.services.join(', ')}.`)
   // Отдельной строкой, а не в скобках у названия: название из этого списка модель передаёт в запись,
   // и оно должно совпасть с услугой салона буква в букву.
-  if (info.servicePrices?.length) lines.push(`Цены и длительность услуг: ${info.servicePrices.join('; ')}. Если цены услуги здесь и в описании нет, не выдумывай её, скажи, что уточнишь.`)
+  if (info.servicePrices?.length) lines.push(`Цены и длительность услуг: ${info.servicePrices.join('; ')}. Если в описании указаны другие цены или длительность услуг, верны эти. Правило про цены только из каталога относится к товарам, а не к услугам. Если цены услуги здесь и в описании нет, не выдумывай её, скажи, что уточнишь.`)
   if (info.masters.length) lines.push(`Мастера: ${info.masters.join(', ')}.`)
   if (info.workingHours) lines.push(`Часы работы: ${info.workingHours}. Если в описании указаны другие часы, верны эти.`)
   if (info.upcomingBookings.length) {

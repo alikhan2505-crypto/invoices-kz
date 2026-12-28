@@ -92,11 +92,15 @@ describe('buildSalonBlock service prices', () => {
     expect(text).toContain('Услуги: Маникюр, Стрижка, Укладка, Брови, Макияж.')
     expect(text).toContain('Цены и длительность услуг: Маникюр: 6000 ₸, 60 мин; Стрижка: от 5 000 ₸, 90 мин; Укладка: 7000 ₸; Брови: 30 мин.')
     expect(text).toContain('не выдумывай')
+    // Старые цены в описании и правило каталога Kaspi «ТОЛЬКО эти цены» не должны перебивать.
+    expect(text).toContain('Если в описании указаны другие цены или длительность услуг, верны эти.')
+    expect(text).toContain('Правило про цены только из каталога относится к товарам, а не к услугам.')
   })
 
   it('a salon without prices and minutes gets no extra line', async () => {
     const text = await block([{ name: 'Маникюр' }, { name: 'Стрижка', price: ' ', duration: '0' }])
     expect(text).toContain('Услуги: Маникюр, Стрижка.')
     expect(text).not.toContain('Цены и длительность')
+    expect(text).not.toMatch(/верны эти|каталог/)
   })
 })
