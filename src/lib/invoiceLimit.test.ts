@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { almatyMonthStart, checkInvoiceLimit, invoicesLeft, ruPlural, isInvoiceLimitError, invoiceLimitFromError, invoiceLimitWindow, countInvoicesInWindow } from './invoiceLimit'
+import { almatyMonthStart, nextAlmatyMonthLabel, checkInvoiceLimit, invoicesLeft, ruPlural, isInvoiceLimitError, invoiceLimitFromError, invoiceLimitWindow, countInvoicesInWindow } from './invoiceLimit'
 import { invoiceFlowDict } from './i18n/invoiceFlow'
 import { getActivePlan, parseDbTimestamp } from './plan'
 
@@ -256,5 +256,14 @@ describe('parseDbTimestamp', () => {
     expect(parseDbTimestamp('2026-11-13')?.toISOString()).toBe('2026-11-13T00:00:00.000Z')
     expect(parseDbTimestamp(null)).toBeNull()
     expect(parseDbTimestamp('garbage')).toBeNull()
+  })
+})
+
+describe('nextAlmatyMonthLabel', () => {
+  it('первое число следующего месяца по Алматы, через год тоже', () => {
+    expect(nextAlmatyMonthLabel(new Date('2026-12-29T10:00:00+05:00'))).toBe('01.01.2027')
+    expect(nextAlmatyMonthLabel(new Date('2026-02-28T12:00:00Z'))).toBe('01.03.2026')
+    // 30.11 20:00 UTC это уже 1 декабря в Алматы.
+    expect(nextAlmatyMonthLabel(new Date('2026-11-30T20:00:00Z'))).toBe('01.01.2027')
   })
 })

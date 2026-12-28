@@ -41,6 +41,12 @@ export function almatyMonthStart(now: Date = new Date()): Date {
   return new Date(wallMidnightAsUtc - tzOffsetMs(new Date(wallMidnightAsUtc), ALMATY_TZ))
 }
 
+/** Когда бесплатные счета появятся снова: 1-е число следующего месяца по Алматы, «01.01.2027». */
+export function nextAlmatyMonthLabel(now: Date = new Date()): string {
+  const { year, month } = wallClockParts(now, ALMATY_TZ)
+  return month === 12 ? `01.01.${year + 1}` : `01.${String(month + 1).padStart(2, '0')}.${year}`
+}
+
 /**
  * Длина пробного периода. /api/onboarding/grant выдаёт его как
  * trial_expires_at = момент выдачи + 7 суток, а начало нигде не хранится —

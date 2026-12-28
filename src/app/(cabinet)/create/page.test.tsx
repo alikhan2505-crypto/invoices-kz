@@ -162,4 +162,31 @@ describe('Поля формы', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 })
-void FREE
+
+describe('Лимит Бесплатного исчерпан', () => {
+  const note = () => host.querySelector('#create-limit-note')
+  it('форма предупреждает сразу: вверху и над кнопкой, с датой и ссылкой на тарифы', async () => {
+    Object.assign(h, { profile: FREE, monthCount: 3 })
+    vi.setSystemTime(new Date('2026-12-29T10:00:00+05:00'))
+    await open()
+    const banner = host.querySelector('#create-limit-banner')!
+    expect(banner.textContent).toContain('Лимит на этот месяц исчерпан: 3 из 3')
+    expect(banner.textContent).toContain('01.01.2027')
+    expect(note()?.textContent).toContain('Лимит на этот месяц исчерпан: 3 из 3')
+    expect(submit().getAttribute('aria-describedby')).toBe('create-limit-note')
+    // Кнопка не спрятана: правило лимита по-прежнему проверяет клик и база.
+    expect(submit().disabled).toBe(false)
+  })
+  it('ещё есть счета или тариф платный: предупреждения нет', async () => {
+    Object.assign(h, { profile: FREE, monthCount: 2 })
+    await open()
+    expect(host.textContent).toContain('Бесплатный тариф')
+    expect(note()).toBeNull()
+    expect(host.querySelector('#create-limit-banner')).toBeNull()
+    await act(async () => { root.unmount() })
+    host.remove()
+    Object.assign(h, { profile: PRO, monthCount: 50 })
+    await open()
+    expect(note()).toBeNull()
+  })
+})

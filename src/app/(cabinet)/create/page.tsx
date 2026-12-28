@@ -12,7 +12,7 @@ import { useTweenedNumber } from '@/components/useTweenedNumber'
 import { computeInvoiceReadiness } from '@/lib/invoiceReadiness'
 import { cacheGet, cacheSet } from '@/lib/cache'
 import { getActivePlan } from '@/lib/plan'
-import { almatyMonthStart, invoiceLimitWindow, checkInvoiceLimit, invoicesLeft, isInvoiceLimitError, invoiceLimitFromError } from '@/lib/invoiceLimit'
+import { almatyMonthStart, invoiceLimitWindow, checkInvoiceLimit, invoicesLeft, isInvoiceLimitError, invoiceLimitFromError, nextAlmatyMonthLabel } from '@/lib/invoiceLimit'
 import { formatDate, formatDateSafe } from '@/lib/date'
 import { resolveInvoiceVatType, resolveInvoiceKnp, suggestKnp, isOfferedKnp } from '@/lib/invoiceTax'
 import { UNIT_OPTIONS, unitLabel } from '@/lib/i18n/units'
@@ -467,6 +467,9 @@ export default function CreateInvoicePage() {
   // Один и тот же список в обеих раскладках карточки клиента (клиент выбран / вводится).
   const knpField = <KnpField id="create-knp" value={effectiveKnp} onChange={setClientKnp} emptyHint={t.knpHintMixed} />
   const readiness = computeInvoiceReadiness({ clientName, clientBin: /^\d{12}$/.test(clientBin.trim()) ? clientBin : '', services })
+
+  // Free и бесплатные счета за месяц кончились. Только по загруженному счётчику; у админа и Про лимита нет.
+  const freeLimitReached = !!profile && monthCountLoaded && getActivePlan(profile).plan === 'free' && invoicesLeft(getActivePlan(profile), monthCount) === 0
 
   // After creation: the success card, and the button inside it that copied
   // the public link (shows «Ссылка скопирована» for a moment).
@@ -1246,6 +1249,18 @@ export default function CreateInvoicePage() {
           // invoiceLimit === null here means an admin on Free — no quota to show.
           // profile === null before the first load would read as Free for
           // everyone (Pro included) — wait for the real profile.
+          // Лимит кончился: говорим до того, как человек заполнит форму, а не после клика (№ 43).
+          if (freeLimitReached) return (
+            <div id="create-limit-banner" role="status" className="nav-glass flex items-center justify-between gap-3 rounded-xl px-4 py-3 mb-4"
+              style={{ border: '1px solid var(--nav-warning)' }}>
+              <div>
+                {/* p, а не div: globals.css перекрашивает div.font-semibold в белый при ручной тёмной теме. */}
+                <p className="text-sm font-semibold tabular-nums" style={{ color: 'var(--nav-warning)' }}>{t.freePlanSubtitle(0, activePlan.invoiceLimit ?? 0)}</p>
+                <div className="text-xs mt-0.5" style={{ color: 'var(--nav-text-secondary)' }}>{t.freeLimitReachedHint(nextAlmatyMonthLabel())}</div>
+              </div>
+              <button onClick={() => router.push('/upgrade')} className="text-sm font-semibold px-4 min-h-[44px] rounded-xl flex-shrink-0" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>{t.ratesButton}</button>
+            </div>
+          )
           if ((profile || profileLoaded) && activePlan.plan === 'free' && activePlan.invoiceLimit !== null) return (
             <div className="nav-glass flex items-center justify-between gap-3 rounded-xl px-4 py-3 mb-4" style={{ background: 'var(--nav-accent-soft)' }}>
               <div>
@@ -1794,6 +1809,12 @@ export default function CreateInvoicePage() {
             }}
           />
 
+          {freeLimitReached && (
+            <p id="create-limit-note" className="text-sm text-center mb-3 tabular-nums" style={{ color: 'var(--nav-warning)' }}>
+              {t.freePlanSubtitle(0, getActivePlan(profile).invoiceLimit ?? 0)}
+            </p>
+          )}
+
           {/* isolate keeps the glow's -z-10 inside this wrapper: behind the
               button, never behind the page. */}
           <div className="relative isolate">
@@ -1813,7 +1834,7 @@ export default function CreateInvoicePage() {
                 : { duration: reduceMotion ? 0 : 0.25 }}
             />
             <motion.button
-              onClick={createInvoice} disabled={loading}
+              onClick={createInvoice} disabled={loading} aria-describedby={freeLimitReached ? 'create-limit-note' : undefined}
               initial={reduceMotion ? false : { opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reduceMotion ? 0 : 0.36, ease: EASE, delay: reduceMotion ? 0 : 0.25 }}

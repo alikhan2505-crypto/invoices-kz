@@ -84,6 +84,7 @@ export interface InvoiceFlowContent {
   // ещё не загружен), limit = лимит Free (getActivePlan().invoiceLimit).
   freePlanSubtitle: (left: number | null, limit: number) => string
   freePlanUpsell: string
+  freeLimitReachedHint: (date: string) => string
   ratesButton: string
   trialPlanTitle: string
   trialDaysLeftLabel: (days: number, invoicesLeft: number) => string
@@ -344,6 +345,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
       : left === 0 ? `Лимит на этот месяц исчерпан: ${limit} из ${limit}`
       : `${ruPlural(left, 'Остался', 'Осталось', 'Осталось')} ${left} ${ruPlural(left, 'счёт', 'счёта', 'счетов')} из ${limit} в этом месяце`,
     freePlanUpsell: 'Больше счетов — на тарифе Базовый или Про',
+    freeLimitReachedHint: (date: string) => `Бесплатные счета снова появятся ${date}. Чтобы выставить счёт сейчас, выберите Базовый или Про.`,
     ratesButton: 'Тарифы',
     trialPlanTitle: '🎉 Пробный период',
     trialDaysLeftLabel: (days: number, invoicesLeft: number) =>
@@ -602,6 +604,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
       : left === 0 ? `Осы айдағы ${limit} тегін шот таусылды`
       : `Осы айда ${limit} шоттан ${left} шот қалды`,
     freePlanUpsell: 'Көбірек шот — Базалық немесе Про тарифінде',
+    freeLimitReachedHint: (date: string) => `Тегін шоттар ${date} күні қайта ашылады. Шотты қазір жасау үшін Базалық немесе Про тарифін таңдаңыз.`, // kk не вычитан (№ 43)
     ratesButton: 'Тарифтер',
     trialPlanTitle: '🎉 Сынақ мерзімі',
     trialDaysLeftLabel: (days: number, invoicesLeft: number) => `${days} күн қалды · ${invoicesLeft} шот қалды`,
@@ -861,6 +864,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
       : left === 0 ? `You've used all ${limit} free ${limit === 1 ? 'invoice' : 'invoices'} this month`
       : `${left} of ${limit} ${limit === 1 ? 'invoice' : 'invoices'} left this month`,
     freePlanUpsell: 'More invoices on the Basic or Pro plan',
+    freeLimitReachedHint: (date: string) => `Free invoices are available again on ${date}. To issue one now, choose Basic or Pro.`,
     ratesButton: 'Pricing',
     trialPlanTitle: '🎉 Trial period',
     trialDaysLeftLabel: (days: number, invoicesLeft: number) =>
