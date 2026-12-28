@@ -1,20 +1,19 @@
 // kk: вычитка носителем ждёт основателя
 import { formatIsoDate, formatTenge, type ToolFaqItem, type ToolLang, type ToolSeoCopy } from '@/lib/tools-i18n'
 import {
-  BASE_DEDUCTION,
-  MRP_2026,
   PAYROLL_CHECKED,
   RATE_OOSMS,
   RATE_OPV,
-  RATE_OPVR,
   RATE_SN,
   RATE_SO,
   RATE_VOSMS,
   calculatePayroll,
   ipnBaseZeroUpTo,
+  payrollNorms,
   type PayrollCategory,
   type PayrollWarningCode,
 } from '@/lib/payroll'
+import { normsFor, opvrPercent, type NormsYear } from '@/lib/kzNorms'
 
 // Все тексты /tools/zarplata на трёх языках: <head> (seo), интерфейс, FAQ.
 // Источники и формулы: SPEC «Расчёт зарплаты» от 24.10.2026, законы сверены
@@ -31,6 +30,12 @@ import {
 // (ЖТС, әлеуметтік салық, «қолға алатын», «мүгедектігі бар») не сверены с
 // казахским текстом Налогового кодекса: нужна вычитка носителем.
 // Длинных и средних тире в строках нет: формулы пишутся с дефисом-минусом.
+//
+// Год (задача № 34, 28.12.2026): тексты собираются функцией года
+// (zarplataDictFor). Подставляются только год, ставка ОПВР и номер закона о
+// бюджете; слова те же, что для 2026 года, строки 2026 совпадают с прежними
+// (тест). Ссылка на гайд «МРП 2026» и фраза про вычет многодетным в кодексе
+// 2026 года остаются про 2026 год.
 
 /** Подстановка {name} -> значение. Неизвестный ключ даёт пустую строку. */
 export function fill(template: string, vars: Record<string, string | number>): string {
@@ -195,29 +200,31 @@ const pct = (r: readonly [number, number], sep: string) => String((r[0] * 100) /
 
 // Примеры в FAQ считаются той же функцией, что и экран (урок bcc.kz: пример не
 // равнялся формуле). 300 000 ₸, обычный работник, вычет включён, месяц 1.
-function buildFaq(lang: ToolLang): ToolFaqItem[] {
-  const r = calculatePayroll({ gross: 300_000 })
+function buildFaq(lang: ToolLang, year: NormsYear): ToolFaqItem[] {
+  const N = payrollNorms(year)
+  const Y = String(year)
+  const r = calculatePayroll({ gross: 300_000, year })
   const sep = lang === 'en' ? '.' : ','
-  const zeroUpTo = ipnBaseZeroUpTo()
-  const ded = money(BASE_DEDUCTION)
+  const zeroUpTo = ipnBaseZeroUpTo({ year })
+  const ded = money(N.baseDeduction)
   const g = money(r.gross)
   const opv = money(r.opv)
   const vosms = money(r.vosms)
   const base = money(r.ipnDetail.base)
   const ipn = money(r.ipn)
   const net = money(r.net)
-  const rOpvr = pct(RATE_OPVR, sep)
+  const rOpvr = pct(N.rateOpvr, sep)
   const rSo = pct(RATE_SO, sep)
   const rOosms = pct(RATE_OOSMS, sep)
   const rSn = pct(RATE_SN, sep)
   const rOpv = pct(RATE_OPV, sep)
   const rVosms = pct(RATE_VOSMS, sep)
-  const mrp = money(MRP_2026)
+  const mrp = money(N.mrp)
 
   if (lang === 'kk') {
     return [
       {
-        q: '2026 жылы жалақыны қолға алатын сомаға қалай есептеуге болады?',
+        q: `${Y} жылы жалақыны қолға алатын сомаға қалай есептеуге болады?`,
         a: `Есептелген соманы алып, МЗЖ ${rOpv}%, МӘМС жарналары ${rVosms}% және ЖТС шегеріңіз. ЖТС бүкіл жалақыдан есептелмейді: алдымен одан МЗЖ, МӘМС жарналары және ${ded} базалық шегерім алынады, қалғанынан 10% алынады. Мысалы, ${g} жалақыда МЗЖ ${opv}, МӘМС ${vosms}, ЖТС базасы ${base}, ЖТС ${ipn}, қолға алатын сома ${net}.`,
       },
       {
@@ -225,7 +232,7 @@ function buildFaq(lang: ToolLang): ToolFaqItem[] {
         a: `Базалық шегерім 30 АЕК, яғни әр ай үшін ${ded}, ол қызметкердің өтініші бойынша тек бір жұмыс беруші бойынша беріледі. МЗЖ, МӘМС жарналары және осы шегерім алынғаннан кейін база қалмаса, ЖТС нөлге тең: бұл ${money(zeroUpTo)} қоса алғандағы есептелген жалақыға дейін болады.`,
       },
       {
-        q: '2026 жылы жұмыс беруші жалақыдан бөлек не төлейді?',
+        q: `${Y} жылы жұмыс беруші жалақыдан бөлек не төлейді?`,
         a: `Жалақыдан бөлек жұмыс беруші ЖМЗЖ ${rOpvr}%, әлеуметтік аударымдар ${rSo}%, МӘМС аударымдары ${rOosms}% және әлеуметтік салық төлейді. ЖШС мен АҚ үшін әлеуметтік салық ${rSn}% және ол енді әлеуметтік аударымдарға азаймайды; жалпыға бірдей белгіленген тәртіптегі ЖК әр қызметкер үшін жалақыға қарамастан тіркелген 1 АЕК (${mrp}) төлейді. Оңайлатылған декларациядағы жұмыс беруші әлеуметтік салық төлемейді. Бұл төлемдер қолға алатын жалақыны азайтпайды, бірақ қызметкердің құнын арттырады.`,
       },
       {
@@ -241,7 +248,7 @@ function buildFaq(lang: ToolLang): ToolFaqItem[] {
   if (lang === 'en') {
     return [
       {
-        q: 'How do I calculate take-home pay in 2026?',
+        q: `How do I calculate take-home pay in ${Y}?`,
         a: `Subtract pension contributions of ${rOpv}%, health contributions of ${rVosms}% and income tax from the gross amount. Income tax is not charged on the full salary: pension contributions, health contributions and the basic deduction of ${ded} are subtracted first, then 10% is taken from the rest. For example, at a salary of ${g} the pension contribution is ${opv}, health ${vosms}, income tax base ${base}, income tax ${ipn}, take-home ${net}.`,
       },
       {
@@ -249,7 +256,7 @@ function buildFaq(lang: ToolLang): ToolFaqItem[] {
         a: `The basic deduction equals 30 MRP, which is ${ded} for each month, and it is granted at the employee's request at one employer only. If nothing is left after pension contributions, health contributions and this deduction, income tax is zero, which happens at a gross salary up to and including ${money(zeroUpTo)}.`,
       },
       {
-        q: 'What does the employer pay on top of the salary in 2026?',
+        q: `What does the employer pay on top of the salary in ${Y}?`,
         a: `On top of the salary the employer pays employer pension contributions of ${rOpvr}%, social contributions of ${rSo}%, employer health insurance of ${rOosms}% and social tax. For an LLP or a JSC the social tax is ${rSn}% and it is no longer reduced by social contributions; a sole proprietor on the general regime pays a fixed 1 MRP (${mrp}) for each employee, regardless of the salary. An employer on the simplified declaration regime does not pay social tax. These amounts do not reduce take-home pay but raise the cost of the employee.`,
       },
       {
@@ -264,7 +271,7 @@ function buildFaq(lang: ToolLang): ToolFaqItem[] {
   }
   return [
     {
-      q: 'Как рассчитать зарплату на руки в 2026 году?',
+      q: `Как рассчитать зарплату на руки в ${Y} году?`,
       a: `Из начисленной суммы вычтите ОПВ ${rOpv}%, ВОСМС ${rVosms}% и ИПН. ИПН считается не от всей зарплаты: из неё сначала вычитают ОПВ, ВОСМС и базовый вычет ${ded}, а с остатка берут 10%. Например, при зарплате ${g} ОПВ ${opv}, ВОСМС ${vosms}, база ИПН ${base}, ИПН ${ipn}, на руки ${net}.`,
     },
     {
@@ -272,7 +279,7 @@ function buildFaq(lang: ToolLang): ToolFaqItem[] {
       a: `Базовый вычет равен 30 МРП, то есть ${ded} за каждый месяц, и даётся по заявлению работника только у одного работодателя. Если после вычета ОПВ, ВОСМС и этого вычета база не остаётся, ИПН равен нулю: так бывает при начисленной зарплате до ${money(zeroUpTo)} включительно.`,
     },
     {
-      q: 'Что работодатель платит сверх зарплаты в 2026 году?',
+      q: `Что работодатель платит сверх зарплаты в ${Y} году?`,
       a: `Сверх зарплаты работодатель платит ОПВР ${rOpvr}%, социальные отчисления ${rSo}%, ООСМС ${rOosms}% и социальный налог. Для ТОО и АО социальный налог ${rSn}% и он больше не уменьшается на социальные отчисления; ИП на общеустановленном порядке платит за каждого работника фиксированно 1 МРП (${mrp}), независимо от зарплаты. Работодатель на упрощённой декларации социальный налог не платит. Эти суммы не уменьшают зарплату на руки, но увеличивают стоимость работника.`,
     },
     {
@@ -286,13 +293,14 @@ function buildFaq(lang: ToolLang): ToolFaqItem[] {
   ]
 }
 
-const checkedRu = formatIsoDate(PAYROLL_CHECKED) ?? PAYROLL_CHECKED
-// В английском тексте дата в ISO: однозначна для читателя за пределами СНГ.
-const checkedEn = PAYROLL_CHECKED
-
-/** Дата проверки данных для подстановки в {date}. */
-export function checkedDate(lang: ToolLang): string {
-  return lang === 'en' ? checkedEn : checkedRu
+/**
+ * Дата проверки данных для подстановки в {date}. 2026: PAYROLL_CHECKED (24.10.2026),
+ * 2027: дата сверки норм 2027 года (kzNorms). В английском тексте дата в ISO:
+ * однозначна для читателя за пределами СНГ.
+ */
+export function checkedDate(lang: ToolLang, year: NormsYear = 2026): string {
+  const iso = year === 2026 ? PAYROLL_CHECKED : normsFor(year).checked
+  return lang === 'en' ? iso : (formatIsoDate(iso) ?? iso)
 }
 
 /** Куда ведут ссылки на первоисточники внизу страницы. */
@@ -305,22 +313,33 @@ export const SOURCE_LINKS = {
   osmsRules: 'https://adilet.zan.kz/rus/docs/V1700015361',
 } as const
 
-export const zarplataDict: Record<ToolLang, ZarplataDict> = {
+/** Ссылки на первоисточники для года: меняется только закон о бюджете (МРП и МЗП года). */
+export function sourceLinksFor(year: NormsYear): Record<keyof typeof SOURCE_LINKS, string> {
+  return { ...SOURCE_LINKS, budget: normsFor(year).budgetLaw.url }
+}
+
+function buildZarplataDict(year: NormsYear): Record<ToolLang, ZarplataDict> {
+  const Y = String(year)
+  const OPVR = String(opvrPercent(year)).replace('.', ',')
+  const OPVR_EN = String(opvrPercent(year))
+  const LAW = normsFor(year).budgetLaw.number
+  const ART = String(normsFor(year).budgetLaw.article)
+  return {
   ru: {
     seo: {
       // Вариант А (основатель 29.11.2026): главный запрос «зарплата на руки казахстан».
-      title: 'Зарплата на руки 2026 РК: калькулятор ИПН, ОПВ, ВОСМС',
+      title: `Зарплата на руки ${Y} РК: калькулятор ИПН, ОПВ, ВОСМС`,
       description:
-        'Введите оклад или сумму на руки: покажем ИПН, ОПВ, ВОСМС и сколько работник стоит работодателю. Ставки Налогового кодекса РК 2026, бесплатно.',
+        `Введите оклад или сумму на руки: покажем ИПН, ОПВ, ВОСМС и сколько работник стоит работодателю. Ставки Налогового кодекса РК ${Y}, бесплатно.`,
       keywords:
-        'калькулятор зарплаты 2026 казахстан, расчёт зарплаты на руки, зарплата на руки калькулятор, налоги с зарплаты 2026, ипн с зарплаты 2026, расчёт ипн опв восмс, стоимость работника для работодателя, социальный налог 6% 2026',
-      ogTitle: 'Зарплата на руки 2026 РК: калькулятор ИПН, ОПВ, ВОСМС',
-      ogDescription: 'Сколько получит работник и сколько стоит работодателю: ИПН, взносы и налоги с зарплаты по правилам 2026 года.',
+        `калькулятор зарплаты ${Y} казахстан, расчёт зарплаты на руки, зарплата на руки калькулятор, налоги с зарплаты ${Y}, ипн с зарплаты ${Y}, расчёт ипн опв восмс, стоимость работника для работодателя, социальный налог 6% ${Y}`,
+      ogTitle: `Зарплата на руки ${Y} РК: калькулятор ИПН, ОПВ, ВОСМС`,
+      ogDescription: `Сколько получит работник и сколько стоит работодателю: ИПН, взносы и налоги с зарплаты по правилам ${Y} года.`,
       ogImageAlt: 'Калькулятор зарплаты в Казахстане: на руки, налоги и стоимость работника',
     },
-    h1: 'Калькулятор зарплаты в Казахстане на 2026 год',
+    h1: `Калькулятор зарплаты в Казахстане на ${Y} год`,
     intro:
-      'Введите начисленную зарплату за месяц или сумму, которую хотите получать на руки. Расчёт для работника по трудовому договору, резидента Казахстана, по Налоговому кодексу 2026 года: МРП {mrp}, МЗП {mzp}. Проверено {date}.',
+      `Введите начисленную зарплату за месяц или сумму, которую хотите получать на руки. Расчёт для работника по трудовому договору, резидента Казахстана, по Налоговому кодексу ${Y} года: МРП {mrp}, МЗП {mzp}. Проверено {date}.`,
     decimalSeparator: ',',
     modeLabel: 'Что вводим',
     modeGross: 'Из начисленной',
@@ -349,7 +368,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     deductionHint: 'Применяется по вашему заявлению и только у одного работодателя.',
     born1975: 'Родился до 1975 года',
     born1975Hint:
-      'ОПВР работодателем не платится (Соц.К. ст. 248 п. 6 пп. 6). В 2026 году ОПВР 3,5% платит работодатель за работников 1975 г. р. и моложе.',
+      `ОПВР работодателем не платится (Соц.К. ст. 248 п. 6 пп. 6). В ${Y} году ОПВР ${OPVR}% платит работодатель за работников 1975 г. р. и моложе.`,
     advanced: 'Особые случаи',
     advancedHint: 'Месяц найма или увольнения, неодинаковая зарплата, очень высокая зарплата',
     month: 'Месяц года',
@@ -378,7 +397,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     vosms: 'ВОСМС 2%, медицинское страхование',
     ipn: 'ИПН, подоходный налог',
     base: 'База ИПН',
-    opvr: 'ОПВР 3,5%, пенсионные взносы работодателя',
+    opvr: `ОПВР ${OPVR}%, пенсионные взносы работодателя`,
     so: 'СО 5%, социальные отчисления',
     sn: 'СН 6%, социальный налог',
     snSole: 'СН 1 МРП, социальный налог ИП',
@@ -399,8 +418,8 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
       'Режим «Из суммы на руки» подбирает наименьшую начисленную сумму, которая даёт точно нужную сумму на руки.',
     ],
     consts: {
-      mrp: 'МРП на 2026 год',
-      mzp: 'МЗП на 2026 год',
+      mrp: `МРП на ${Y} год`,
+      mzp: `МЗП на ${Y} год`,
       deduction: 'Базовый вычет в месяц, 30 МРП',
       threshold: 'Порог ИПН 15% за год, 8 500 МРП',
       cap50: 'Предел ОПВ и ОПВР, 50 МЗП',
@@ -419,7 +438,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
       'По умолчанию не удерживается: пенсионный возраст или бессрочная инвалидность I и II группы; возможна уплата по заявлению работника (пп. 2). Соц.К. ст. 248 п. 3.',
     exemptOpvr: 'Не платится: пенсионный возраст или бессрочная инвалидность I и II группы. Соц.К. ст. 248 п. 6.',
     exemptOpvr1975:
-      'Не платится: работник родился до 01.01.1975. В 2026 году ОПВР платит работодатель за работников 1975 г. р. и моложе. Соц.К. ст. 248 п. 6 пп. 6.',
+      `Не платится: работник родился до 01.01.1975. В ${Y} году ОПВР платит работодатель за работников 1975 г. р. и моложе. Соц.К. ст. 248 п. 6 пп. 6.`,
     exemptSo: 'Не платится: достигшие пенсионного возраста не подлежат социальному страхованию. Соц.К. ст. 243.',
     exemptOsms:
       'Не удерживается и не платится: получатели пенсионных выплат и лица с инвалидностью. Закон об ОСМС ст. 26 п. 1, ст. 27 п. 3, ст. 28 п. 7.',
@@ -432,7 +451,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     exBaseSocial: ' - социальный вычет {sd}',
     exBaseNeg: ' Результат меньше нуля, поэтому база считается равной 0.',
     exOpvr:
-      '{base} × 3,5% = {value}. Доход берётся не менее МЗП ({mzp}) и не более 50 МЗП. Соц.К. ст. 251 п. 1 и п. 2.',
+      `{base} × ${OPVR}% = {value}. Доход берётся не менее МЗП ({mzp}) и не более 50 МЗП. Соц.К. ст. 251 п. 1 и п. 2.`,
     exSo:
       '{base} × 5% = {value}. База СО: доход минус ОПВ, не менее МЗП ({mzp}) и не более 7 МЗП ({cap}). Соц.К. ст. 244 п. 1, ст. 245 п. 1.',
     exSn: '{base} × 6% = {value}. База СН: доход минус ОПВ и ВОСМС, на СО налог не уменьшается. НК ст. 556 п. 2, ст. 557 п. 1.',
@@ -478,7 +497,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     srcNk: 'Налоговый кодекс РК от 18.07.2025 № 214-VIII: ст. 363, 401-404, 441, 555-558',
     srcSoc: 'Социальный кодекс РК: ст. 207, 243-251',
     srcOsms: 'Закон РК об обязательном социальном медицинском страховании: ст. 26-29',
-    srcBudget: 'Закон РК о республиканском бюджете № 239-VIII: ст. 7 (МРП и МЗП на 2026 год)',
+    srcBudget: `Закон РК о республиканском бюджете № ${LAW}: ст. ${ART} (МРП и МЗП на ${Y} год)`,
     srcSoRules: 'Правила исчисления социальных отчислений, п. 14',
     srcOsmsRules:
       'Правила исчисления и перечисления отчислений и взносов ОСМС (приказ Минздрава № 478 от 30.06.2017), п. 39',
@@ -487,24 +506,24 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     taxesIpLink: 'Налоги ИП за себя',
     createInvoice: 'Выставить счёт',
     faqTitle: 'Частые вопросы',
-    faq: buildFaq('ru'),
+    faq: buildFaq('ru', year),
   },
 
   kk: {
     seo: {
-      title: 'Жалақы калькуляторы 2026 Қазақстан: қолға алатын сома',
+      title: `Жалақы калькуляторы ${Y} Қазақстан: қолға алатын сома`,
       description:
-        'Жалақыны қолға алатын сомаға және кері есептеу: ЖТС, МЗЖ, МӘМС жарналары, жұмыс берушінің төлемдері. 2026 жылғы Салық кодексі бойынша.',
+        `Жалақыны қолға алатын сомаға және кері есептеу: ЖТС, МЗЖ, МӘМС жарналары, жұмыс берушінің төлемдері. ${Y} жылғы Салық кодексі бойынша.`,
       keywords:
-        'жалақы калькуляторы 2026, қолға алатын жалақыны есептеу, жалақыдан салықтар 2026, жалақыдан ЖТС 2026, МЗЖ МӘМС есептеу, Қазақстан жалақы калькуляторы',
-      ogTitle: 'Жалақы калькуляторы 2026 Қазақстан: қолға алатын сома',
+        `жалақы калькуляторы ${Y}, қолға алатын жалақыны есептеу, жалақыдан салықтар ${Y}, жалақыдан ЖТС ${Y}, МЗЖ МӘМС есептеу, Қазақстан жалақы калькуляторы`,
+      ogTitle: `Жалақы калькуляторы ${Y} Қазақстан: қолға алатын сома`,
       ogDescription:
-        'Қызметкер қанша алады және жұмыс берушіге қанша тұрады: 2026 жылғы ережелер бойынша жалақыдан салықтар мен жарналар.',
+        `Қызметкер қанша алады және жұмыс берушіге қанша тұрады: ${Y} жылғы ережелер бойынша жалақыдан салықтар мен жарналар.`,
       ogImageAlt: 'Қазақстандағы жалақы калькуляторы: қолға алатын сома, салықтар және қызметкердің құны',
     },
-    h1: 'Қазақстандағы жалақы калькуляторы, 2026 жыл',
+    h1: `Қазақстандағы жалақы калькуляторы, ${Y} жыл`,
     intro:
-      'Айдағы есептелген жалақыны немесе қолға алатын қалаған соманы енгізіңіз. Есеп Қазақстан резиденті, еңбек шарты бойынша жұмыс істейтін қызметкер үшін 2026 жылғы Салық кодексі бойынша жасалған: АЕК {mrp}, ЕТЖ {mzp}. Тексерілген күн: {date}.',
+      `Айдағы есептелген жалақыны немесе қолға алатын қалаған соманы енгізіңіз. Есеп Қазақстан резиденті, еңбек шарты бойынша жұмыс істейтін қызметкер үшін ${Y} жылғы Салық кодексі бойынша жасалған: АЕК {mrp}, ЕТЖ {mzp}. Тексерілген күн: {date}.`,
     decimalSeparator: ',',
     modeLabel: 'Нені енгіземіз',
     modeGross: 'Есептелген жалақыдан',
@@ -533,7 +552,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     deductionHint: 'Сіздің өтінішіңіз бойынша және тек бір жұмыс беруші бойынша қолданылады.',
     born1975: '1975 жылға дейін туған',
     born1975Hint:
-      'Жұмыс беруші ЖМЗЖ төлемейді (Әлеуметтік кодекс 248-б. 6-т. 6) тармақшасы). 2026 жылы 3,5% ЖМЗЖ-ны жұмыс беруші 1975 жылы және одан кейін туған қызметкерлер үшін төлейді.',
+      `Жұмыс беруші ЖМЗЖ төлемейді (Әлеуметтік кодекс 248-б. 6-т. 6) тармақшасы). ${Y} жылы ${OPVR}% ЖМЗЖ-ны жұмыс беруші 1975 жылы және одан кейін туған қызметкерлер үшін төлейді.`,
     advanced: 'Ерекше жағдайлар',
     advancedHint: 'Жұмысқа қабылдау немесе жұмыстан босату айы, жалақы тең емес, өте жоғары жалақы',
     month: 'Жыл айы',
@@ -562,7 +581,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     vosms: 'МӘМС жарналары 2%',
     ipn: 'ЖТС, жеке табыс салығы',
     base: 'ЖТС базасы',
-    opvr: 'ЖМЗЖ 3,5%, жұмыс берушінің зейнетақы жарналары',
+    opvr: `ЖМЗЖ ${OPVR}%, жұмыс берушінің зейнетақы жарналары`,
     so: 'ӘА 5%, әлеуметтік аударымдар',
     sn: 'Әлеуметтік салық 6%',
     snSole: 'Әлеуметтік салық 1 АЕК, ЖК',
@@ -583,8 +602,8 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
       '«Қолға алатын сомадан» режимі қолға алатын қажетті соманы дәл беретін ең аз есептелген соманы таңдайды.',
     ],
     consts: {
-      mrp: '2026 жылғы АЕК',
-      mzp: '2026 жылғы ЕТЖ',
+      mrp: `${Y} жылғы АЕК`,
+      mzp: `${Y} жылғы ЕТЖ`,
       deduction: 'Айдағы базалық шегерім, 30 АЕК',
       threshold: 'Жылдық 15% ЖТС шегі, 8 500 АЕК',
       cap50: 'МЗЖ мен ЖМЗЖ шегі, 50 ЕТЖ',
@@ -604,7 +623,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
       'Әдепкі бойынша ұсталмайды: зейнеткерлік жас немесе I және II топ мүгедектігі мерзімсіз; қызметкердің өтініші бойынша төлеуге болады (2) тармақша). Әлеуметтік кодекс 248-б. 3-т.',
     exemptOpvr: 'Төленбейді: зейнеткерлік жас немесе I және II топ мүгедектігі мерзімсіз. Әлеуметтік кодекс 248-б. 6-т.',
     exemptOpvr1975:
-      'Төленбейді: қызметкер 01.01.1975 дейін туған. 2026 жылы ЖМЗЖ-ны жұмыс беруші 1975 жылы және одан кейін туған қызметкерлер үшін төлейді. Әлеуметтік кодекс 248-б. 6-т. 6) тармақшасы.',
+      `Төленбейді: қызметкер 01.01.1975 дейін туған. ${Y} жылы ЖМЗЖ-ны жұмыс беруші 1975 жылы және одан кейін туған қызметкерлер үшін төлейді. Әлеуметтік кодекс 248-б. 6-т. 6) тармақшасы.`,
     exemptSo: 'Төленбейді: зейнеткерлік жасқа жеткендер әлеуметтік сақтандыруға жатпайды. Әлеуметтік кодекс 243-б.',
     exemptOsms:
       'Ұсталмайды және төленбейді: зейнетақы төлемдерін алушылар және мүгедектігі бар адамдар. МӘМС туралы Заң 26-б. 1-т., 27-б. 3-т., 28-б. 7-т.',
@@ -617,7 +636,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     exBaseSocial: ' - әлеуметтік шегерім {sd}',
     exBaseNeg: ' Нәтиже нөлден аз, сондықтан база 0 деп алынады.',
     exOpvr:
-      '{base} × 3,5% = {value}. Табыс ЕТЖ-ден ({mzp}) кем емес және 50 ЕТЖ-ден артық емес алынады. Әлеуметтік кодекс 251-б. 1 және 2-т.',
+      `{base} × ${OPVR}% = {value}. Табыс ЕТЖ-ден ({mzp}) кем емес және 50 ЕТЖ-ден артық емес алынады. Әлеуметтік кодекс 251-б. 1 және 2-т.`,
     exSo:
       '{base} × 5% = {value}. ӘА базасы: табыс минус МЗЖ, ЕТЖ-ден ({mzp}) кем емес және 7 ЕТЖ-ден ({cap}) артық емес. Әлеуметтік кодекс 244-б. 1-т., 245-б. 1-т.',
     exSn:
@@ -664,7 +683,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     srcNk: 'ҚР Салық кодексі, 2025 жылғы 18 шілде, № 214-VIII: 363, 401-404, 441, 555-558-баптар',
     srcSoc: 'ҚР Әлеуметтік кодексі: 207, 243-251-баптар',
     srcOsms: 'ҚР міндетті әлеуметтік медициналық сақтандыру туралы Заңы: 26-29-баптар',
-    srcBudget: 'Республикалық бюджет туралы № 239-VIII ҚР Заңы: 7-бап (2026 жылға АЕК және ЕТЖ)',
+    srcBudget: `Республикалық бюджет туралы № ${LAW} ҚР Заңы: ${ART}-бап (${Y} жылға АЕК және ЕТЖ)`,
     srcSoRules: 'Әлеуметтік аударымдарды есептеу ережелері, 14-т.',
     srcOsmsRules:
       'МӘМС аударымдары мен жарналарын есептеу және аудару ережелері (Денсаулық сақтау министрінің 2017 жылғы 30 маусымдағы № 478 бұйрығы), 39-т.',
@@ -673,24 +692,24 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     taxesIpLink: 'ЖК өзі үшін салықтар',
     createInvoice: 'Шот жазу',
     faqTitle: 'Жиі қойылатын сұрақтар',
-    faq: buildFaq('kk'),
+    faq: buildFaq('kk', year),
   },
 
   en: {
     seo: {
-      title: 'Kazakhstan Salary Calculator 2026: Take-Home Pay and Taxes',
+      title: `Kazakhstan Salary Calculator ${Y}: Take-Home Pay and Taxes`,
       description:
-        'Gross to net pay and back: income tax, pension and health contributions, plus the employer payments. Based on the 2026 Tax Code of Kazakhstan.',
+        `Gross to net pay and back: income tax, pension and health contributions, plus the employer payments. Based on the ${Y} Tax Code of Kazakhstan.`,
       keywords:
-        'Kazakhstan salary calculator 2026, net salary Kazakhstan, take-home pay Kazakhstan, Kazakhstan payroll taxes, Kazakhstan income tax on salary 2026, employer cost of an employee Kazakhstan',
-      ogTitle: 'Kazakhstan Salary Calculator 2026: Take-Home Pay and Taxes',
+        `Kazakhstan salary calculator ${Y}, net salary Kazakhstan, take-home pay Kazakhstan, Kazakhstan payroll taxes, Kazakhstan income tax on salary ${Y}, employer cost of an employee Kazakhstan`,
+      ogTitle: `Kazakhstan Salary Calculator ${Y}: Take-Home Pay and Taxes`,
       ogDescription:
-        'What an employee takes home and what the employer pays in total: income tax, contributions and payroll taxes under the 2026 rules.',
+        `What an employee takes home and what the employer pays in total: income tax, contributions and payroll taxes under the ${Y} rules.`,
       ogImageAlt: 'Kazakhstan salary calculator: take-home pay, payroll taxes and total employer cost',
     },
-    h1: 'Salary Calculator for Kazakhstan, 2026',
+    h1: `Salary Calculator for Kazakhstan, ${Y}`,
     intro:
-      'Enter the monthly gross salary or the take-home amount you want. The calculation is for an employee under an employment contract who is a Kazakhstan resident, under the 2026 Tax Code: MRP {mrp}, minimum wage {mzp}. Checked on {date}.',
+      `Enter the monthly gross salary or the take-home amount you want. The calculation is for an employee under an employment contract who is a Kazakhstan resident, under the ${Y} Tax Code: MRP {mrp}, minimum wage {mzp}. Checked on {date}.`,
     decimalSeparator: '.',
     modeLabel: 'What you enter',
     modeGross: 'From gross',
@@ -719,7 +738,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     deductionHint: 'Applied on your written request and at one employer only.',
     born1975: 'Born before 1975',
     born1975Hint:
-      'The employer pays no OPVR for such an employee (Social Code art. 248 para. 6 sub-para. 6). In 2026 the employer pays OPVR of 3.5% for employees born in 1975 or later.',
+      `The employer pays no OPVR for such an employee (Social Code art. 248 para. 6 sub-para. 6). In ${Y} the employer pays OPVR of ${OPVR_EN}% for employees born in 1975 or later.`,
     advanced: 'Special cases',
     advancedHint: 'Hire or dismissal month, uneven pay, very high salary',
     month: 'Month of the year',
@@ -748,7 +767,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     vosms: 'VOSMS 2%, health insurance contributions',
     ipn: 'IPN, personal income tax',
     base: 'Income tax base',
-    opvr: 'OPVR 3.5%, employer pension contributions',
+    opvr: `OPVR ${OPVR_EN}%, employer pension contributions`,
     so: 'SO 5%, social contributions',
     sn: 'SN 6%, social tax',
     snSole: 'SN 1 MRP, social tax of a sole proprietor',
@@ -769,8 +788,8 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
       'The take-home mode finds the smallest gross salary that gives exactly the take-home amount you need.',
     ],
     consts: {
-      mrp: 'MRP for 2026',
-      mzp: 'Minimum wage for 2026',
+      mrp: `MRP for ${Y}`,
+      mzp: `Minimum wage for ${Y}`,
       deduction: 'Basic deduction per month, 30 MRP',
       threshold: 'Yearly 15% income tax threshold, 8,500 MRP',
       cap50: 'Cap for OPV and OPVR, 50 minimum wages',
@@ -791,7 +810,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
       'Not withheld by default: retirement age or permanent disability of group I or II; it may be paid at the employee\'s request (sub-para. 2). Social Code art. 248 para. 3.',
     exemptOpvr: 'Not paid: retirement age or permanent disability of group I or II. Social Code art. 248 para. 6.',
     exemptOpvr1975:
-      'Not paid: the employee was born before 01.01.1975. In 2026 the employer pays OPVR for employees born in 1975 or later. Social Code art. 248 para. 6 sub-para. 6.',
+      `Not paid: the employee was born before 01.01.1975. In ${Y} the employer pays OPVR for employees born in 1975 or later. Social Code art. 248 para. 6 sub-para. 6.`,
     exemptSo: 'Not paid: people of retirement age are not subject to social insurance. Social Code art. 243.',
     exemptOsms:
       'Not withheld and not paid: recipients of pension payments and persons with disabilities. Health Insurance Law art. 26 para. 1, art. 27 para. 3, art. 28 para. 7.',
@@ -804,7 +823,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     exBaseSocial: ' - social deduction {sd}',
     exBaseNeg: ' The result is below zero, so the base is taken as 0.',
     exOpvr:
-      '{base} × 3.5% = {value}. Income is taken at no less than the minimum wage ({mzp}) and no more than 50 minimum wages. Social Code art. 251 para. 1 and 2.',
+      `{base} × ${OPVR_EN}% = {value}. Income is taken at no less than the minimum wage ({mzp}) and no more than 50 minimum wages. Social Code art. 251 para. 1 and 2.`,
     exSo:
       '{base} × 5% = {value}. SO base: income minus OPV, at least the minimum wage ({mzp}) and at most 7 minimum wages ({cap}). Social Code art. 244 para. 1, art. 245 para. 1.',
     exSn:
@@ -851,7 +870,7 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     srcNk: 'Tax Code of Kazakhstan of 18 July 2025 No. 214-VIII: art. 363, 401-404, 441, 555-558',
     srcSoc: 'Social Code of Kazakhstan: art. 207, 243-251',
     srcOsms: 'Law of Kazakhstan on mandatory social health insurance: art. 26-29',
-    srcBudget: 'Law of Kazakhstan on the republican budget No. 239-VIII: art. 7 (MRP and minimum wage for 2026)',
+    srcBudget: `Law of Kazakhstan on the republican budget No. ${LAW}: art. ${ART} (MRP and minimum wage for ${Y})`,
     srcSoRules: 'Rules for calculating social contributions, para. 14',
     srcOsmsRules:
       'Rules for calculating and transferring health insurance contributions (Order of the Minister of Health No. 478 of 30 June 2017), para. 39',
@@ -860,6 +879,22 @@ export const zarplataDict: Record<ToolLang, ZarplataDict> = {
     taxesIpLink: 'Sole proprietor taxes for yourself',
     createInvoice: 'Create an invoice',
     faqTitle: 'Frequently asked questions',
-    faq: buildFaq('en'),
+    faq: buildFaq('en', year),
   },
+  }
 }
+
+const dictCache = new Map<NormsYear, Record<ToolLang, ZarplataDict>>()
+
+/** Тексты /tools/zarplata на нормы года `year` (год берёт серверная страница по времени Алматы). */
+export function zarplataDictFor(year: NormsYear): Record<ToolLang, ZarplataDict> {
+  let d = dictCache.get(year)
+  if (!d) {
+    d = buildZarplataDict(year)
+    dictCache.set(year, d)
+  }
+  return d
+}
+
+/** @deprecated Тексты на 2026 год, для тестов. На страницах zarplataDictFor(year). */
+export const zarplataDict: Record<ToolLang, ZarplataDict> = zarplataDictFor(2026)
