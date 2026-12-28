@@ -5,12 +5,15 @@ import { createElement, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { MotionGlobalConfig } from 'framer-motion'
+import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 MotionGlobalConfig.skipAnimations = true
 
 const h = vi.hoisted(() => ({
   profile: {} as Record<string, unknown>, banks: [] as unknown[], monthCount: 0, hangBanks: false, hangUser: false,
+  // Ответы на getUser и запрос профиля по очереди; кончились, значит, обычный успешный ответ.
+  userReplies: [] as unknown[], profileReplies: [] as unknown[],
   inserts: [] as { table: string; row: any }[], release: [] as (() => void)[], push: vi.fn(),
 }))
 
@@ -27,7 +30,7 @@ vi.mock('@/lib/supabase', () => {
   return {
     supabase: {
       auth: {
-        getUser: () => gate(h.hangUser, { data: { user: { id: 'u1', email: 'a@b.kz' } }, error: null }),
+        getUser: () => gate<any>(h.hangUser, h.userReplies.shift() ?? { data: { user: { id: 'u1', email: 'a@b.kz' } }, error: null }),
         getSession: async () => ({ data: { session: { access_token: 't', user: { id: 'u1' } } } }),
         onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
       },
@@ -38,6 +41,7 @@ vi.mock('@/lib/supabase', () => {
           get: (_t, key) => {
             if (key === 'insert') return (r: any) => { row = r; h.inserts.push({ table, row: r }); return q }
             if (key === 'single' || key === 'maybeSingle') {
+              if (table === 'profiles' && h.profileReplies.length) return async () => h.profileReplies.shift()
               return async () => ({ data: row ? { ...row, id: 'inv-7', public_token: 'x' } : table === 'profiles' ? h.profile : null, error: null })
             }
             if (key === 'then') {
@@ -54,6 +58,7 @@ vi.mock('@/lib/supabase', () => {
 })
 
 import CreateInvoice from './page'
+import { cacheSet } from '@/lib/cache'
 
 const PRO = { id: 'u1', plan: 'pro', plan_expires_at: '2099-01-01T00:00:00', company_name: 'ТОО', bin_iin: '123456789012', signature_url: 'x' }
 const FREE = { ...PRO, plan: 'free', plan_expires_at: null, created_at: '2026-01-01T00:00:00' }
@@ -97,7 +102,7 @@ async function fillRest() {
 const invoices = () => h.inserts.filter(i => i.table === 'invoices')
 
 beforeEach(() => {
-  Object.assign(h, { profile: PRO, banks: [BANK], monthCount: 0, hangBanks: false, hangUser: false, release: [] })
+  Object.assign(h, { profile: PRO, banks: [BANK], monthCount: 0, hangBanks: false, hangUser: false, release: [], userReplies: [], profileReplies: [] })
   h.inserts.length = 0; h.push.mockClear(); localStorage.clear(); sessionStorage.clear()
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
   Element.prototype.scrollIntoView = vi.fn()
@@ -155,6 +160,81 @@ describe('Кнопка «Создать и скачать PDF»', () => {
     await act(async () => { h.release.forEach(f => f()) })
     await tick()
     expect(invoices()).toHaveLength(0)
+  })
+})
+
+describe('Связь пропала до создания счёта (ревью, create-1)', () => {
+  const noUser = (error: unknown) => ({ data: { user: null }, error })
+  it.each([
+    ['запрос не дошёл', new AuthRetryableFetchError('Failed to fetch', 0)],
+    ['сервер входа ответил 500', new AuthApiError('Internal Server Error', 500, undefined)],
+  ])('%s: «Нет связи», а не «Войдите в систему»', async (_n, error) => {
+    await open()
+    await fill()
+    h.userReplies = [noUser(error)]
+    await click(submit())
+    await tick()
+    expect(body()).toContain('Нет связи с сервером')
+    expect(body()).not.toContain('Войдите в систему')
+    expect(invoices()).toHaveLength(0)
+    expect(h.push).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['гость', new AuthSessionMissingError()],
+    ['вход истёк', new AuthApiError('invalid JWT', 403, 'bad_jwt')],
+  ])('%s: по-прежнему «Войдите в систему»', async (_n, error) => {
+    await open()
+    await fill()
+    h.userReplies = [noUser(error)]
+    await click(submit())
+    await tick()
+    expect(body()).toContain('Войдите в систему')
+    expect(body()).not.toContain('Нет связи')
+    expect(invoices()).toHaveLength(0)
+  })
+})
+
+describe('Реквизиты проверяем по ответу сервера, а не по пустому профилю', () => {
+  const failed = { data: null, error: { message: 'TypeError: Failed to fetch' } }
+  const GO = 'Сначала заполните реквизиты компании'
+  it('профиль не загрузился, потом связь есть: счёт создаётся', async () => {
+    h.profileReplies = [failed]
+    await open()
+    await fill()
+    await click(submit())
+    await tick()
+    expect(body()).not.toContain(GO)
+    expect(h.push).not.toHaveBeenCalled()
+    expect(invoices()).toHaveLength(1)
+  })
+  it('связи всё ещё нет: «Нет связи», со страницы не уводим', async () => {
+    h.profileReplies = [failed, failed]
+    await open()
+    await fill()
+    await click(submit())
+    await tick()
+    expect(body()).toContain('Нет связи с сервером')
+    expect(body()).not.toContain(GO)
+    expect(h.push).not.toHaveBeenCalled()
+    expect(invoices()).toHaveLength(0)
+  })
+  it('реквизитов правда нет: прежнее сообщение и переход в реквизиты', async () => {
+    h.profile = { ...PRO, company_name: null }
+    await open()
+    await fill()
+    await click(submit())
+    await tick()
+    expect(body()).toContain(GO)
+    await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button, [role="alertdialog"] button')].at(-1)!)
+    await tick()
+    expect(h.push).toHaveBeenCalledWith(expect.stringContaining('/profile/requisites'))
+    expect(invoices()).toHaveLength(0)
+  })
+  it('ошибка запроса не стирает профиль, взятый из памяти браузера', async () => {
+    cacheSet('profile_u1', PRO)
+    h.profileReplies = [failed]
+    await open()
+    expect(host.textContent).not.toContain('Бесплатный тариф')
   })
 })
 

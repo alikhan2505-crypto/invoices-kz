@@ -3,6 +3,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, type RefObje
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { isAuthApiError, isAuthSessionMissingError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { formatKzPhone } from '@/lib/kzPhone'
 import { digitsOnly } from '@/lib/kzIdentifiers'
@@ -39,6 +40,13 @@ import QuickRequisitesSetup from '@/components/QuickRequisitesSetup'
 // Same easing curve used across the redesigned app (see src/app/dashboard/page.tsx) --
 // kept identical rather than inventing a second "house" ease.
 const EASE = [0.16, 1, 0.3, 1] as const
+
+// getUser() без связи не бросает, а отвечает user = null с ошибкой. Человек не вошёл, только если сессии нет
+// или сервер её отверг (4xx); всё остальное (обрыв, 5xx, слишком много запросов) это связь.
+function isSignedOut(error: unknown): boolean {
+  if (!error || isAuthSessionMissingError(error)) return true
+  return isAuthApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 429
+}
 
 const CARD_HOVER = 'transition-all duration-200 ease-out hover:-translate-y-1 hover:shadow-[var(--nav-card-glow)]'
 
@@ -510,8 +518,8 @@ export default function CreateInvoicePage() {
     const cachedProfile = cacheGet('profile_' + user.id)
     if (cachedProfile) setProfile(cachedProfile)
 
-    const [{ data: p }, { data: c }, { data: s }, { data: inv }] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', user.id).single(),
+    const [{ data: p, error: profileError }, { data: c }, { data: s }, { data: inv }] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('clients').select('*').eq('user_id', user.id).order('name'),
       supabase.from('services').select('*').eq('user_id', user.id).order('name'),
       supabase.from('invoices').select('client_name, client_bin, client_email')
@@ -521,8 +529,8 @@ export default function CreateInvoicePage() {
         .limit(20),
     ])
 
-    setProfile(p)
-    setProfileLoaded(true)
+    // Ошибка запроса это не «реквизитов нет»: профиль из памяти браузера остаётся.
+    if (!profileError) { setProfile(p); setProfileLoaded(true) }
     if (p) cacheSet('profile_' + user.id, p)
     if (!dueDateTouched.current) setDueDate(computeDefaultDueDate(todayDateString(), p?.default_due_days))
 
@@ -546,7 +554,7 @@ export default function CreateInvoicePage() {
         .catch(() => setKaspiCashierConnected(false))
     })
 
-    await countLimitUsage(user.id, p)
+    if (!profileError) await countLimitUsage(user.id, p)
 
     // Month stats below stay on the calendar month (Almaty) — they are
     // statistics, not the quota.
@@ -565,7 +573,7 @@ export default function CreateInvoicePage() {
     // дальше нужны банк и подпись (03.11.2026, замечание основателя).
     const onboardingDismissed = (() => { try { return localStorage.getItem('onboarding_dismissed_' + user.id) === '1' } catch { return false } })()
     const setupIncomplete = !p?.company_name || !p?.bin_iin || (banks?.length ?? 0) === 0 || !p?.signature_url
-    if ((monthInvoices?.length ?? 0) === 0 && setupIncomplete && !onboardingDismissed) setShowOnboarding(true)
+    if ((monthInvoices?.length ?? 0) === 0 && !profileError && setupIncomplete && !onboardingDismissed) setShowOnboarding(true)
 
     setSavedServices(s || [])
 
@@ -884,10 +892,21 @@ export default function CreateInvoicePage() {
     try {
       const res = await withTimeout(supabase.auth.getUser(), PRECHECK_TIMEOUT_MS)
       user = res.data.user
+      if (!user && !isSignedOut(res.error)) throw res.error
     } catch { alert(t.noConnectionAlert); return }
     if (!user) { alert(t.signInAlert); return }
 
-    if (!profile?.company_name || !profile?.bin_iin) {
+    // Клик до загрузки профиля или после ошибки его запроса: спрашиваем сервер, как и про банк ниже.
+    let owner = profile
+    if (!owner?.company_name || !owner?.bin_iin) {
+      try {
+        const res = await withTimeout(Promise.resolve(supabase.from('profiles').select('*').eq('id', user.id).maybeSingle()), PRECHECK_TIMEOUT_MS)
+        if (res.error) throw res.error
+        owner = res.data
+      } catch { alert(t.noConnectionAlert); return }
+    }
+
+    if (!owner?.company_name || !owner?.bin_iin) {
       const kept = saveInvoiceDraft(user.id, currentDraft())
       setLoading(false)
       // await: AppDialog -- an in-page portal; navigating without waiting
@@ -898,6 +917,8 @@ export default function CreateInvoicePage() {
       router.push(withReturnPath('/profile/requisites', '/create'))
       return
     }
+
+    if (owner !== profile) { setProfile(owner); setProfileLoaded(true) }
 
     // Ошибка запроса это не «банка нет»: без проверки человека с заполненным банком звали заполнять его снова.
     let banks: { id: string }[] | null
@@ -927,7 +948,7 @@ export default function CreateInvoicePage() {
       setLoading(true)
     }
 
-    const activePlan = getActivePlan(profile)
+    const activePlan = getActivePlan(owner)
 
     // is_admin bypasses plan gating entirely server-side too (enforce_invoice_limit()
     // trigger returns NEW immediately for an admin, before even computing a limit) --
@@ -937,14 +958,14 @@ export default function CreateInvoicePage() {
     // lapsed (getActivePlan falls through to the Free branch) gets bounced to
     // /upgrade on every attempt, even though the server would have let them
     // through -- confirmed live 2026-10-05 (founder's sister's admin account).
-    if (!profile?.is_admin) {
+    if (!owner.is_admin) {
       // Only the monthly limit sends someone to /upgrade. Free is a real plan
       // with 3 invoices a month (pricing, landing, DB trigger all agree) --
       // until 2026-10-14 a leftover `!isActive && plan === 'free'` check here,
       // from the May 2026 days when Free meant "no invoices at all", bounced
       // every Free user to /upgrade on their very first invoice, silently.
       // Счётчик от прошлого окна не повод отправлять на тарифы: пропускаем, границу держит база.
-      const limitCheck = checkInvoiceLimit(activePlan, usedInCurrentWindow(limitUsage, profile) ?? 0)
+      const limitCheck = checkInvoiceLimit(activePlan, usedInCurrentWindow(limitUsage, owner) ?? 0)
       if (!limitCheck.allowed) {
         setLoading(false)
         // await: AppDialog — портал внутри страницы, без ожидания router.push
@@ -979,9 +1000,9 @@ export default function CreateInvoicePage() {
       contract_date: contractDate || null,
       due_date: dueDate || null,
       knp: effectiveKnp,
-      vat_type: profile ? resolveInvoiceVatType(null, profile) : null,
+      vat_type: resolveInvoiceVatType(null, owner),
       services,
-      note: note || profile?.default_note || null,
+      note: note || owner.default_note || null,
     }).select().single()
 
     if (error) {
