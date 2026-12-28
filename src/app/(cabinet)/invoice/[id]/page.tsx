@@ -740,8 +740,10 @@ export default function InvoicePage() {
   const status = statusLabel[invoice.status] || statusLabel.draft
   const services = invoice.services || []
   const ap = getActivePlan(profile)
-  // Про был и закончился: все замки ниже зовут продлить, а не «перейти к тарифам» (№ 43).
+  // Про был и закончился: замки уровня Про зовут продлить, а не «перейти к тарифам» (№ 43).
   const proLapsed = lapsedPaidPlan(profile) === 'pro'
+  // Письму и PDF с подписью хватает Базового: там окно прежнее, «Продлите Про» завысило бы цену вдвое.
+  const renewPro = proLapsed && upgradePlan === 'pro'
   const gate = proGateCtaDict[lang]
   // Older invoices carry a static "Оплата в течение Nх дней" note from
   // before due-date-based notes existed -- for display (and for regenerated
@@ -1411,13 +1413,13 @@ export default function InvoicePage() {
               <div className="w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3" style={{ background: 'var(--nav-accent-soft)', color: 'var(--nav-accent)' }}>
                 <LockIcon size={22} />
               </div>
-              <div className="font-semibold mb-2" style={{ color: 'var(--nav-text-primary)' }}>{proLapsed ? gate.lapsedTitle : t.upgradeNeededTitle}</div>
-              <div className="text-sm" style={{ color: 'var(--nav-text-muted)' }}>{proLapsed ? gate.lapsedText : upgradeMessage}</div>
+              <div className="font-semibold mb-2" style={{ color: 'var(--nav-text-primary)' }}>{renewPro ? gate.lapsedTitle : t.upgradeNeededTitle}</div>
+              <div className="text-sm" style={{ color: 'var(--nav-text-muted)' }}>{renewPro ? gate.lapsedText : upgradeMessage}</div>
             </div>
             <div className="space-y-2">
               <button onClick={() => { setShowUpgradeModal(false); router.push('/upgrade') }}
                 className="w-full rounded-xl py-4 font-medium text-sm" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
-                {proLapsed ? gate.lapsedCta : t.goToPlansButton}
+                {renewPro ? gate.lapsedCta : t.goToPlansButton}
               </button>
               <button onClick={() => setShowUpgradeModal(false)}
                 className="w-full text-sm py-2" style={{ color: 'var(--nav-text-muted)' }}>{t.cancelButton}</button>

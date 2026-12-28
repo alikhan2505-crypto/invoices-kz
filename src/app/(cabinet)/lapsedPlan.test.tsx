@@ -112,6 +112,19 @@ describe('Страница счёта', () => {
     expect(text()).not.toContain('Необходим апгрейд')
     expect(buttons().filter(b => b.textContent === 'Продлить Про')).toHaveLength(2)
   })
+  // Письмо и PDF с подписью открыты с Базового: звать в Про за 5 990 ₸ неверно (ревью, PLAN-1).
+  it.each([
+    ['отправка по email', [/^Email$/], 'Email отправка доступна с тарифа Базовый'],
+    ['PDF с подписью', [/^PDF$/, /С подписью и печатью/], 'PDF с подписью доступен с тарифа Базовый'],
+  ] as const)('Про закончился, хватает Базового (%s): прежний текст, не «Продлите Про»', async (_n, path, line) => {
+    await open(InvoiceView, LAPSED)
+    for (const re of path) await click(button(re))
+    expect(text()).toContain('Необходим апгрейд')
+    expect(text()).toContain(line)
+    expect(text()).not.toContain('Продлите Про')
+    // «Продлить Про» остаётся только на карточке ЭЦП, она и правда уровня Про.
+    expect(buttons().filter(b => b.textContent === 'Продлить Про')).toHaveLength(1)
+  })
   it('Бесплатный: прежние слова', async () => {
     await open(InvoiceView, FREE)
     expect(text()).toContain('Доступно на тарифе Про')
