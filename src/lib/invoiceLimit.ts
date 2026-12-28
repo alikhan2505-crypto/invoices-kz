@@ -103,6 +103,30 @@ export function invoiceLimitWindow(profile: any, now: Date = new Date()): Invoic
   return { kind: 'free', limit: plan.invoiceLimit, windowStart: new Date(Math.max(monthStart.getTime(), lastEnded)) }
 }
 
+/** Сколько счетов уже создано и с какого момента их считали (windowStart в миллисекундах, null, если лимита нет). */
+export type InvoiceLimitUsage = { count: number; since: number | null }
+
+/**
+ * Счётчик годится только для того окна, за которое посчитан. Открытая вкладка переживает полночь 1-го числа и
+ * конец пробного: старые «3 из 3» после этого не значат ничего, и ответ здесь null («пока не знаем»).
+ */
+export function usedInCurrentWindow(usage: InvoiceLimitUsage | null, profile: Record<string, unknown> | null, now: Date = new Date()): number | null {
+  if (!usage || usage.since !== (invoiceLimitWindow(profile, now).windowStart?.getTime() ?? null)) return null
+  return usage.count
+}
+
+/** Когда окно лимита сменится само: 1-е число по Алматы или конец пробного, бонуса, платного, что раньше. */
+export function nextLimitWindowChange(profile: Record<string, unknown>, now: Date = new Date()): Date {
+  const { year, month } = wallClockParts(now, ALMATY_TZ)
+  const wallMidnightAsUtc = Date.UTC(year, month, 1)
+  let next = wallMidnightAsUtc - tzOffsetMs(new Date(wallMidnightAsUtc), ALMATY_TZ)
+  for (const column of ['plan_expires_at', 'bonus_expires_at', 'trial_expires_at'] as const) {
+    const end = parseDbTimestamp(profile?.[column])
+    if (end && end > now) next = Math.min(next, end.getTime())
+  }
+  return new Date(next)
+}
+
 /** Сколько счетов из списка попадает в окно лимита (для страниц, у которых список уже загружен). */
 export function countInvoicesInWindow(invoices: { created_at?: unknown }[], w: InvoiceLimitWindow): number {
   if (!w.windowStart) return 0

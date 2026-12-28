@@ -81,6 +81,14 @@ async function type(el: HTMLInputElement, value: string) {
 async function fill() {
   await type(host.querySelector('#create-client-bin')!, '123456789012')
   await tick(2)
+  await fillRest()
+}
+// Без ожидания: для тестов с подменённым setTimeout.
+async function fillNow() {
+  await type(host.querySelector('#create-client-bin')!, '123456789012')
+  await fillRest()
+}
+async function fillRest() {
   await type(host.querySelector('#create-client-name')!, 'ТОО «Клиент»')
   await type(host.querySelector('[placeholder="Название услуги / товара"]')!, 'Услуга')
   const price = [...host.querySelectorAll('label')].find(l => l.textContent === 'Цена ₸')!.parentElement!.querySelector('input')!
@@ -176,6 +184,47 @@ describe('Лимит Бесплатного исчерпан', () => {
     expect(submit().getAttribute('aria-describedby')).toBe('create-limit-note')
     // Кнопка не спрятана: правило лимита по-прежнему проверяет клик и база.
     expect(submit().disabled).toBe(false)
+  })
+  // Счётчик верен только для своего окна: полночь 31.12, конец пробного (ревью, create-3).
+  const step = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+  async function openAt(iso: string) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date(iso) })
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    await act(async () => { root.render(createElement(CreateInvoice)) })
+    for (let i = 0; i < 6; i++) await step(0)
+  }
+  it('Новый год по Алматы: плашка сама уходит, счётчик пересчитан за январь', async () => {
+    Object.assign(h, { profile: FREE, monthCount: 3 })
+    await openAt('2026-12-31T23:59:50+05:00')
+    expect(note()?.textContent).toContain('3 из 3')
+    h.monthCount = 0
+    await step(15_000)
+    expect(note()).toBeNull()
+    expect(host.querySelector('#create-limit-banner')).toBeNull()
+    expect(host.textContent).toContain('Осталось 3 счёта из 3 в этом месяце')
+  })
+  it('ноутбук спал в полночь: ни «01.02.2027», ни отправки на тарифы по старому счётчику', async () => {
+    Object.assign(h, { profile: FREE, monthCount: 3 })
+    await openAt('2026-12-31T23:50:00+05:00')
+    vi.setSystemTime(new Date('2027-01-01T00:05:00+05:00'))
+    await fillNow()
+    expect(host.textContent).not.toContain('01.02.2027')
+    expect(note()).toBeNull()
+    await click(submit())
+    for (let i = 0; i < 6; i++) await step(0)
+    expect(h.push).not.toHaveBeenCalled()
+    expect(invoices()).toHaveLength(1)
+  })
+  it('пробный с 5 счетами кончился при открытой вкладке: 3 бесплатных на месте', async () => {
+    Object.assign(h, { profile: { ...FREE, trial_expires_at: '2026-12-29T10:00:00+05:00' }, monthCount: 5 })
+    await openAt('2026-12-29T09:59:50+05:00')
+    expect(host.textContent).toContain('осталось 5')
+    h.monthCount = 0
+    await step(15_000)
+    expect(note()).toBeNull()
+    expect(host.textContent).toContain('Осталось 3 счёта из 3 в этом месяце')
   })
   it('ещё есть счета или тариф платный: предупреждения нет', async () => {
     Object.assign(h, { profile: FREE, monthCount: 2 })

@@ -12,7 +12,7 @@ import { useTweenedNumber } from '@/components/useTweenedNumber'
 import { computeInvoiceReadiness } from '@/lib/invoiceReadiness'
 import { cacheGet, cacheSet } from '@/lib/cache'
 import { getActivePlan } from '@/lib/plan'
-import { almatyMonthStart, invoiceLimitWindow, checkInvoiceLimit, invoicesLeft, isInvoiceLimitError, invoiceLimitFromError, nextAlmatyMonthLabel } from '@/lib/invoiceLimit'
+import { almatyMonthStart, invoiceLimitWindow, checkInvoiceLimit, invoicesLeft, isInvoiceLimitError, invoiceLimitFromError, nextAlmatyMonthLabel, nextLimitWindowChange, usedInCurrentWindow, type InvoiceLimitUsage } from '@/lib/invoiceLimit'
 import { formatDate, formatDateSafe } from '@/lib/date'
 import { resolveInvoiceVatType, resolveInvoiceKnp, suggestKnp, isOfferedKnp } from '@/lib/invoiceTax'
 import { UNIT_OPTIONS, unitLabel } from '@/lib/i18n/units'
@@ -293,10 +293,9 @@ export default function CreateInvoicePage() {
   // instead of that misleading default until the real profile has loaded at
   // least once.
   const [profileLoaded, setProfileLoaded] = useState(false)
-  const [monthCount, setMonthCount] = useState(0)
-  // Until the month's count arrives, the Free banner must not claim «осталось
+  // null until the count arrives: the Free banner must not claim «осталось
   // 3 из 3» (a cached profile renders it before the count query resolves).
-  const [monthCountLoaded, setMonthCountLoaded] = useState(false)
+  const [limitUsage, setLimitUsage] = useState<InvoiceLimitUsage | null>(null)
   const [monthStats, setMonthStats] = useState({ paid: 0, total: 0, amount: 0 })
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [bankAccounts, setBankAccounts] = useState<any[]>([])
@@ -468,14 +467,41 @@ export default function CreateInvoicePage() {
   const knpField = <KnpField id="create-knp" value={effectiveKnp} onChange={setClientKnp} emptyHint={t.knpHintMixed} />
   const readiness = computeInvoiceReadiness({ clientName, clientBin: /^\d{12}$/.test(clientBin.trim()) ? clientBin : '', services })
 
-  // Free и бесплатные счета за месяц кончились. Только по загруженному счётчику; у админа и Про лимита нет.
-  const freeLimitReached = !!profile && monthCountLoaded && getActivePlan(profile).plan === 'free' && invoicesLeft(getActivePlan(profile), monthCount) === 0
+  // null: счётчик ещё не загружен или посчитан для прошлого окна (полночь 1-го числа, конец пробного).
+  const usedCount = usedInCurrentWindow(limitUsage, profile)
+  // Free и бесплатные счета за месяц кончились. Только по свежему счётчику; у админа и Про лимита нет.
+  const freeLimitReached = !!profile && usedCount !== null && getActivePlan(profile).plan === 'free' && invoicesLeft(getActivePlan(profile), usedCount) === 0
 
   // After creation: the success card, and the button inside it that copied
   // the public link (shows «Ссылка скопирована» for a moment).
   const [showCreatedCard, setShowCreatedCard] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
   const createdCardRef = useRef<HTMLDivElement>(null)
+
+  // Счета в окне лимита, том же, по которому считает триггер в базе
+  // (invoiceLimitWindow ↔ invoice_limit_window): пробный с начала пробного
+  // периода, Free с 1-го числа по Алматы, но не раньше конца последнего
+  // пробного/бонусного/платного периода. Без лимита не считаем.
+  // A failed count is not «0 used»: the previous value stays, and the Free
+  // banner keeps its neutral text instead of promising the full quota.
+  const countLimitUsage = useCallback(async (userId: string, p: Record<string, unknown> | null) => {
+    const since = invoiceLimitWindow(p).windowStart
+    if (!since) { setLimitUsage({ count: 0, since: null }); return }
+    const { count, error } = await supabase
+      .from('invoices').select('*', { count: 'exact', head: true })
+      .eq('user_id', userId).gte('created_at', since.toISOString())
+    if (!error && count !== null) setLimitUsage({ count, since: since.getTime() })
+  }, [])
+
+  // Окно лимита сменилось при открытой вкладке: пересчитать, не дожидаясь возврата фокуса.
+  // Ждём не дольше суток за раз: setTimeout дольше 24,8 дня срабатывает сразу.
+  const [windowTick, setWindowTick] = useState(0)
+  useEffect(() => {
+    if (!profile?.id) return
+    const wait = Math.min(nextLimitWindowChange(profile).getTime() - Date.now() + 1000, 24 * 60 * 60 * 1000)
+    const timer = setTimeout(() => { setWindowTick(n => n + 1); void countLimitUsage(profile.id, profile) }, wait)
+    return () => clearTimeout(timer)
+  }, [profile, windowTick, countLimitUsage])
 
   const load = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser()
@@ -520,24 +546,7 @@ export default function CreateInvoicePage() {
         .catch(() => setKaspiCashierConnected(false))
     })
 
-    // monthCount = счета в окне лимита — том же, по которому считает триггер
-    // в базе (invoiceLimitWindow ↔ invoice_limit_window): пробный — с начала
-    // пробного периода, Free — с 1-го числа по Алматы, но не раньше конца
-    // последнего пробного/бонусного/платного периода. Без лимита — не считаем.
-    const limitWindow = invoiceLimitWindow(p)
-    let count: number | null = 0
-    let countError: unknown = null
-    if (limitWindow.windowStart) {
-      const res = await supabase
-        .from('invoices').select('*', { count: 'exact', head: true })
-        .eq('user_id', user.id).gte('created_at', limitWindow.windowStart.toISOString())
-      count = res.count
-      countError = res.error
-    }
-    setMonthCount(count || 0)
-    // A failed count is not «0 used»: keep the Free banner on its neutral text
-    // instead of promising the full quota.
-    if (!countError && count !== null) setMonthCountLoaded(true)
+    await countLimitUsage(user.id, p)
 
     // Month stats below stay on the calendar month (Almaty) — they are
     // statistics, not the quota.
@@ -690,7 +699,7 @@ export default function CreateInvoicePage() {
         // editable fields they were last looking at.
       }
     }
-  }, [router, setServices])
+  }, [router, setServices, countLimitUsage])
 
   useEffect(() => {
     load()
@@ -934,7 +943,8 @@ export default function CreateInvoicePage() {
       // until 2026-10-14 a leftover `!isActive && plan === 'free'` check here,
       // from the May 2026 days when Free meant "no invoices at all", bounced
       // every Free user to /upgrade on their very first invoice, silently.
-      const limitCheck = checkInvoiceLimit(activePlan, monthCount)
+      // Счётчик от прошлого окна не повод отправлять на тарифы: пропускаем, границу держит база.
+      const limitCheck = checkInvoiceLimit(activePlan, usedInCurrentWindow(limitUsage, profile) ?? 0)
       if (!limitCheck.allowed) {
         setLoading(false)
         // await: AppDialog — портал внутри страницы, без ожидания router.push
@@ -1000,7 +1010,7 @@ export default function CreateInvoicePage() {
     // it didn't (declining the bank prompt, then adding a bank in another tab).
     clearInvoiceDraft(user.id)
 
-    setMonthCount(prev => prev + 1)
+    setLimitUsage(prev => prev && { ...prev, count: prev.count + 1 })
     setLastCreated(Date.now())
 
     // Since 15.10.2026 creation ends on a success card («Счёт №… готов»)
@@ -1265,7 +1275,7 @@ export default function CreateInvoicePage() {
             <div className="nav-glass flex items-center justify-between gap-3 rounded-xl px-4 py-3 mb-4" style={{ background: 'var(--nav-accent-soft)' }}>
               <div>
                 <div className="text-sm font-medium" style={{ color: 'var(--nav-text-primary)' }}>{t.freePlanTitle}</div>
-                <div className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--nav-text-muted)' }}>{t.freePlanSubtitle(monthCountLoaded ? invoicesLeft(activePlan, monthCount) : null, activePlan.invoiceLimit)}</div>
+                <div className="text-xs mt-0.5 tabular-nums" style={{ color: 'var(--nav-text-muted)' }}>{t.freePlanSubtitle(usedCount === null ? null : invoicesLeft(activePlan, usedCount), activePlan.invoiceLimit)}</div>
                 <div className="text-xs mt-0.5" style={{ color: 'var(--nav-text-muted)' }}>{t.freePlanUpsell}</div>
               </div>
               <button onClick={() => router.push('/upgrade')} className="text-xs font-semibold px-3 py-1.5 rounded-lg flex-shrink-0" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>{t.ratesButton}</button>
@@ -1275,7 +1285,7 @@ export default function CreateInvoicePage() {
             <div className="nav-glass flex items-center justify-between rounded-xl px-4 py-3 mb-4" style={{ background: 'var(--nav-success-soft)' }}>
               <div>
                 <div className="text-sm font-medium" style={{ color: 'var(--nav-success)' }}>{t.trialPlanTitle}</div>
-                <div className="text-xs mt-0.5" style={{ color: 'var(--nav-text-muted)' }}>{t.trialDaysLeftLabel(activePlan.daysLeft!, invoicesLeft(activePlan, monthCount) ?? 0)}</div>
+                <div className="text-xs mt-0.5" style={{ color: 'var(--nav-text-muted)' }}>{t.trialDaysLeftLabel(activePlan.daysLeft!, invoicesLeft(activePlan, usedCount ?? 0) ?? 0)}</div>
               </div>
               <button onClick={() => router.push('/upgrade')} className="text-xs font-semibold px-3 py-1.5 rounded-lg flex-shrink-0" style={{ background: 'var(--nav-success-solid)', color: 'var(--nav-success-ink)' }}>{t.buyButton}</button>
             </div>

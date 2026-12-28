@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { almatyMonthStart, nextAlmatyMonthLabel, checkInvoiceLimit, invoicesLeft, ruPlural, isInvoiceLimitError, invoiceLimitFromError, invoiceLimitWindow, countInvoicesInWindow } from './invoiceLimit'
+import { almatyMonthStart, nextAlmatyMonthLabel, nextLimitWindowChange, checkInvoiceLimit, invoicesLeft, ruPlural, isInvoiceLimitError, invoiceLimitFromError, invoiceLimitWindow, countInvoicesInWindow } from './invoiceLimit'
 import { invoiceFlowDict } from './i18n/invoiceFlow'
 import { getActivePlan, parseDbTimestamp } from './plan'
 
@@ -256,6 +256,20 @@ describe('parseDbTimestamp', () => {
     expect(parseDbTimestamp('2026-11-13')?.toISOString()).toBe('2026-11-13T00:00:00.000Z')
     expect(parseDbTimestamp(null)).toBeNull()
     expect(parseDbTimestamp('garbage')).toBeNull()
+  })
+})
+
+describe('nextLimitWindowChange', () => {
+  const at = (iso: string, profile: Record<string, unknown>) => nextLimitWindowChange(profile, new Date(iso)).toISOString()
+  it('Бесплатный: полночь 1-го числа по Алматы, через Новый год тоже', () => {
+    expect(at('2026-12-31T23:59:00+05:00', { plan: 'free' })).toBe('2026-12-31T19:00:00.000Z')
+    expect(at('2027-01-01T00:00:00+05:00', { plan: 'free' })).toBe('2027-01-31T19:00:00.000Z')
+  })
+  it('пробный, бонус или платный кончатся раньше: их конец; прошедшие не считаются', () => {
+    const p = { plan: 'pro', plan_expires_at: '2026-12-01T06:00:00', trial_expires_at: '2026-12-20T06:00:00+00:00', bonus_expires_at: '2026-12-25T06:00:00' }
+    expect(at('2026-12-10T10:00:00Z', p)).toBe('2026-12-20T06:00:00.000Z')
+    expect(at('2026-12-21T10:00:00Z', p)).toBe('2026-12-25T06:00:00.000Z')
+    expect(at('2026-12-26T10:00:00Z', p)).toBe('2026-12-31T19:00:00.000Z')
   })
 })
 
