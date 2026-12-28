@@ -666,11 +666,12 @@ html {
    whose background was previously only ever applied via `lg:bg-white`
    (mobile got no background from this element at all). Kept desktop-only
    so mobile layout/behavior is unchanged by this fix. */
+/* Без backdrop-filter, как и у <main> ниже (29.12.2026): с ним окна «fixed inset-0» отсчитывались от начала
+   прокрутки каркаса и внизу страницы открывались за верхним краем экрана (WebKit, 1440: top −1060). Сборка на
+   проде оставляет только -webkit-backdrop-filter, поэтому в Chrome размытия и так не было, а ошибка грозила Safari. */
 @media (min-width: 1024px) {
   .desktop-shell-glass {
     background: var(--nav-surface-elevated);
-    backdrop-filter: blur(28px) saturate(120%);
-    -webkit-backdrop-filter: blur(28px) saturate(120%);
   }
 }
 
