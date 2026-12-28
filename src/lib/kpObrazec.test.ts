@@ -105,10 +105,10 @@ describe('коммерческое предложение: запись в ре�
     })
   }
 
-  it('kk: термины по вычитке 29.11.2026, казахская страница на проверке, русская нет', () => {
+  it('kk: термины по вычитке 29.11.2026 и 29.12.2026, ни казахская, ни русская страница не на проверке', () => {
     const kk = [KP_GUIDE.kk.summary ?? '', ...(KP_GUIDE.kk.faq ?? []).map(f => f.a)].join(' ')
     expect(kk).not.toMatch(/кеңестік|ғылымдық|тұтас нөмірлеу/)
-    expect(isKkUnderReview(`/guides/kk/${KP_SLUG}`)).toBe(true)
+    expect(isKkUnderReview(`/guides/kk/${KP_SLUG}`)).toBe(false)
     expect(isKkUnderReview(`/guides/${KP_SLUG}`)).toBe(false)
   })
 })

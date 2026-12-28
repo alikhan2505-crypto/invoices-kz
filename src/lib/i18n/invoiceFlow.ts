@@ -701,7 +701,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     noServicesInInvoiceLabel: 'Шотта қызметтер жоқ',
     noProductsInInvoiceLabel: 'Шотта тауарлар жоқ',
     savedToTaxLabel: (count: number) => `${count} құжат салық үшін сақталды`,
-    kpValidUntilPrompt: 'Жарамдылық мерзімі:',
+    kpValidUntilPrompt: 'Қолданылу мерзімі:',
     avrContractNumberPrompt: 'Шарт нөмірі (міндетті емес):',
     avrContractDatePrompt: 'Шарт күні:',
     templateNamePrompt: 'Үлгі атауы:',

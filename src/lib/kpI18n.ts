@@ -9,7 +9,7 @@
 //
 // Терминология сверена с остальным проектом: БСН/ЖСН, ЖСК, БСК, КБе
 // (src/lib/i18n/profileAccounts.ts, invoiceFlow.ts, landing.ts), ҚҚС, КҰ, Жеткізуші
-// / Сатып алушы (src/app/tools/*/dict.ts), ескертпе, жарамдылық мерзімі.
+// / Сатып алушы (src/app/tools/*/dict.ts), ескертпе, қолданылу мерзімі.
 
 export type KpLang = 'ru' | 'kk' | 'en'
 export const KP_LANGS: readonly KpLang[] = ['ru', 'kk', 'en']
@@ -172,7 +172,7 @@ export const KP_STRINGS: Record<KpLang, KpStrings> = {
     kbe: 'КБе',
     signer: 'Басшы / Өкіл',
     dateIssued: 'Жасалған күні',
-    validUntil: 'Жарамдылық мерзімі',
+    validUntil: 'Қолданылу мерзімі',
     footerSub: 'Қазақстандағы бизнеске арналған сервистер',
     fileNamePrefix: 'КҰ-',
   },

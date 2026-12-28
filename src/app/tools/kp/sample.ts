@@ -82,7 +82,7 @@ export const SAMPLE_BY_LANG: Record<KpLang, SampleLangData> = {
       { name: 'Логотип пен фирмалық стильді әзірлеу', qty: '1', unit: 'услуга', price: '150000' },
       { name: 'Визиткалар, 500 дана басып шығару', qty: '2', unit: 'упак.', price: '12500' },
     ],
-    note: 'Орындау мерзімі: 10 жұмыс күні. Төлем: 50% алдын ала төлем, қалғаны жұмыс тапсырылған соң.',
+    note: 'Орындау мерзімі: 10 жұмыс күні. Төлем тәртібі: 50% алдын ала төлем, қалған 50% жұмыс тапсырылғаннан кейін төленеді.',
   },
   en: {
     supplier: { name: 'Sole proprietor Sample', address: 'Republic of Kazakhstan, Sample City, 1 Sample St.', director: 'Sample S.S.' },

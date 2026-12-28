@@ -308,7 +308,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     createDocsHint: (tab: 'kp' | 'avr' | 'nakladnaya') => `Шот бетінде ${tab === 'kp' ? 'КҰ' : tab === 'avr' ? 'ОЖА' : 'Жүкқұжаттар'} жасаңыз`,
     docNumberLabel: (number: string) => `№${number}`,
     docContractNumberLabel: (number: string) => `Шарт №${number}`,
-    docValidUntilLabel: (date: string) => `Жарамдылық мерзімі: ${date}`,
+    docValidUntilLabel: (date: string) => `Қолданылу мерзімі: ${date}`,
     openNakladnayaAriaLabel: 'Жүкқұжатты ашу',
     openTitleLabel: 'Ашу',
     deleteDocumentAriaLabel: 'Құжатты жою',
