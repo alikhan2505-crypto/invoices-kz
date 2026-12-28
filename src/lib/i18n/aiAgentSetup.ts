@@ -32,6 +32,7 @@ export interface AiAgentSetupDict {
   resumeText: string
   resumeContinue: (name: string) => string
   resumeNew: string
+  resumeCreated: (date: string) => string
 
   // шаг 2 «О вас»
   aboutTitle: string
@@ -61,6 +62,11 @@ export interface AiAgentSetupDict {
   noSalonCreate: string
   noSalonContinue: string
   noSalonNote: string
+  linkSalonTitle: string
+  linkSalonText: string
+  linkSalonButton: string
+  linkSalonBusy: string
+  linkSalonError: string
   kaspiCardTitle: string
   kaspiCardText: (store: string) => string
   kaspiStoreLabel: string
@@ -162,6 +168,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     resumeText: 'Продолжите его, и он станет агентом салона. Если черновик для другого дела, создайте нового.',
     resumeContinue: (n) => `Продолжить «${n}»`,
     resumeNew: 'Создать нового агента',
+    resumeCreated: (d) => `создан ${d}`,
 
     aboutTitle: 'Расскажите о себе',
     aboutText: 'Агент расскажет это клиентам. Проверьте поля и нажмите «Дальше».',
@@ -195,6 +202,11 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     noSalonCreate: 'Создать планировщик',
     noSalonContinue: 'Продолжить без планировщика',
     noSalonNote: 'Без планировщика агент не записывает клиентов, а собирает заявки: имя и телефон.',
+    linkSalonTitle: 'У вас есть планировщик салона',
+    linkSalonText: 'Если этот агент для салона, свяжите их. Агент узнает услуги, мастеров и свободное время и будет готовить записи, а вы их подтверждаете.',
+    linkSalonButton: 'Связать с планировщиком',
+    linkSalonBusy: 'Связываем…',
+    linkSalonError: 'Не удалось связать. Нажмите ещё раз.',
     kaspiCardTitle: 'Товары из Kaspi Bot',
     kaspiCardText: (s) => `Цены и наличие агент возьмёт из магазина «${s}». Описывать каждый товар не нужно.`,
     kaspiStoreLabel: 'Магазин',
@@ -292,6 +304,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     resumeText: 'Оны жалғастырсаңыз, ол салон агентіне айналады. Жоба басқа іске арналған болса, жаңа агент құрыңыз.',
     resumeContinue: (n) => `Жалғастыру: «${n}»`,
     resumeNew: 'Жаңа агент құру',
+    resumeCreated: (d) => `құрылған: ${d}`,
 
     aboutTitle: 'Өзіңіз туралы айтып беріңіз',
     aboutText: 'Агент клиенттерге осыны айтады. Өрістерді тексеріп, «Әрі қарай» батырмасын басыңыз.',
@@ -325,6 +338,11 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     noSalonCreate: 'Жоспарлағыш құру',
     noSalonContinue: 'Жоспарлағышсыз жалғастыру',
     noSalonNote: 'Жоспарлағышсыз агент клиенттерді жазбайды, тек өтінім жинайды: аты мен телефоны.',
+    linkSalonTitle: 'Сізде салон жоспарлағышы бар',
+    linkSalonText: 'Бұл агент салонға арналған болса, оларды байланыстырыңыз. Агент қызметтерді, шеберлерді және бос уақытты біліп, жазылуларды дайындайды, ал сіз оларды растайсыз.',
+    linkSalonButton: 'Жоспарлағышпен байланыстыру',
+    linkSalonBusy: 'Байланыстырылуда…',
+    linkSalonError: 'Байланыстыру мүмкін болмады. Қайта басыңыз.',
     kaspiCardTitle: 'Kaspi Bot-тағы тауарлар',
     kaspiCardText: (s) => `Бағалар мен қолда бар-жоғын агент «${s}» дүкенінен алады. Әр тауарды сипаттаудың қажеті жоқ.`,
     kaspiStoreLabel: 'Дүкен',
@@ -422,6 +440,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     resumeText: 'Continue it and it becomes the salon’s agent. If the draft is for another business, create a new one.',
     resumeContinue: (n) => `Continue “${n}”`,
     resumeNew: 'Create a new agent',
+    resumeCreated: (d) => `created ${d}`,
 
     aboutTitle: 'Tell us about yourself',
     aboutText: 'The agent will tell this to customers. Check the fields and press “Next”.',
@@ -455,6 +474,11 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     noSalonCreate: 'Create planner',
     noSalonContinue: 'Continue without a planner',
     noSalonNote: 'Without a planner the agent does not book customers. It collects requests: name and phone.',
+    linkSalonTitle: 'You have a salon planner',
+    linkSalonText: 'If this agent is for the salon, link them. The agent will know services, staff and free time and prepare bookings for you to confirm.',
+    linkSalonButton: 'Link to the planner',
+    linkSalonBusy: 'Linking…',
+    linkSalonError: 'Could not link. Tap again.',
     kaspiCardTitle: 'Products from Kaspi Bot',
     kaspiCardText: (s) => `The agent takes prices and stock from the “${s}” store. No need to describe every product.`,
     kaspiStoreLabel: 'Store',

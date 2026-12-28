@@ -33,6 +33,16 @@ describe('возврат из Instagram в мастер', () => {
   it('отказ в окне Instagram: тоже шаг «Каналы»', async () => {
     expect(await call('error=access_denied&state=s')).toBe('https://app.test/ai-agent/setup?agent=a1&step=4&instagram_error=1')
   })
+  it('в мастере выбран «Салон» без планировщика: выбор возвращается в адресе', async () => {
+    h.state = { userId: 'u1', agentId: 'a1', returnTo: 'setup-salon' }
+    expect(await call('code=c&state=s')).toBe('https://app.test/ai-agent/setup?agent=a1&step=4&template=salon&instagram_connected=1')
+    expect(await call('error=access_denied&state=s')).toBe('https://app.test/ai-agent/setup?agent=a1&step=4&template=salon&instagram_error=1')
+  })
+  it('признак берётся только из подписанного state, не из запроса; поддельный state ведёт в настройки', async () => {
+    expect(await call('code=c&state=s&returnTo=setup-salon&template=salon')).toBe('https://app.test/ai-agent/setup?agent=a1&step=4&instagram_connected=1')
+    h.state = null
+    expect(await call('code=c&state=forged&returnTo=setup-salon')).toBe('https://app.test/ai-agent/settings?instagram_error=1')
+  })
   it('подключение из настроек возвращает в настройки, как раньше', async () => {
     h.state = { userId: 'u1', agentId: 'a1' }
     expect(await call('code=c&state=s')).toBe('https://app.test/ai-agent/settings?agent=a1&instagram_connected=1')

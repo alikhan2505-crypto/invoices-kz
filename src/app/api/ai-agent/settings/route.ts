@@ -7,6 +7,7 @@ import { agentRowShouldExitTraining } from '@/lib/aiAgent/trainingStatus'
 import { backfillWhatsAppDisplayName } from '@/lib/aiAgent/whatsappDisplayName'
 import { canUseSetupWizard, isDraftAgent, isMissingColumnError, salonKnowledge } from '@/lib/aiAgent/setupWizard'
 import { applyTemplate, detectTemplate, isTemplateKey, templateFields } from '@/lib/aiAgent/agentTemplates'
+import { withoutHours } from '@/lib/aiAgent/businessProfile'
 import { ensureSalonStarterFlow, removeUntouchedSalonStarterFlow } from '@/lib/aiAgent/salonStarterFlow'
 import { findOwnSalon } from '@/lib/salonSelfServe/service'
 
@@ -320,7 +321,13 @@ async function saveDraft(userId: string, body: Record<string, unknown>) {
   // Уже связанный салон остаётся тем же (и при сбое чтения не отвязывается).
   const linkedId: string | null = agent.salon_site_id ?? null
   const salonId = template === 'salon' ? linkedId ?? ownSalon?.id ?? null : null
-  const patch = { ...applyTemplate(agent, template, !!salonId, isTemplateKey(from) ? from : null), ...(salonId !== linkedId ? { salon_site_id: salonId } : {}) }
+  const patch: Record<string, unknown> = { ...applyTemplate(agent, template, !!salonId, isTemplateKey(from) ? from : null), ...(salonId !== linkedId ? { salon_site_id: salonId } : {}) }
+  // Салон привязывают к уже заполненному черновику: часы теперь ведёт
+  // планировщик, старая строка из описания спорила бы с ними.
+  if (salonId && salonId !== linkedId && text((ownSalon?.salon as { workingHours?: unknown } | null | undefined)?.workingHours)) {
+    const cleaned = withoutHours(agent.business_description)
+    if (cleaned !== (agent.business_description || '')) patch.business_description = cleaned
+  }
   let saved = { id: agent.id, name: agent.name, status: agent.status, is_enabled: agent.is_enabled }
   if (Object.keys(patch).length > 0) {
     // launched_at в условии: агент, запущенный в другой вкладке, не меняется.

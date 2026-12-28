@@ -88,7 +88,7 @@ export const SALON_SELF_SERVE_TEXT: Record<Lang, SalonSelfServeText> = {
     steps: {
       planner: { title: 'Планировщик', text: 'Календарь по мастерам и записи клиентов.' },
       first_booking: { title: 'Первая запись', text: 'Добавьте запись в планировщике сами или примите её от ИИ-агента.' },
-      agent: { title: 'ИИ-агент', text: 'Отвечает клиентам в WhatsApp и Instagram и сам записывает их в планировщик. Тариф Про.' },
+      agent: { title: 'ИИ-агент', text: 'Отвечает клиентам в WhatsApp и Instagram и готовит записи в планировщик. Вы их подтверждаете. Тариф Про.' },
       accounting: { title: 'Учёт визитов', text: 'Выручка по визитам сама попадает в учёт.' },
       kaspi_qr: { title: 'Оплата по Kaspi QR', text: 'Клиент платит по QR, оплата привязывается к визиту.' },
       site: { title: 'Сайт салона', text: 'Страница салона с услугами, мастерами и записью через агента.' },
@@ -163,7 +163,7 @@ export const SALON_SELF_SERVE_TEXT: Record<Lang, SalonSelfServeText> = {
     steps: {
       planner: { title: 'Жоспарлағыш', text: 'Шеберлер бойынша күнтізбе және клиенттердің жазылулары.' },
       first_booking: { title: 'Алғашқы жазылу', text: 'Жоспарлағышқа жазылуды өзіңіз қосыңыз немесе ЖИ-агенттен қабылдаңыз.' },
-      agent: { title: 'ЖИ-агент', text: 'Клиенттерге WhatsApp пен Instagram-да жауап береді және оларды жоспарлағышқа өзі жазады. Про тарифі.' },
+      agent: { title: 'ЖИ-агент', text: 'Клиенттерге WhatsApp пен Instagram-да жауап береді және жоспарлағышта жазылуларды дайындайды. Оларды сіз растайсыз. Про тарифі.' },
       accounting: { title: 'Визиттер есебі', text: 'Визиттер бойынша түсім есепке өзі түседі.' },
       kaspi_qr: { title: 'Kaspi QR арқылы төлем', text: 'Клиент QR арқылы төлейді, төлем визитке байланады.' },
       site: { title: 'Салон сайты', text: 'Қызметтері, шеберлері және агент арқылы жазылуы бар салон беті.' },
@@ -238,7 +238,7 @@ export const SALON_SELF_SERVE_TEXT: Record<Lang, SalonSelfServeText> = {
     steps: {
       planner: { title: 'Planner', text: 'A calendar by master and client bookings.' },
       first_booking: { title: 'First booking', text: 'Add a booking in the planner yourself or accept one from the AI agent.' },
-      agent: { title: 'AI agent', text: 'Answers clients in WhatsApp and Instagram and books them into the planner itself. Pro plan.' },
+      agent: { title: 'AI agent', text: 'Answers clients in WhatsApp and Instagram and prepares bookings in the planner. You confirm them. Pro plan.' },
       accounting: { title: 'Visit accounting', text: 'Revenue from visits goes into the books by itself.' },
       kaspi_qr: { title: 'Kaspi QR payment', text: 'The client pays by QR, the payment is tied to the visit.' },
       site: { title: 'Salon website', text: 'A salon page with services, masters and booking through the agent.' },

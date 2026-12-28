@@ -87,10 +87,15 @@ describe('applyTemplate', () => {
     const row = { goal: 'qualify_lead', tone: 'caring', collect_fields: ['name', 'phone'], salon_site_id: null }
     expect(applyTemplate(row, 'salon', true)).toEqual({ goal: 'book_appointment' })
   })
-  it('с салона без планировщика на «Другое»: цель меняется, только если прошлый выбор известен', () => {
+  it('с салона без планировщика на «Другое»: цель возвращается, даже если прошлый выбор забыт', () => {
     const row = { ...templateFields('salon', false), salon_site_id: null }
     expect(applyTemplate(row, 'other', false, 'salon')).toEqual({ goal: 'answer_questions' })
-    expect(applyTemplate(row, 'other', false)).toEqual({})
+    expect(applyTemplate(row, 'other', false)).toEqual({ goal: 'answer_questions' })
+    expect(applyTemplate({ ...row, tone: 'caring' }, 'other', false)).toEqual({ goal: 'answer_questions' })
+  })
+  it('известно, что была карточка «Другое»: цель «собирать заявки» поставил владелец, она остаётся', () => {
+    const row = { ...AGENT_TEMPLATES.other, goal: 'qualify_lead', salon_site_id: null }
+    expect(applyTemplate(row, 'other', false, 'other')).toEqual({})
   })
   it('уход с салона возвращает поля', () => {
     const row = { ...templateFields('salon', true), salon_site_id: 's1' }

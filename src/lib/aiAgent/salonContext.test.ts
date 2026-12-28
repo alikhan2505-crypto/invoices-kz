@@ -46,6 +46,17 @@ describe('buildSalonBlock', () => {
   })
 })
 
+// Черновик могли заполнить до планировщика: часы в описании и часы салона расходятся.
+describe('buildSalonBlock hours', () => {
+  const hours = (workingHours?: string) => buildSalonBlock({ siteId: 'x', name: 'Тест', services: [], masters: [], masterCategories: [], upcomingBookings: [], workingHours })
+  it('says the planner hours win over the description', () => {
+    expect(hours('09:00-21:00')).toContain('Часы работы: 09:00-21:00. Если в описании указаны другие часы, верны эти.')
+  })
+  it('without planner hours adds nothing', () => {
+    expect(hours()).not.toContain('верны эти')
+  })
+})
+
 // Находка основателя 28.12: агент видел только начала занятых слотов, без длительности, и мог
 // предложить время внутри чужой записи. Теперь у слота есть конец (минуты записи или услуги).
 describe('buildSalonBlock busy slots', () => {

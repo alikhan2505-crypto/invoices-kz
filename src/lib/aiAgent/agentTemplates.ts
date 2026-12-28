@@ -62,9 +62,12 @@ export function detectTemplate(row: TemplateRow): TemplateKey | null {
 // сейчас в нём значение прошлого шаблона или колонки по умолчанию: всё, что
 // владелец поменял сам, остаётся. Название и описание не трогаются никогда.
 // picked: карточка, выбранная в мастере до этого (по полям её видно не всегда).
+// Не известна, а поля как у «Салона» без планировщика: цель считаем его целью,
+// иначе «Другое» молча оставалось бы с задачей «собирать заявки».
 export function applyTemplate(row: TemplateRow, next: TemplateKey, salonLinked: boolean, picked: TemplateKey | null = null): TemplatePatch {
   const known: TemplateFields[] = [COLUMN_DEFAULTS]
   for (const prev of [detectTemplate(row), picked]) if (prev) known.push(templateFields(prev, true), templateFields(prev, false))
+  if (known.length === 1 && row.goal === SALON_GOAL_WITHOUT_PLANNER && sameFields(row.collect_fields, AGENT_TEMPLATES.salon.collect_fields)) known.push(templateFields('salon', false))
   const target = templateFields(next, salonLinked)
   const patch: TemplatePatch = {}
   // Владелец сам связывает агента с салоном: заявка становится записью.

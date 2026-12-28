@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { describeForm, fillEmpty, formFromAgent, type FormSource, type SalonInfo } from './aboutForm'
+import { describeForm, fillForm, formFromAgent, typedOnly, type AboutForm, type FormSource, type SalonInfo } from './aboutForm'
 
 const SALON: SalonInfo = { name: 'Салон Динары', phone: '+77763555177', address: 'Алматы, Абая 10', hours: '10:00-20:00', services: 2, masters: 2 }
 const source = (over: { name?: string; desc?: string; linked?: boolean; salon?: SalonInfo | null } = {}): FormSource => ({
@@ -7,7 +7,11 @@ const source = (over: { name?: string; desc?: string; linked?: boolean; salon?: 
   salon: over.salon === undefined ? SALON : over.salon,
   prefill: { companyName: 'ИП Иванова', phone: '87010000000' },
 })
-const opened = (s: FormSource, template: 'salon' | 'shop' | 'other') => fillEmpty(formFromAgent(s.agent), s, template)
+type Opts = { saved?: boolean; justLinked?: boolean }
+const fill = (form: AboutForm, s: FormSource, template: 'salon' | 'shop' | 'other', o: Opts = {}) =>
+  fillForm({ form, filled: {} }, s, template, { saved: o.saved ?? !!s.agent.businessDescription, justLinked: o.justLinked ?? false })
+const openedState = (s: FormSource, template: 'salon' | 'shop' | 'other', o?: Opts) => fill(formFromAgent(s.agent), s, template, o)
+const opened = (s: FormSource, template: 'salon' | 'shop' | 'other', o?: Opts) => openedState(s, template, o).form
 
 describe('шаг «О вас»: подстановка', () => {
   it('салон связан: данные салона, а не профиля, и название салона вместо названия из профиля', () => {
@@ -27,7 +31,38 @@ describe('шаг «О вас»: подстановка', () => {
   })
   it('поле, названное в набранном тексте, второй раз не пишется', () => {
     const s = source({ salon: null })
-    expect(fillEmpty({ ...formFromAgent(s.agent), text: 'Кофейня, телефон: 8701' }, s, 'other').phone).toBe('')
+    expect(fill({ ...formFromAgent(s.agent), text: 'Кофейня, телефон: 8701' }, s, 'other').form.phone).toBe('')
+  })
+})
+
+describe('подставленное и набранное руками', () => {
+  it('уход к созданию планировщика: подставленное из профиля не считается, набранное остаётся', () => {
+    const st = openedState(source({ name: 'Ассистент', salon: null }), 'salon')
+    expect(st.form).toMatchObject({ name: 'ИП Иванова', phone: '+7 701 000 00 00' })
+    expect(typedOnly(st)).toEqual({ name: '', phone: '', address: '', hours: '', text: '' })
+    expect(typedOnly({ ...st, form: { ...st.form, name: 'Салон Роза', text: 'Маникюр' } })).toEqual({ name: 'Салон Роза', phone: '', address: '', hours: '', text: 'Маникюр' })
+  })
+  it('сменили карточку: подстановка из профиля уступает салону, набранное остаётся', () => {
+    const before = openedState(source({ name: 'Ассистент', salon: null }), 'other')
+    const typed = { ...before, form: { ...before.form, text: 'Мой текст' } }
+    expect(fillForm(typed, source({ linked: true }), 'salon', { saved: false, justLinked: true }).form)
+      .toMatchObject({ name: 'Салон Динары', phone: '+7 776 355 51 77', address: 'Алматы, Абая 10', text: 'Мой текст' })
+  })
+  it('салон связали с сохранённым черновиком: пустое и личный телефон один раз берём из салона', () => {
+    const s = source({ linked: true, desc: 'Телефон: +77010000000\nМаникюр' })
+    expect(opened(s, 'salon', { justLinked: true })).toMatchObject({ name: 'Салон Динары', phone: '+7 776 355 51 77', address: 'Алматы, Абая 10', text: 'Маникюр' })
+    expect(opened(source({ linked: true, name: 'Моё', desc: 'Телефон: +77020000000\nАдрес: Мой' }), 'salon', { justLinked: true })).toMatchObject({ name: 'Моё', phone: '+7 702 000 00 00', address: 'Мой' })
+    expect(opened(s, 'salon')).toMatchObject({ phone: '+7 701 000 00 00', address: '' })
+  })
+  it('у связанного салона нет телефона: личный из профиля в сохранённый черновик не добавляем', () => {
+    const s = source({ linked: true, desc: 'Маникюр', salon: { ...SALON, phone: '' } })
+    expect(opened(s, 'salon', { justLinked: true }).phone).toBe('')
+  })
+  it('сохранили с пустым описанием: стёртый телефон не возвращается', () => {
+    expect(opened(source({ linked: true }), 'salon', { saved: true }).phone).toBe('')
+  })
+  it('связанный салон не прочитался: данные профиля за него не подставляем', () => {
+    expect(opened(source({ linked: true, salon: null }), 'salon')).toMatchObject({ phone: '', address: '' })
   })
 })
 

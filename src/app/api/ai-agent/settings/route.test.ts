@@ -153,9 +153,21 @@ describe('POST draft с agentId: смена шаблона', () => {
     await post({ draft: true, agentId: 'a1', template: 'salon' })
     expect(agents()[0].goal).toBe('qualify_lead')
     await post({ draft: true, agentId: 'a1', template: 'other', from: 'cafe' })
-    expect(agents()[0].goal).toBe('qualify_lead')
+    expect(agents()[0].goal).toBe('answer_questions')
+    await post({ draft: true, agentId: 'a1', template: 'salon' })
     await post({ draft: true, agentId: 'a1', template: 'other', from: 'salon' })
     expect(agents()[0].goal).toBe('answer_questions')
+  })
+  it('салон привязали к заполненному черновику: старые часы уходят, остальное на месте', async () => {
+    draft({ goal: 'qualify_lead', business_description: 'Телефон: +77010000000\nЧасы работы: 09:00-18:00\nМаникюр 8 000 ₸' })
+    await post({ draft: true, agentId: 'a1', template: 'salon' })
+    expect(agents()[0]).toMatchObject({ salon_site_id: 's1', business_description: 'Телефон: +77010000000\nМаникюр 8 000 ₸' })
+  })
+  it('в планировщике часов нет: часы из описания остаются', async () => {
+    fake.tables.salon_sites[1].salon = { ...SALON, workingHours: ' ' }
+    draft({ goal: 'qualify_lead', business_description: 'Часы работы: 09:00-18:00\nМаникюр' })
+    await post({ draft: true, agentId: 'a1', template: 'salon' })
+    expect(agents()[0]).toMatchObject({ salon_site_id: 's1', business_description: 'Часы работы: 09:00-18:00\nМаникюр' })
   })
   it('поменянное в расширенных настройках не затирается', async () => {
     draft({ goal: 'qualify_lead', tone: 'caring', collect_fields: ['name', 'phone', 'city', 'Размер'] })

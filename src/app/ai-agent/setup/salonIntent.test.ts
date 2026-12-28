@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { shownTemplate, shouldLinkSalon, salonDraft } from './salonIntent'
+import { shownTemplate, shouldLinkSalon, salonDraft, offersPlanner, openingStep } from './salonIntent'
 
 const unlinked = (template: 'shop' | 'services' | 'other' | null) => ({ template, salonLinked: false })
 
@@ -21,13 +21,43 @@ describe('салон только по явному намерению', () => {
   })
 })
 
+describe('черновик «Салон» без признака в адресе', () => {
+  it('шаблон не определён, а свой салон есть: предлагаем связать кнопкой', () => {
+    expect(offersPlanner(unlinked(null), null, true)).toBe(true)
+    expect(offersPlanner(unlinked(null), null, false)).toBe(false)
+  })
+  it('салон выбран, но привязать не вышло: тоже предлагаем', () => {
+    expect(offersPlanner(unlinked(null), 'salon', true)).toBe(true)
+  })
+  it('другое дело или уже связан: не навязываем', () => {
+    for (const t of ['shop', 'services', 'other'] as const) expect(offersPlanner(unlinked(t), t, true)).toBe(false)
+    expect(offersPlanner({ template: 'salon', salonLinked: true }, 'salon', true)).toBe(false)
+  })
+  it('«Продолжить» на /salon записывает выбор, даже когда планировщика ещё нет', () => {
+    expect(shouldLinkSalon(unlinked('other'), true, false, true)).toBe(true)
+    expect(shouldLinkSalon({ template: 'salon', salonLinked: true }, true, true, true)).toBe(false)
+  })
+})
+
+describe('на каком шаге открыть черновик', () => {
+  it('салон только что связан или есть что связать: «О вас», даже если описание уже есть', () => {
+    expect(openingStep(null, { chosenNow: true, offer: false })).toBe(2)
+    expect(openingStep(4, { chosenNow: true, offer: false })).toBe(2)
+    expect(openingStep(null, { chosenNow: false, offer: true })).toBe(2)
+  })
+  it('шаг из адреса предложение не перебивает; иначе решает мастер', () => {
+    expect(openingStep(4, { chosenNow: false, offer: true })).toBe(4)
+    expect(openingStep(null, { chosenNow: false, offer: false })).toBeNull()
+  })
+})
+
 describe('?template=salon без агента в адресе', () => {
-  const a = (id: string, template: 'salon' | 'shop' | 'services' | 'other' | null, isDraft = true) => ({ id, name: id, isDraft, template })
+  const a = (id: string, template: 'salon' | 'shop' | 'services' | 'other' | null, isDraft = true) => ({ id, name: id, isDraft, template, createdAt: `дата ${id}` })
   it('черновик, уже связанный с салоном, продолжаем сразу', () => {
     expect(salonDraft([a('x', null), a('s', 'salon')])).toEqual({ resume: 's', offer: [] })
   })
   it('непривязанный черновик не плодим молча: предлагаем продолжить', () => {
-    expect(salonDraft([a('x', null), a('o', 'other'), a('m', 'shop'), a('u', 'services')])).toEqual({ resume: null, offer: [{ id: 'x', name: 'x' }, { id: 'o', name: 'o' }] })
+    expect(salonDraft([a('x', null), a('o', 'other'), a('m', 'shop'), a('u', 'services')])).toEqual({ resume: null, offer: [{ id: 'x', name: 'x', createdAt: 'дата x' }, { id: 'o', name: 'o', createdAt: 'дата o' }] })
   })
   it('запущенные агенты и чужие шаблоны не в счёт', () => {
     expect(salonDraft([a('live', 'salon', false), a('o', 'other', false), a('m', 'shop')])).toEqual({ resume: null, offer: [] })

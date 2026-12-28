@@ -19,23 +19,47 @@ export function formFromAgent(agent: AgentText): AboutForm {
   return { ...saved, phone: salonPhoneDisplay(saved.phone), name: agent.name === DEFAULT_AGENT_NAME ? '' : agent.name }
 }
 
+// Форма и то, что в неё подставил мастер (filled): подставленное владелец ещё не
+// подтвердил, поэтому оно уступает данным салона и при уходе не сохраняется.
+export type AboutState = { form: AboutForm; filled: Partial<AboutForm> }
+export const EMPTY_ABOUT: AboutState = { form: EMPTY_FORM, filled: {} }
+
+const FORM_FIELDS = ['name', 'phone', 'address', 'hours', 'text'] as const
+
+/** Только набранное владельцем и сохранённое раньше, без подстановок мастера. */
+export function typedOnly({ form, filled }: AboutState): AboutForm {
+  const out = { ...form }
+  for (const f of FORM_FIELDS) if (filled[f] && filled[f] === form[f]) out[f] = ''
+  return out
+}
+
 // Подстановка только в пустые поля: салон из планировщика, иначе профиль. То,
 // что уже названо строкой в свободном тексте, второй раз не пишем.
-export function fillEmpty(form: AboutForm, l: FormSource, template: TemplateKey | null): AboutForm {
-  // «О вас» уже сохраняли: пустое поле владелец оставил пустым сам.
-  if (l.agent.businessDescription.trim()) return form
+// saved: «О вас» уже сохраняли, пустое поле владелец оставил пустым сам.
+// justLinked: салон связали только что, тогда его данные подставляем один раз и
+// в сохранённое, а телефон из профиля уступает телефону салона.
+export function fillForm(prev: AboutState, l: FormSource, template: TemplateKey | null, o: { saved: boolean; justLinked: boolean }): AboutState {
   const salon = template === 'salon' ? l.salon : null
+  // Связанный салон не прочитался: личный телефон за него не подставляем.
+  if (template === 'salon' && l.agent.salonLinked && !salon) return prev
+  if (o.saved && !o.justLinked) return prev
+  const base = typedOnly(prev)
+  const profilePhone = storedSalonPhone(l.prefill.phone)
+  if (o.justLinked && salon?.phone && profilePhone && storedSalonPhone(base.phone) === profilePhone) base.phone = ''
   const from = {
     name: salon?.name || l.prefill.companyName,
-    phone: salonPhoneDisplay(salon?.phone || l.prefill.phone),
+    phone: salonPhoneDisplay(salon?.phone || (o.saved ? '' : l.prefill.phone)),
     address: salon?.address || '',
     // Часы связанного салона агент читает из планировщика: копия устарела бы.
     hours: l.agent.salonLinked ? '' : salon?.hours || '',
   }
-  const pick = (field: 'phone' | 'address' | 'hours') => (form[field].trim() || mentionsField(form.text, field) ? form[field] : from[field])
+  const pick = (field: 'phone' | 'address' | 'hours') => (base[field].trim() || mentionsField(base.text, field) ? base[field] : from[field])
   // Название из профиля, подставленное до появления салона, уступает названию салона.
-  const ownName = form.name.trim() && !(salon?.name && form.name.trim() === l.prefill.companyName)
-  return { ...form, name: ownName ? form.name : from.name.slice(0, 120), phone: pick('phone'), address: pick('address'), hours: pick('hours') }
+  const ownName = base.name.trim() && !(salon?.name && base.name.trim() === l.prefill.companyName)
+  const form = { ...base, name: ownName ? base.name : from.name.slice(0, 120), phone: pick('phone'), address: pick('address'), hours: pick('hours') }
+  const filled: Partial<AboutForm> = {}
+  for (const f of FORM_FIELDS) if (form[f] !== base[f]) filled[f] = form[f]
+  return { form, filled }
 }
 
 /** Описание для агента. plannerHours: часы связанного салона (их агент читает сам). */

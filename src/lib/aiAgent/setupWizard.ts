@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isAllowlistedTester } from '@/lib/salonSelfServe/gate'
-import { freeText } from './businessProfile'
+import { freeText, MIN_BUSINESS_DESCRIPTION_CHARS } from './businessProfile'
 import { AI_AGENT_PROFILE_COLUMNS, hasAiAgentPlan } from './planGate'
 
 // Мастер /ai-agent/setup -- чистая логика шагов (годится и для клиентской
@@ -38,7 +38,7 @@ export type SetupStep = typeof SETUP_STEPS[number]
 // краям и без строк с телефоном, адресом и часами) -- или если подключён
 // Kaspi Bot (товары и цены из каталога), или если агент связан со своим
 // салоном (услуги, мастера и занятое время из планировщика).
-export const MIN_BUSINESS_DESCRIPTION_CHARS = 80
+export { MIN_BUSINESS_DESCRIPTION_CHARS }
 
 export function businessStepComplete(description: string, hasKaspiShop: boolean, hasSalon = false): boolean {
   return hasKaspiShop || hasSalon || freeText(description).trim().length >= MIN_BUSINESS_DESCRIPTION_CHARS

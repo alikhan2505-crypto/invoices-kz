@@ -147,7 +147,7 @@ export interface ChannelCardsProps {
   setConnections: Dispatch<SetStateAction<AgentConnection[]>>
   layout?: 'settings' | 'wizard'
   // 'setup' -- Instagram OAuth вернёт в мастер, а не на «Каналы».
-  returnTo?: 'setup'
+  returnTo?: 'setup' | 'setup-salon'
   // Снять уведомление о прошлом возврате из Instagram (его показывает страница).
   onClearNotice?: () => void
   // Что показать в карточке подключённого WhatsApp (счётчик бесплатных ответов).

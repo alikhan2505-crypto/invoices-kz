@@ -21,11 +21,18 @@ const STATE_TTL_MS = 10 * 60 * 1000 // 10 minutes -- generous for a user to comp
 // returnTo (16.10.2026): 'setup' -- подключение начато из мастера
 // /ai-agent/setup, и callback возвращает туда, а не на вкладку «Каналы».
 // Тоже под подписью: подменить, куда вернуть, нельзя (а значения, кроме
-// 'setup', и не принимаются).
-export type OAuthReturnTo = 'setup'
+// закрытого списка, и не принимаются). 'setup-salon' -- то же самое, но в
+// мастере выбрана карточка «Салон», а планировщика ещё нет: по полям агента
+// этот выбор не виден, поэтому callback возвращает его в адресе.
+export type OAuthReturnTo = 'setup' | 'setup-salon'
+
+export function parseReturnTo(value: unknown): OAuthReturnTo | undefined {
+  return value === 'setup' || value === 'setup-salon' ? value : undefined
+}
 
 export function createOAuthState(userId: string, agentId?: string, returnTo?: OAuthReturnTo): string {
-  const payload = JSON.stringify({ userId, ...(agentId ? { agentId } : {}), ...(returnTo === 'setup' ? { returnTo } : {}), nonce: crypto.randomBytes(8).toString('hex'), exp: Date.now() + STATE_TTL_MS })
+  const target = parseReturnTo(returnTo)
+  const payload = JSON.stringify({ userId, ...(agentId ? { agentId } : {}), ...(target ? { returnTo: target } : {}), nonce: crypto.randomBytes(8).toString('hex'), exp: Date.now() + STATE_TTL_MS })
   const payloadB64 = Buffer.from(payload).toString('base64url')
   const sig = crypto.createHmac('sha256', getKey()).update(payloadB64).digest('base64url')
   return `${payloadB64}.${sig}`
@@ -46,9 +53,10 @@ export function verifyOAuthState(state: string): { userId: string; agentId?: str
     return null
   }
   if (Date.now() > payload.exp) return null
+  const returnTo = parseReturnTo(payload.returnTo)
   return {
     userId: payload.userId,
     ...(payload.agentId ? { agentId: payload.agentId } : {}),
-    ...(payload.returnTo === 'setup' ? { returnTo: 'setup' as const } : {}),
+    ...(returnTo ? { returnTo } : {}),
   }
 }

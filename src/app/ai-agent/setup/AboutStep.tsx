@@ -41,6 +41,8 @@ export default function AboutStep({ headingRef, ...p }: {
   // Салона нет и владелец ещё не сказал «Продолжить без планировщика».
   askPlanner: boolean
   onSkipPlanner: () => void
+  // Свой салон есть, но с агентом не связан: предложить связать.
+  link: { busy: boolean; error: boolean; onLink: () => void } | null
   shop: KaspiShop | null
   shops: KaspiShop[]
   shopId: string
@@ -113,7 +115,17 @@ export default function AboutStep({ headingRef, ...p }: {
           </div>
         </div>
       )}
-      {template === 'salon' && !linkedSalon && (
+      {p.link && (
+        <div className="rounded-2xl p-4 mb-3" style={{ background: 'var(--nav-accent-soft)' }}>
+          <h3 className="text-sm font-semibold" style={textStyle}>{s.linkSalonTitle}</h3>
+          <p className="text-sm mt-0.5" style={textStyle}>{s.linkSalonText}</p>
+          <button type="button" onClick={p.link.onLink} disabled={p.link.busy} aria-busy={p.link.busy || undefined} className={`${PRIMARY_BTN} mt-3`} style={PRIMARY_STYLE}>
+            {p.link.busy ? s.linkSalonBusy : s.linkSalonButton}
+          </button>
+          <div role="alert" className="text-sm mt-2 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.link.error ? s.linkSalonError : null}</div>
+        </div>
+      )}
+      {template === 'salon' && !linkedSalon && !p.link && (
         <div className="rounded-2xl p-4 mb-3" style={{ background: 'var(--nav-accent-soft)' }}>
           <p className="text-sm" style={textStyle}>{s.noSalonNote}</p>
           {link(p.hrefs.salonNew, s.noSalonCreate)}

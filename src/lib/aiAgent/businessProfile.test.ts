@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { composeDescription, parseDescription, freeText, mentionsField, EMPTY_PROFILE, FIELD_LIMITS } from './businessProfile'
+import { composeDescription, parseDescription, freeText, mentionsField, withoutHours, EMPTY_PROFILE, FIELD_LIMITS } from './businessProfile'
 
 // Описания такого вида лежали в базе до мастера с шаблонами: без строк-меток.
 const OLD = [
@@ -54,6 +54,7 @@ describe('composeDescription / parseDescription', () => {
     'Адрес: Алматы, Абая 1. Делаем ремонт квартир под ключ, выезд замерщика бесплатный, договор и гарантия два года',
     'Часы работы: каждый день. Чиним телефоны и ноутбуки, меняем экраны от 15 000 тенге, гарантия три месяца на работу и детали',
     'Телефон: пишите в WhatsApp\nРемонт',
+    'Адрес: Алматы, Абая 1. Делаем ремонт квартир под ключ, гарантия 1 год, выезд бесплатно',
     'Телефон: 87011234567 Айгуль, 87017654321 Дина',
   ])('рукописная строка полем не считается и остаётся описанием: %j', (d) => {
     expect(freeText(d)).toBe(d)
@@ -61,10 +62,18 @@ describe('composeDescription / parseDescription', () => {
   })
   it('поле предельной длины ещё поле', () => {
     const address = 'а'.repeat(FIELD_LIMITS.address)
-    expect(parseDescription(`Адрес: ${address}`).address).toBe(address)
+    expect(parseDescription(`Адрес: ${address}\nТекст`).address).toBe(address)
   })
   it('null из базы читается как пустое', () => {
     expect(parseDescription(null)).toEqual(EMPTY_PROFILE)
+  })
+})
+
+describe('withoutHours', () => {
+  it('убирает только строку часов, остальное как было', () => {
+    expect(withoutHours('Телефон: +77763555177\nАдрес: Абая 1\nЧасы работы: 9-18\nМаникюр\n\nПедикюр ')).toBe('Телефон: +77763555177\nАдрес: Абая 1\nМаникюр\n\nПедикюр ')
+    expect(withoutHours('Маникюр\nЧасы работы: 9-18')).toBe('Маникюр\nЧасы работы: 9-18')
+    expect(withoutHours(null)).toBe('')
   })
 })
 

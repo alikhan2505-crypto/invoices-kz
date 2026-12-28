@@ -25,6 +25,9 @@ const LABELS: Record<ProfileField, string> = { phone: 'Телефон', address:
 // описание одним абзацем, начатое с «Адрес: …»: она остаётся свободным текстом.
 export const FIELD_LIMITS: Record<ProfileField, number> = { phone: 40, address: 100, hours: 100 }
 
+// С какой длины свободный текст считается описанием бизнеса (setupWizard.ts).
+export const MIN_BUSINESS_DESCRIPTION_CHARS = 80
+
 // Телефоном считается один номер без слов: форма хранит только его, и
 // «пишите в WhatsApp» или имя рядом с номером при сохранении пропали бы.
 const PHONE_LINE = /^(?=.*\d)\+?[\d\s()-]+$/
@@ -46,6 +49,9 @@ export function parseDescription(description: string | null | undefined): Busine
   const out: BusinessProfile = { ...EMPTY_PROFILE }
   let rest = description || ''
   let from = 0
+  // Всё описание одной длинной строкой: это рассказ о бизнесе, начатый с
+  // «Адрес: …», а не адрес. Полем он был бы «описанием пусто».
+  if (!rest.includes('\n') && rest.length >= MIN_BUSINESS_DESCRIPTION_CHARS) return { ...out, text: rest }
   while (from < FIELDS.length) {
     const end = rest.indexOf('\n')
     const line = end === -1 ? rest : rest.slice(0, end)
@@ -62,6 +68,11 @@ export function parseDescription(description: string | null | undefined): Busine
   }
   out.text = rest
   return out
+}
+
+/** Описание без строки часов: у связанного салона часы ведёт планировщик. */
+export function withoutHours(description: string | null | undefined): string {
+  return composeDescription({ ...parseDescription(description), hours: '' })
 }
 
 /** Свободный текст описания: телефон и адрес знанием о бизнесе не считаются. */
