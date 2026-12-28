@@ -86,17 +86,16 @@ const buttonsOf = (html: string) => html.match(/<button.*?<\/button>/g) ?? []
 
 describe('блок на /tools', () => {
   for (const lang of TOOL_LANGS) {
-    it(`${lang}: на странице один плеер новейшего ролика с обязательными атрибутами`, () => {
+    it(`${lang}: в HTML тексты и место под плеер, самого плеера нет, без скриптов есть ссылка на ролик`, () => {
       const html = renderToStaticMarkup(createElement(ToolsIndexView, { lang }))
       const newest = publishedStories()[0]
-      const frames = framesOf(html)
-      expect(frames).toHaveLength(1)
-      expect(frames[0]).toContain(`src="${storyEmbedUrl(newest.youtubeId, lang).replaceAll('&', '&amp;')}"`)
-      expect(frames[0]).toContain('allow="encrypted-media; fullscreen; picture-in-picture"')
-      expect(frames[0]).toMatch(/allowfullscreen/i)
-      expect(frames[0]).toMatch(/referrerpolicy="strict-origin-when-cross-origin"/i)
-      expect(frames[0]).toContain('loading="lazy"')
-      expect(frames[0]).not.toContain('autoplay')
+      // Плеер вставляется на подходе к блоку (StoriesBlock.test.ts), иначе он тормозит открытие /tools.
+      expect(framesOf(html)).toHaveLength(0)
+      expect(html).not.toContain('autoplay')
+      const noscript = html.match(/<noscript>.*?<\/noscript>/g) ?? []
+      expect(noscript).toHaveLength(1)
+      expect(noscript[0]).toContain(`href="https://www.youtube.com/watch?v=${newest.youtubeId}"`)
+      expect(noscript[0]).toContain(newest.title[lang])
       for (const s of [storiesSection.title[lang], storiesSection.text[lang], newest.title[lang], newest.text[lang], storyMetaLine(newest.duration, lang)]) {
         expect(html).toContain(s)
       }
@@ -108,16 +107,13 @@ describe('блок на /tools', () => {
 
   it('один ролик: ряда обложек нет', () => {
     const html = block('ru', [SAMPLE[0]])
-    expect(framesOf(html)).toHaveLength(1)
     expect(buttonsOf(html)).toHaveLength(0)
     expect(html).not.toContain('<img')
   })
 
-  it('несколько роликов: плеер один, под ним обложки-кнопки с названиями, отмечен текущий', () => {
+  it('несколько роликов: под плеером обложки-кнопки с названиями, отмечен текущий', () => {
     const list = SAMPLE.map(s => ({ ...s, title: { ...s.title, ru: `Ролик ${s.slug}` } }))
     const html = block('ru', list)
-    expect(framesOf(html)).toHaveLength(1)
-    expect(framesOf(html)[0]).toContain('/embed/new?')
     const buttons = buttonsOf(html)
     expect(buttons).toHaveLength(2)
     expect(buttons[0]).toContain('aria-pressed="true"')
@@ -126,7 +122,7 @@ describe('блок на /tools', () => {
     expect(buttons[1]).toContain('aria-pressed="false"')
     expect(buttons[1]).toContain('Ролик old')
     expect(html).not.toContain('/hidden')
-    expect(html.indexOf('<iframe')).toBeLessThan(html.indexOf('<button'))
+    expect(html.indexOf('<noscript')).toBeLessThan(html.indexOf('<button'))
   })
 
   it('роликов нет: блока нет', () => {
