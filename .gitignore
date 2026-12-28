@@ -64,3 +64,6 @@ graphify-out/
 # git, чтобы случайный `git add -A` не утащил их в репозиторий.
 tmp-ig/
 tmp-photos/
+
+# Кэш хуков impeccable (пишется инструментом сам, не исходник)
+**/.impeccable/hook.cache.json
