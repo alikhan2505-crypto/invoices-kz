@@ -56,6 +56,7 @@ export interface ProfileMiscContent {
   templatesLoadingLabel: string
   proOnlyTitle: string
   proOnlyDesc: string
+  templatesLapsedDesc: string
   upgradeToProButton: string
   noTemplatesLabel: string
   noTemplatesHint: string
@@ -67,6 +68,7 @@ export interface ProfileMiscContent {
   documentsHeaderLabel: string
   documentsLockedTitle: string
   documentsLockedDesc: string
+  documentsLapsedDesc: string
   goToPlansButton: string
   documentsInfoBannerTitle: string
   documentsInfoBannerBody: string
@@ -177,6 +179,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     templatesLoadingLabel: 'Загрузка...',
     proOnlyTitle: 'Только для Про',
     proOnlyDesc: 'Сохраняйте шаблоны и создавайте счета в один клик',
+    templatesLapsedDesc: 'Тариф Про закончился. После продления ваши шаблоны снова откроются.',
     upgradeToProButton: 'Перейти на Про — 5 990 ₸/мес',
     noTemplatesLabel: 'Нет шаблонов',
     noTemplatesHint: 'Создайте счёт и нажмите "Сохранить как шаблон"',
@@ -187,6 +190,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     documentsHeaderLabel: 'КП, АВР и накладные',
     documentsLockedTitle: 'Доступно на тарифе Про',
     documentsLockedDesc: 'КП, АВР и накладные из ваших счетов доступны на тарифе Про',
+    documentsLapsedDesc: 'Тариф Про закончился. После продления КП, АВР и накладные снова откроются.',
     goToPlansButton: 'Перейти к тарифам',
     documentsInfoBannerTitle: 'Архив документов',
     documentsInfoBannerBody: 'Все КП, АВР и накладные, созданные из ваших счетов. Откройте любой — его можно распечатать или скачать заново.',
@@ -286,6 +290,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     templatesLoadingLabel: 'Жүктелуде...',
     proOnlyTitle: 'Тек Про үшін',
     proOnlyDesc: 'Үлгілерді сақтаңыз және шоттарды бір басумен жасаңыз',
+    templatesLapsedDesc: 'Про тарифі аяқталды. Ұзартқаннан кейін үлгілеріңіз қайта ашылады.', // kk не вычитан (№ 43)
     upgradeToProButton: 'Про тарифіне өту — 5 990 ₸/ай',
     noTemplatesLabel: 'Үлгілер жоқ',
     noTemplatesHint: 'Шот жасап, "Үлгі ретінде сақтау" батырмасын басыңыз',
@@ -296,6 +301,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     documentsHeaderLabel: 'Ұсыныстар, актілер және жүкқұжаттар',
     documentsLockedTitle: 'Про тарифінде қолжетімді',
     documentsLockedDesc: 'Шоттарыңыздан жасалатын КҰ, ОЖА және жүкқұжаттар Про тарифінде қолжетімді', // kk не вычитан (№ 43)
+    documentsLapsedDesc: 'Про тарифі аяқталды. Ұзартқаннан кейін КҰ, ОЖА және жүкқұжаттар қайта ашылады.', // kk не вычитан (№ 43)
     goToPlansButton: 'Тарифтерге өту',
     documentsInfoBannerTitle: 'Құжаттар мұрағаты',
     documentsInfoBannerBody: 'Шоттарыңыздан жасалған барлық КҰ, ОЖА және жүкқұжаттар. Кез келгенін ашып, қайта басып шығаруға немесе жүктеп алуға болады.',
@@ -395,6 +401,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     templatesLoadingLabel: 'Loading...',
     proOnlyTitle: 'Pro only',
     proOnlyDesc: 'Save templates and create invoices in one click',
+    templatesLapsedDesc: 'Your Pro plan has ended. Your templates open again once you renew.',
     upgradeToProButton: 'Upgrade to Pro — ₸5,990/mo',
     noTemplatesLabel: 'No templates',
     noTemplatesHint: 'Create an invoice and click "Save as template"',
@@ -405,6 +412,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     documentsHeaderLabel: 'Quotes, acts and waybills',
     documentsLockedTitle: 'Available on the Pro plan',
     documentsLockedDesc: 'Quotes, acts and delivery notes from your invoices are available on the Pro plan',
+    documentsLapsedDesc: 'Your Pro plan has ended. Quotes, acts and delivery notes open again once you renew.',
     goToPlansButton: 'View plans',
     documentsInfoBannerTitle: 'Document archive',
     documentsInfoBannerBody: 'All quotes, acts and delivery notes created from your invoices. Open any of them to print or download it again.',

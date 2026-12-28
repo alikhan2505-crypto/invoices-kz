@@ -17,7 +17,9 @@ import { PLAN_PRICES } from '@/lib/plans/pricing'
 //   Весь экран закрыт (documents, templates):
 //     <ProGate description={t.documentsLockedDesc} />
 //     showPrice -- отдельная приглушённая строка с ценой Про из PLAN_PRICES;
-//     title / cta / icon -- только для особых случаев (продление: lapsedTitle);
+//     lapsed -- Про был и закончился (lapsedPaidPlan(profile) === 'pro'): «Продлите Про» и «Продлить Про»,
+//               пояснение страница передаёт своё;
+//     title / cta / icon -- только для особых случаев;
 //     href -- по умолчанию /upgrade;
 //     animate  -- мягкое появление (само отключается при prefers-reduced-motion).
 //
@@ -56,6 +58,8 @@ const BTN_STYLE = { background: 'var(--nav-accent)', color: 'var(--nav-accent-in
 export type ProGateProps = {
   title?: React.ReactNode
   description: React.ReactNode
+  /** Про был и закончился: заголовок и кнопка говорят «продлить», а не «перейти». */
+  lapsed?: boolean
   /** Отдельная приглушённая строка с ценой Про (из PLAN_PRICES) под кнопкой. */
   showPrice?: boolean
   cta?: string
@@ -66,7 +70,7 @@ export type ProGateProps = {
 }
 
 export default function ProGate({
-  title, description, showPrice, cta, href = '/upgrade', icon, animate = true, className,
+  title, description, lapsed, showPrice, cta, href = '/upgrade', icon, animate = true, className,
 }: ProGateProps) {
   const words = useProGateText()
   const reduceMotion = !!useReducedMotion()
@@ -81,10 +85,10 @@ export default function ProGate({
       <div className="flex justify-center mb-4" style={{ color: 'var(--nav-accent)' }}>
         {icon ?? <LockIcon size={40} />}
       </div>
-      <h2 className="font-bold text-base mb-2" style={{ color: 'var(--nav-text-primary)' }}>{title ?? words.title}</h2>
+      <h2 className="font-bold text-base mb-2" style={{ color: 'var(--nav-text-primary)' }}>{title ?? (lapsed ? words.lapsedTitle : words.title)}</h2>
       <p className="text-sm mb-6 max-w-xs mx-auto text-balance" style={{ color: 'var(--nav-text-secondary)' }}>{description}</p>
       <Link href={href} prefetch={false} className={`inline-block px-6 py-3 rounded-xl ${BTN_BASE}`} style={BTN_STYLE}>
-        {cta ?? words.cta}
+        {cta ?? (lapsed ? words.lapsedCta : words.cta)}
       </Link>
       {showPrice && (
         <p className="text-xs mt-3" style={{ color: 'var(--nav-text-muted)' }}>{words.priceLine(formatProPrice())}</p>

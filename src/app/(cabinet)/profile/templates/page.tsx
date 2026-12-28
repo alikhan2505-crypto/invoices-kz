@@ -7,6 +7,7 @@ import { useLanguage } from '@/components/LanguageProvider'
 import { deleteLabel } from '@/lib/a11yLabels'
 import { profileContentDict } from '@/lib/i18n/profileContent'
 import { getActivePlan } from '@/lib/plan'
+import { lapsedPaidPlan } from '@/lib/proGate'
 import Skeleton from '@/components/Skeleton'
 import { useAppDialog } from '@/components/AppDialog'
 import PageContainer from '@/components/PageContainer'
@@ -77,6 +78,7 @@ export default function Templates() {
   // ИП ВЕКТОР's plan expired 2026-07-12 but templates stayed unlocked).
   // getActivePlan is the one source of truth for expiry everywhere else.
   const isPro = !!profile?.is_admin || getActivePlan(profile).canTemplates
+  const lapsed = lapsedPaidPlan(profile) === 'pro'
 
   const header = (
     <PageHeader
@@ -101,7 +103,7 @@ export default function Templates() {
               ))}
             </div>
           ) : !isPro ? (
-            <ProGate description={t.proOnlyDesc} showPrice />
+            <ProGate lapsed={lapsed} description={lapsed ? t.templatesLapsedDesc : t.proOnlyDesc} showPrice />
           ) : templates.length === 0 ? (
             <div className="flex flex-col items-center text-center py-12">
               <DocumentIcon />

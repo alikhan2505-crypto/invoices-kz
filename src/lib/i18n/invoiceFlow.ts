@@ -226,6 +226,7 @@ export interface InvoiceFlowContent {
   pdfSignUpgradeMessage: string
   ecpSectionLabel: string
   ecpProUpgradeMessage: string
+  ecpLapsedText: string
   linkCopiedMessage: (link: string) => string
   tokenNotFoundAlert: string
   enterEmailAddressAlert: string
@@ -484,6 +485,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     pdfSignUpgradeMessage: 'PDF с подписью доступен с тарифа Базовый',
     ecpSectionLabel: 'Электронная подпись (ЭЦП)',
     ecpProUpgradeMessage: 'Подписание документов ЭЦП доступно на тарифе Про',
+    ecpLapsedText: 'Тариф Про закончился. После продления вы снова сможете подписывать документы ЭЦП.',
     linkCopiedMessage: (link: string) => `Ссылка скопирована: ${link}`,
     tokenNotFoundAlert: 'Ошибка: токен не найден',
     enterEmailAddressAlert: 'Введите email адрес',
@@ -741,6 +743,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     pdfSignUpgradeMessage: 'Қолтаңбасы бар PDF Базалық тарифінен бастап қолжетімді',
     ecpSectionLabel: 'Электрондық қолтаңба (ЭЦҚ)',
     ecpProUpgradeMessage: 'Құжаттарға ЭЦҚ қою Про тарифінде қолжетімді',
+    ecpLapsedText: 'Про тарифі аяқталды. Ұзартқаннан кейін құжаттарға қайтадан ЭЦҚ қоя аласыз.', // kk не вычитан (№ 43)
     linkCopiedMessage: (link: string) => `Сілтеме көшірілді: ${link}`,
     tokenNotFoundAlert: 'Қате: токен табылмады',
     enterEmailAddressAlert: 'Email мекенжайын енгізіңіз',
@@ -997,6 +1000,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     pdfSignUpgradeMessage: 'A signed PDF is available from the Basic plan',
     ecpSectionLabel: 'Electronic signature (ЭЦП)',
     ecpProUpgradeMessage: 'Signing documents with ЭЦП is available on the Pro plan',
+    ecpLapsedText: 'Your Pro plan has ended. You can sign documents with ЭЦП again once you renew.',
     linkCopiedMessage: (link: string) => `Link copied: ${link}`,
     tokenNotFoundAlert: 'Error: token not found',
     enterEmailAddressAlert: 'Enter an email address',

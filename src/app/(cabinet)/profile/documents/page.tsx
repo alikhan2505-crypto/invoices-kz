@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/date'
 import { getActivePlan } from '@/lib/plan'
+import { lapsedPaidPlan } from '@/lib/proGate'
 import { generateNakladnaya } from '@/lib/generateNakladnaya'
 import { generateKP } from '@/lib/generateKP'
 import { generateAVR } from '@/lib/generateAVR'
@@ -200,11 +201,12 @@ export default function Documents() {
   const ap = getActivePlan(profile)
 
   if (!ap.canKpAvrNakl) {
+    const lapsed = lapsedPaidPlan(profile) === 'pro'
     return (
         <>
           <PageContainer>
             {header}
-            <ProGate description={t.documentsLockedDesc} />
+            <ProGate lapsed={lapsed} description={lapsed ? t.documentsLapsedDesc : t.documentsLockedDesc} />
           </PageContainer>
         </>
     )

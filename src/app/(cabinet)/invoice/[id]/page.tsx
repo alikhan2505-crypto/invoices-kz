@@ -10,6 +10,8 @@ import KpLangPicker, { useKpDocLang } from '@/components/KpLangPicker'
 import { generateAVR } from '@/lib/generateAVR'
 import { generateNakladnaya } from '@/lib/generateNakladnaya'
 import { getActivePlan } from '@/lib/plan'
+import { lapsedPaidPlan } from '@/lib/proGate'
+import { proGateCtaDict } from '@/lib/i18n/proGate'
 import { resolveInvoiceVatType, resolveInvoiceKnp, knpForNewInvoice } from '@/lib/invoiceTax'
 import { isInvoiceLimitError, invoiceLimitFromError, invoiceLimitWindow, checkInvoiceLimit } from '@/lib/invoiceLimit'
 import { useLanguage } from '@/components/LanguageProvider'
@@ -738,6 +740,9 @@ export default function InvoicePage() {
   const status = statusLabel[invoice.status] || statusLabel.draft
   const services = invoice.services || []
   const ap = getActivePlan(profile)
+  // Про был и закончился: все замки ниже зовут продлить, а не «перейти к тарифам» (№ 43).
+  const proLapsed = lapsedPaidPlan(profile) === 'pro'
+  const gate = proGateCtaDict[lang]
   // Older invoices carry a static "Оплата в течение Nх дней" note from
   // before due-date-based notes existed -- for display (and for regenerated
   // PDFs), always show the due-date-derived sentence when a due date is on
@@ -956,10 +961,10 @@ export default function InvoicePage() {
               <LockIcon /> {t.proBadge}
             </span>
           </div>
-          <div className="text-xs mb-3" style={{ color: 'var(--nav-text-muted)' }}>{t.proLockedLabel}</div>
-          <button onClick={() => showUpgrade(t.ecpProUpgradeMessage, 'pro')}
+          <div className="text-xs mb-3" style={{ color: 'var(--nav-text-muted)' }}>{proLapsed ? t.ecpLapsedText : t.proLockedLabel}</div>
+          <button onClick={() => proLapsed ? router.push('/upgrade') : showUpgrade(t.ecpProUpgradeMessage, 'pro')}
             className="w-full rounded-xl py-2.5 text-sm font-medium" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
-            {t.goToPlansButton}
+            {proLapsed ? gate.lapsedCta : t.goToPlansButton}
           </button>
         </motion.div>
         )}
@@ -1406,13 +1411,13 @@ export default function InvoicePage() {
               <div className="w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3" style={{ background: 'var(--nav-accent-soft)', color: 'var(--nav-accent)' }}>
                 <LockIcon size={22} />
               </div>
-              <div className="font-semibold mb-2" style={{ color: 'var(--nav-text-primary)' }}>{t.upgradeNeededTitle}</div>
-              <div className="text-sm" style={{ color: 'var(--nav-text-muted)' }}>{upgradeMessage}</div>
+              <div className="font-semibold mb-2" style={{ color: 'var(--nav-text-primary)' }}>{proLapsed ? gate.lapsedTitle : t.upgradeNeededTitle}</div>
+              <div className="text-sm" style={{ color: 'var(--nav-text-muted)' }}>{proLapsed ? gate.lapsedText : upgradeMessage}</div>
             </div>
             <div className="space-y-2">
               <button onClick={() => { setShowUpgradeModal(false); router.push('/upgrade') }}
                 className="w-full rounded-xl py-4 font-medium text-sm" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
-                {t.goToPlansButton}
+                {proLapsed ? gate.lapsedCta : t.goToPlansButton}
               </button>
               <button onClick={() => setShowUpgradeModal(false)}
                 className="w-full text-sm py-2" style={{ color: 'var(--nav-text-muted)' }}>{t.cancelButton}</button>

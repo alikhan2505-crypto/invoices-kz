@@ -65,12 +65,35 @@ export const kaspiProGateDict: Record<Lang, ProGateDict> = {
 // и ОДНА подпись кнопки вместо пяти разных у documents/templates/acquiring/
 // contracts/signature. Пояснение страницы передаёт сама. Цена идёт отдельной
 // приглушённой строкой и берётся из PLAN_PRICES (price подставляет вызывающий).
-export type ProGateCtaDict = { title: string; cta: string; priceLine: (price: string) => string }
+// lapsed* -- те же замки для того, у кого Про был и закончился (№ 43, 29.12.2026):
+// ему не «Доступно на тарифе Про», а «Продлите Про», как на стене Kaspi Bot.
+export type ProGateCtaDict = {
+  title: string
+  cta: string
+  priceLine: (price: string) => string
+  lapsedTitle: string
+  lapsedCta: string
+  /** Общее пояснение, когда у замка нет своего текста (окно на странице счёта). */
+  lapsedText: string
+}
 
 export const proGateCtaDict: Record<Lang, ProGateCtaDict> = {
-  ru: { title: 'Доступно на тарифе Про', cta: 'Перейти к тарифам', priceLine: (p) => `Про: ${p} в месяц` },
-  kk: { title: 'Про тарифінде қолжетімді', cta: 'Тарифтерге өту', priceLine: (p) => `Про: айына ${p}` },
-  en: { title: 'Available on the Pro plan', cta: 'View plans', priceLine: (p) => `Pro: ${p} per month` },
+  ru: {
+    title: 'Доступно на тарифе Про', cta: 'Перейти к тарифам', priceLine: (p) => `Про: ${p} в месяц`,
+    lapsedTitle: 'Продлите Про', lapsedCta: 'Продлить Про',
+    lapsedText: 'Тариф Про закончился. После продления функция снова откроется.',
+  },
+  kk: {
+    title: 'Про тарифінде қолжетімді', cta: 'Тарифтерге өту', priceLine: (p) => `Про: айына ${p}`,
+    // lapsedTitle и lapsedText на kk не вычитаны (№ 43); lapsedCta взят со стены Kaspi Bot.
+    lapsedTitle: 'Про тарифін ұзартыңыз', lapsedCta: 'Проны ұзарту',
+    lapsedText: 'Про тарифі аяқталды. Ұзартқаннан кейін бұл мүмкіндік қайта ашылады.',
+  },
+  en: {
+    title: 'Available on the Pro plan', cta: 'View plans', priceLine: (p) => `Pro: ${p} per month`,
+    lapsedTitle: 'Renew Pro', lapsedCta: 'Renew Pro',
+    lapsedText: 'Your Pro plan has ended. This feature opens again once you renew.',
+  },
 }
 
 // Одна строка «тариф закончился» на дашборде и в профиле (P2-16, 17.10.2026):

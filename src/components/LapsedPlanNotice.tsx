@@ -9,7 +9,8 @@ import { formatDateNumeric } from '@/lib/date'
 // «Про истёк 01.10.2026 — Продлить». Показывается только тем, у кого платный
 // план реально закончился (plan_expires_at в прошлом); профиль уже загружен
 // страницей, новых запросов нет. Остальным -- ничего.
-export default function LapsedPlanNotice({ profile, className = '' }: { profile: any; className?: string }) {
+// onRenew -- для самой /upgrade (№ 43): ссылка на себя бесполезна, кнопка ведёт к карточке тарифа.
+export default function LapsedPlanNotice({ profile, className = '', onRenew }: { profile: any; className?: string; onRenew?: () => void }) {
   const { lang } = useLanguage()
   const lapsed = lapsedPaidPlan(profile)
   const end = parseDbTimestamp(profile?.plan_expires_at)
@@ -19,9 +20,15 @@ export default function LapsedPlanNotice({ profile, className = '' }: { profile:
   return (
     <div role="status" className={`nav-glass flex items-center justify-between gap-3 rounded-xl px-4 py-2.5 ${className}`}>
       <span className="text-sm min-w-0" style={{ color: 'var(--nav-text-secondary)' }}>{lapsed === 'pro' ? t.pro(date) : t.basic(date)}</span>
-      <Link href="/upgrade" prefetch={false} className="text-xs font-semibold px-3 py-1.5 rounded-lg flex-shrink-0" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
-        {t.cta}
-      </Link>
+      {onRenew ? (
+        <button type="button" onClick={onRenew} className="text-sm font-semibold px-4 min-h-[44px] rounded-xl flex-shrink-0" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
+          {t.cta}
+        </button>
+      ) : (
+        <Link href="/upgrade" prefetch={false} className="text-xs font-semibold px-3 py-1.5 rounded-lg flex-shrink-0" style={{ background: 'var(--nav-accent)', color: 'var(--nav-accent-ink)' }}>
+          {t.cta}
+        </Link>
+      )}
     </div>
   )
 }

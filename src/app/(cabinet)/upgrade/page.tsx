@@ -10,6 +10,8 @@ import { closeLabel } from '@/lib/a11yLabels'
 import { miscDict } from '@/lib/i18n/misc'
 import { supportDict } from '@/lib/i18n/support'
 import { getActivePlan } from '@/lib/plan'
+import { lapsedPaidPlan } from '@/lib/proGate'
+import LapsedPlanNotice from '@/components/LapsedPlanNotice'
 import { DOC_PACK, PLAN_PRICES, type BillingPeriod } from '@/lib/plans/pricing'
 import { upgradeCreditDays } from '@/lib/plans/planActivation'
 import { consumePendingUpgrade } from '@/lib/pendingUpgrade'
@@ -920,17 +922,22 @@ export default function Upgrade() {
     setPromoLoading(false)
   }
 
+  // Платный тариф был и закончился (№ 43): плашка вверху и «Продлить» на карточке этого тарифа.
+  const lapsedPlan = lapsedPaidPlan(profile)
+
   // `primary` -- the highlighted Pro card's filled accent CTA; otherwise an
   // accent outline (Базовый). Tokens, not #1C2056, so dark mode works.
+  // Меняется только подпись: цена и ход оплаты у продления те же, что у подключения.
   function ConnectButton({ planName, amount, planKey, primary }: {
     planName: string; amount: number; planKey: string; primary?: boolean
   }) {
     const suffix = period === 'annual' ? t.perYearSuffix : t.perMonthSuffix
     return (
-      <button type="button" onClick={() => startPurchase(planName, amount, planKey, period)} disabled={walletQuoteLoading}
+      <button type="button" id={lapsedPlan === planKey ? `renew-${planKey}` : undefined}
+        onClick={() => startPurchase(planName, amount, planKey, period)} disabled={walletQuoteLoading}
         className={`w-full min-h-[48px] rounded-xl py-3.5 px-4 text-sm font-semibold disabled:opacity-60 ${PRESS}`}
         style={primary ? BTN_PRIMARY : BTN_OUTLINE}>
-        {t.connectButtonLabel(amount.toLocaleString('ru-KZ'), suffix)}
+        {lapsedPlan === planKey ? t.renewButtonLabel(period) : t.connectButtonLabel(amount.toLocaleString('ru-KZ'), suffix)}
       </button>
     )
   }
@@ -974,10 +981,10 @@ export default function Upgrade() {
 
   // «Продлить» leads to the existing renew flow on the Pro card (period
   // toggle + price are right there) rather than opening a payment silently.
-  function scrollToRenew() {
-    const card = document.getElementById('plan-pro')
+  function scrollToRenew(planKey: 'pro' | 'basic' = 'pro') {
+    const card = document.getElementById(`plan-${planKey}`)
     card?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })
-    ;(document.getElementById('renew-pro') as HTMLButtonElement | null)?.focus({ preventScroll: true })
+    ;(document.getElementById(`renew-${planKey}`) as HTMLButtonElement | null)?.focus({ preventScroll: true })
   }
 
   // Opened straight from a link (new tab, email) there is no history entry to
@@ -1022,7 +1029,7 @@ export default function Upgrade() {
               </div>
               <div className="flex flex-wrap gap-2">
                 {ownedCard.kind === 'pro' && (
-                  <button type="button" onClick={scrollToRenew}
+                  <button type="button" onClick={() => scrollToRenew()}
                     className={`flex-1 min-w-[140px] min-h-[44px] rounded-xl text-sm font-semibold ${PRESS}`}
                     style={BTN_OUTLINE}>
                     {t.renewShortButton}
@@ -1035,6 +1042,10 @@ export default function Upgrade() {
                 </button>
               </div>
             </div>
+          )}
+
+          {lapsedPlan && (
+            <LapsedPlanNotice profile={profile} className="mb-6 max-w-xl mx-auto" onRenew={() => scrollToRenew(lapsedPlan)} />
           )}
 
           {/* Узкая колонка: промо, кошелёк, переключатель периода. */}

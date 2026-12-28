@@ -56,6 +56,18 @@ describe('ProGate', () => {
     expect(priced.indexOf('Перейти к тарифам')).toBeLessThan(priced.indexOf('в месяц'))
   })
 
+  it('lapsed: «Продлите Про» и «Продлить Про», на всех языках без тире (№ 43)', () => {
+    const html = renderToStaticMarkup(createElement(ProGate, { description: 'b', lapsed: true, showPrice: true }))
+    expect(html).toContain('Продлите Про')
+    expect(html).toContain('Продлить Про')
+    expect(html).not.toContain('Доступно на тарифе Про')
+    expect(html).toContain('в месяц')
+    for (const l of ['ru', 'kk', 'en'] as const) {
+      const d = proGateCtaDict[l]
+      for (const s of [d.lapsedTitle, d.lapsedCta, d.lapsedText]) expect(s).toMatch(/^[^-–—]{5,}$/)
+    }
+  })
+
   it('своя подпись, адрес и значок переопределяют умолчания', () => {
     const html = renderToStaticMarkup(createElement(ProGate, {
       title: 'a', description: 'b', cta: 'Продлить Про', href: '/upgrade?plan=pro',
