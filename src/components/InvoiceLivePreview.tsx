@@ -142,7 +142,7 @@ export default function InvoiceLivePreview({
       {/* Header */}
       <div className="flex items-start justify-between mb-4">
         <div className="text-lg font-bold tracking-wide" style={{ color: DOC.ink }}>{invoiceNumber}</div>
-        <div className="text-xs rounded-full px-2.5 py-1" style={{ color: DOC.inkMuted, background: DOC.chip }}>{date}</div>
+        {date && <div data-preview-date className="text-xs rounded-full px-2.5 py-1" style={{ color: DOC.inkMuted, background: DOC.chip }}>{date}</div>}
       </div>
 
       {dueDate && (

@@ -1,0 +1,165 @@
+// @vitest-environment happy-dom
+// № 43, п. 4 и 5 (qa 29.12.2026): /create.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createElement, act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { MotionGlobalConfig } from 'framer-motion'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+MotionGlobalConfig.skipAnimations = true
+
+const h = vi.hoisted(() => ({
+  profile: {} as Record<string, unknown>, banks: [] as unknown[], monthCount: 0, hangBanks: false, hangUser: false,
+  inserts: [] as { table: string; row: any }[], release: [] as (() => void)[], push: vi.fn(),
+}))
+
+// Роутер один на всё время, как настоящий: load() зависит от него.
+const router = vi.hoisted(() => ({ push: (...a: unknown[]) => { h.push(...a) }, replace() {}, back() {} }))
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+  useSearchParams: () => new URLSearchParams(), usePathname: () => '/create',
+}))
+vi.mock('@/components/LanguageProvider', () => ({ useLanguage: () => ({ lang: 'ru' }) }))
+vi.mock('framer-motion', async (orig) => ({ ...(await orig<typeof import('framer-motion')>()), useReducedMotion: () => true }))
+vi.mock('@/lib/supabase', () => {
+  const gate = <T,>(hang: boolean, value: T) => hang ? new Promise<T>(ok => h.release.push(() => ok(value))) : Promise.resolve(value)
+  return {
+    supabase: {
+      auth: {
+        getUser: () => gate(h.hangUser, { data: { user: { id: 'u1', email: 'a@b.kz' } }, error: null }),
+        getSession: async () => ({ data: { session: { access_token: 't', user: { id: 'u1' } } } }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+      },
+      rpc: async () => ({ data: 'INV-0007', error: null }),
+      from: (table: string) => {
+        let row: any = null
+        const q: any = new Proxy({}, {
+          get: (_t, key) => {
+            if (key === 'insert') return (r: any) => { row = r; h.inserts.push({ table, row: r }); return q }
+            if (key === 'single' || key === 'maybeSingle') {
+              return async () => ({ data: row ? { ...row, id: 'inv-7', public_token: 'x' } : table === 'profiles' ? h.profile : null, error: null })
+            }
+            if (key === 'then') {
+              const value = { data: table === 'bank_accounts' ? h.banks : [], count: h.monthCount, error: null }
+              return (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => gate(table === 'bank_accounts' && h.hangBanks, value).then(ok, no)
+            }
+            return () => q
+          },
+        })
+        return q
+      },
+    },
+  }
+})
+
+import CreateInvoice from './page'
+
+const PRO = { id: 'u1', plan: 'pro', plan_expires_at: '2099-01-01T00:00:00', company_name: 'ТОО', bin_iin: '123456789012', signature_url: 'x' }
+const FREE = { ...PRO, plan: 'free', plan_expires_at: null, created_at: '2026-01-01T00:00:00' }
+const BANK = { id: 'b1', bank_name: 'Банк', iik: 'KZ1', bik: 'X', kbe: '19', is_main: true }
+
+let root: Root
+let host: HTMLDivElement
+const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise(r => setTimeout(r, 0)) }) }
+async function open() {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  await act(async () => { root.render(createElement(CreateInvoice)) })
+  await tick()
+}
+const body = () => document.body.textContent ?? ''
+const submit = () => [...document.querySelectorAll('button')].find(b => /Создать и скачать PDF|Создаём/.test(b.textContent ?? ''))!
+const click = async (b: HTMLElement) => { await act(async () => { b.click() }) }
+async function type(el: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+async function fill() {
+  await type(host.querySelector('#create-client-bin')!, '123456789012')
+  await tick(2)
+  await type(host.querySelector('#create-client-name')!, 'ТОО «Клиент»')
+  await type(host.querySelector('[placeholder="Название услуги / товара"]')!, 'Услуга')
+  const price = [...host.querySelectorAll('label')].find(l => l.textContent === 'Цена ₸')!.parentElement!.querySelector('input')!
+  await type(price, '1000')
+}
+const invoices = () => h.inserts.filter(i => i.table === 'invoices')
+
+beforeEach(() => {
+  Object.assign(h, { profile: PRO, banks: [BANK], monthCount: 0, hangBanks: false, hangUser: false, release: [] })
+  h.inserts.length = 0; h.push.mockClear(); localStorage.clear(); sessionStorage.clear()
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
+  Element.prototype.scrollIntoView = vi.fn()
+})
+afterEach(async () => { vi.useRealTimers(); if (root) await act(async () => { root.unmount() }); document.body.innerHTML = '' })
+
+describe('React #418: страница собрана заранее, в ней не должно быть сегодняшней даты', () => {
+  it('первый рендер одинаков в день сборки и на следующий день', () => {
+    vi.setSystemTime(new Date('2026-12-28T10:00:00+05:00'))
+    const built = renderToString(createElement(CreateInvoice))
+    vi.setSystemTime(new Date('2027-01-29T10:00:00+05:00'))
+    // Не toBe: при падении vitest печатает всю страницу.
+    expect(renderToString(createElement(CreateInvoice)) === built).toBe(true)
+  })
+  it('после загрузки дата в предпросмотре есть', async () => {
+    await open()
+    expect(host.querySelector('[data-preview-date]')?.textContent).toMatch(/\d{4}/)
+  })
+})
+
+describe('Кнопка «Создать и скачать PDF»', () => {
+  it('отвечает сразу, пока сервер думает, и два клика создают один счёт', async () => {
+    await open()
+    await fill()
+    h.hangBanks = true
+    await act(async () => { submit().click(); submit().click() })
+    expect(submit().textContent).toContain('Создаём')
+    expect(submit().disabled).toBe(true)
+    await click(submit())
+    h.hangBanks = false
+    await act(async () => { h.release.forEach(f => f()) })
+    await tick()
+    expect(invoices()).toHaveLength(1)
+    expect(invoices()[0].row.client_name).toBe('ТОО «Клиент»')
+  })
+  it('незаполненная форма: сообщение сразу, без ожидания сервера', async () => {
+    await open()
+    h.hangUser = true
+    await click(submit())
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(invoices()).toHaveLength(0)
+  })
+  it('сервер молчит: через 15 секунд сообщение о связи, кнопка снова живая, счёта нет', async () => {
+    await open()
+    await fill()
+    h.hangBanks = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await click(submit())
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100) })
+    vi.useRealTimers()
+    expect(body()).toContain('Нет связи с сервером')
+    expect(submit().disabled).toBe(false)
+    expect(invoices()).toHaveLength(0)
+    // Поздний ответ банка счёт уже не создаёт.
+    await act(async () => { h.release.forEach(f => f()) })
+    await tick()
+    expect(invoices()).toHaveLength(0)
+  })
+})
+
+describe('Поля формы', () => {
+  it('у каждого поля есть подпись и id', async () => {
+    await open()
+    const bad = [...host.querySelectorAll<HTMLInputElement>('input, select, textarea')].filter(el => {
+      const named = el.getAttribute('aria-label') || (el.id && host.querySelector(`label[for="${el.id}"]`)) || el.closest('label')
+      return !named || !el.id
+    })
+    expect(bad.map(el => el.outerHTML.slice(0, 160))).toEqual([])
+    const ids = [...host.querySelectorAll('[id]')].map(e => e.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+void FREE

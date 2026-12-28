@@ -130,6 +130,7 @@ export interface InvoiceFlowContent {
   draftRestoredNotice: string
   draftRestoredClearButton: string
   signInAlert: string
+  noConnectionAlert: string
   bankDetailsNeededConfirm: string
   enterClientBinAlert: string
   clientBinMalformedAlert: string
@@ -384,6 +385,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     draftRestoredNotice: 'Продолжаем незаконченный счёт — данные клиента и позиции восстановлены.',
     draftRestoredClearButton: 'Очистить',
     signInAlert: 'Войдите в систему',
+    noConnectionAlert: 'Нет связи с сервером. Счёт не создан. Проверьте интернет и попробуйте ещё раз.',
     bankDetailsNeededConfirm: 'Не заполнены банковские реквизиты — они нужны для PDF. Заполнить сейчас?',
     enterClientBinAlert: 'Введите БИН/ИИН клиента',
     clientBinMalformedAlert: 'БИН/ИИН клиента — это ровно 12 цифр. Проверьте номер',
@@ -642,6 +644,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     draftRestoredNotice: 'Аяқталмаған шот жалғасуда — клиент деректері мен позициялар қалпына келтірілді.',
     draftRestoredClearButton: 'Тазалау',
     signInAlert: 'Жүйеге кіріңіз',
+    noConnectionAlert: 'Сервермен байланыс жоқ. Шот жасалмады. Интернетті тексеріп, қайталап көріңіз.', // kk не вычитан (№ 43)
     bankDetailsNeededConfirm: 'Банк деректемелері толтырылмаған — олар PDF үшін қажет. Қазір толтырасыз ба?',
     enterClientBinAlert: 'Клиенттің БСН/ЖСН нөмірін енгізіңіз',
     clientBinMalformedAlert: 'Клиенттің БСН/ЖСН — дәл 12 цифр. Нөмірді тексеріңіз',
@@ -899,6 +902,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     draftRestoredNotice: 'Continuing an unfinished invoice — the client details and line items were restored.',
     draftRestoredClearButton: 'Clear',
     signInAlert: 'Please sign in',
+    noConnectionAlert: 'No connection to the server. The invoice was not created. Check your internet and try again.',
     bankDetailsNeededConfirm: 'Bank details are not filled in — they are required for the PDF. Fill them in now?',
     enterClientBinAlert: "Enter the client's BIN/IIN",
     clientBinMalformedAlert: "The client's BIN/IIN is exactly 12 digits. Check the number",

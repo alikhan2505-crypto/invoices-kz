@@ -23,6 +23,7 @@ import { invoiceFlowDict } from '@/lib/i18n/invoiceFlow'
 import { saveInvoiceDraft, takeInvoiceDraft, clearInvoiceDraft, type InvoiceDraft } from '@/lib/invoiceDraft'
 import { withReturnPath } from '@/lib/returnPath'
 import { useAppDialog } from '@/components/AppDialog'
+import { withTimeout } from '@/lib/loadGuard'
 import { useBinLookup } from '@/components/useBinLookup'
 import { AISOIP_DATASET_URL } from '@/lib/aisoip'
 import { taxRegimesText, unreliableCategoriesText } from '@/lib/binRiskText'
@@ -817,7 +818,46 @@ export default function CreateInvoicePage() {
     router.push(withReturnPath(href, '/create'))
   }
 
+  // Кнопка отвечает на клик сразу (№ 43, qa 29.12.2026): раньше «Создаём...» появлялось только после двух
+  // запросов к серверу, и на медленной сети первые клики выглядели как сломанная кнопка. Ссылка
+  // submittingRef держит форму до конца: второй клик по той же форме второй счёт не создаёт.
+  const submittingRef = useRef(false)
   async function createInvoice() {
+    if (submittingRef.current) return
+    submittingRef.current = true
+    setLoading(true)
+    try {
+      await submitInvoice()
+    } finally {
+      submittingRef.current = false
+      setLoading(false)
+    }
+  }
+
+  // Форма целиком готова? Если нет, показывает, чего не хватает.
+  // The same four checks, in the same order, with the same messages as
+  // before -- read from computeInvoiceReadiness(), which the readiness
+  // indicator above the button uses too.
+  function formComplete(): boolean {
+    switch (readiness.firstProblem) {
+      case 'clientName': alert(t.enterClientNameAlert); return false
+      case 'clientBin': alert(clientBin.trim() ? t.clientBinMalformedAlert : t.enterClientBinAlert); return false
+      case 'itemName': alert(t.addAtLeastOneServiceAlert); return false
+      case 'itemPrice': alert(t.specifyPriceForAllServicesAlert); return false
+    }
+    // Товары и услуги в одном счёте: код выбирает человек.
+    if (!effectiveKnp) { alert(t.knpChooseAlert); return false }
+    return true
+  }
+
+  // До claim_invoice_number счёта ещё нет, поэтому ожидание можно оборвать и предложить повторить.
+  // Дальше таймаута нет намеренно: запись могла пройти, и повтор создал бы второй счёт.
+  const PRECHECK_TIMEOUT_MS = 15_000
+
+  async function submitInvoice() {
+    // Реквизиты и банк уже известны, значит, ответ «чего не хватает в форме» сервера не требует.
+    if (profile?.company_name && profile?.bin_iin && banksLoaded && bankAccounts.length > 0 && !formComplete()) return
+
     // Both gates below stand exactly as they were -- requisites and a bank
     // account stay hard requirements (founder, 2026-09-05). What changed is
     // that leaving to fill them in no longer costs the user the invoice they
@@ -828,11 +868,16 @@ export default function CreateInvoicePage() {
     // Resolved before the requisites gate, not after it: parking a draft needs
     // the account it belongs to, so that an invoice typed under one login is
     // never restored under another on a shared browser.
-    const { data: { user } } = await supabase.auth.getUser()
+    let user: { id: string } | null
+    try {
+      const res = await withTimeout(supabase.auth.getUser(), PRECHECK_TIMEOUT_MS)
+      user = res.data.user
+    } catch { alert(t.noConnectionAlert); return }
     if (!user) { alert(t.signInAlert); return }
 
     if (!profile?.company_name || !profile?.bin_iin) {
       const kept = saveInvoiceDraft(user.id, currentDraft())
+      setLoading(false)
       // await: AppDialog -- an in-page portal; navigating without waiting
       // would tear the message down before anyone could read it.
       await alert(t.fillCompanyDetailsFirstAlert + (kept ? '\n\n' + t.draftKeptNote : ''))
@@ -842,10 +887,17 @@ export default function CreateInvoicePage() {
       return
     }
 
-    const { data: banks } = await supabase
-      .from('bank_accounts').select('*').eq('user_id', user.id).order('is_main', { ascending: false })
+    // Ошибка запроса это не «банка нет»: без проверки человека с заполненным банком звали заполнять его снова.
+    let banks: { id: string }[] | null
+    try {
+      const res = await withTimeout(Promise.resolve(supabase
+        .from('bank_accounts').select('*').eq('user_id', user.id).order('is_main', { ascending: false })), PRECHECK_TIMEOUT_MS)
+      if (res.error) throw res.error
+      banks = res.data
+    } catch { alert(t.noConnectionAlert); return }
 
     if (!banks || banks.length === 0) {
+      setLoading(false)
       // Parked only when the user actually accepts the trip to /profile/banks.
       // Declining leaves them on this page with the form still in front of
       // them, and a copy in storage would then ambush a later, unrelated visit.
@@ -856,22 +908,12 @@ export default function CreateInvoicePage() {
       return
     }
 
-    // The same four checks, in the same order, with the same messages as
-    // before -- now read from computeInvoiceReadiness(), which the readiness
-    // indicator above the button uses too.
-    switch (readiness.firstProblem) {
-      case 'clientName': alert(t.enterClientNameAlert); return
-      case 'clientBin': alert(clientBin.trim() ? t.clientBinMalformedAlert : t.enterClientBinAlert); return
-      case 'itemName': alert(t.addAtLeastOneServiceAlert); return
-      case 'itemPrice': alert(t.specifyPriceForAllServicesAlert); return
-    }
-    // Товары и услуги в одном счёте: код выбирает человек.
-    if (!effectiveKnp) { alert(t.knpChooseAlert); return }
+    if (!formComplete()) return
     if (lastCreated && Date.now() - lastCreated < 180000) {
+      setLoading(false)
       if (!(await confirm(t.recentInvoiceConfirm))) return
+      setLoading(true)
     }
-
-    setLoading(true)
 
     const activePlan = getActivePlan(profile)
 
@@ -905,7 +947,6 @@ export default function CreateInvoicePage() {
     const { data: invoiceNumber, error: numberError } = await supabase.rpc('claim_invoice_number', { p_user_id: user.id })
     if (numberError) {
       alert(t.errorPrefix(numberError.message))
-      setLoading(false)
       return
     }
 
@@ -946,7 +987,6 @@ export default function CreateInvoicePage() {
         return
       }
       alert(t.errorPrefix(error.message))
-      setLoading(false)
       return
     }
 
@@ -959,7 +999,6 @@ export default function CreateInvoicePage() {
 
     setMonthCount(prev => prev + 1)
     setLastCreated(Date.now())
-    setLoading(false)
 
     // Since 15.10.2026 creation ends on a success card («Счёт №… готов»)
     // instead of going straight into the signature choice and the PDF popup.
@@ -1320,36 +1359,36 @@ export default function CreateInvoicePage() {
                   {knpField}
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.addressLabelDashboard}</label>
-                  <input className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                  <label htmlFor="create-address" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.addressLabelDashboard}</label>
+                  <input id="create-address" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                     placeholder={t.addressPlaceholder} value={clientAddress} onChange={e => setClientAddress(e.target.value)} />
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.buyerPhoneLabel}</label>
-                  <input className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                  <label htmlFor="create-phone" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.buyerPhoneLabel}</label>
+                  <input id="create-phone" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                     placeholder={t.buyerPhonePlaceholderDashboard} value={clientPhone} type="tel" inputMode="tel" autoComplete="off" maxLength={16}
                     onChange={e => setClientPhone(formatKzPhone(e.target.value))} />
                 </div>
                 <label className="flex items-center gap-2 cursor-pointer select-none min-h-6 pointer-coarse:min-h-10">
-                  <input type="checkbox" checked={noContract} onChange={e => toggleNoContract(e.target.checked)}
+                  <input id="create-no-contract" type="checkbox" checked={noContract} onChange={e => toggleNoContract(e.target.checked)}
                     className="w-3.5 h-3.5 pointer-coarse:w-5 pointer-coarse:h-5 rounded" style={{ accentColor: 'var(--nav-accent)' }} />
                   <span className="text-xs" style={{ color: 'var(--nav-text-secondary)' }}>{t.noContractLabel}</span>
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractNumberLabelDashboard}</label>
-                    <input disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
+                    <label htmlFor="create-contract-number" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractNumberLabelDashboard}</label>
+                    <input id="create-contract-number" disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
                       placeholder={t.contractNumberPlaceholderDashboard} value={contractNumber} onChange={e => setContractNumber(e.target.value)} />
                   </div>
                   <div>
-                    <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractDateLabel}</label>
-                    <input type="date" disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
+                    <label htmlFor="create-contract-date" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractDateLabel}</label>
+                    <input id="create-contract-date" type="date" disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
                       value={contractDate} onChange={e => setContractDate(e.target.value)} />
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.dueDateLabel}</label>
-                  <input type="date" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                  <label htmlFor="create-due-date" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.dueDateLabel}</label>
+                  <input id="create-due-date" type="date" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                     value={dueDate} onChange={e => { setDueDate(e.target.value); dueDateTouched.current = true }}
                     onFocus={focusPreview({ kind: 'due' })} onBlur={blurPreview} />
                 </div>
@@ -1551,44 +1590,44 @@ export default function CreateInvoicePage() {
                   })()}
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.addressLabelDashboard}</label>
-                  <input className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                  <label htmlFor="create-address" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.addressLabelDashboard}</label>
+                  <input id="create-address" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                     placeholder={t.addressPlaceholder} value={clientAddress} onChange={e => setClientAddress(e.target.value)} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.emailLabel}</label>
-                    <input className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                    <label htmlFor="create-email" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.emailLabel}</label>
+                    <input id="create-email" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                       placeholder={t.emailPlaceholder} value={clientEmail} onChange={e => setClientEmail(e.target.value)}
                       type="email" inputMode="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
                   </div>
                   <div>
-                    <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.buyerPhoneLabel}</label>
-                    <input className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                    <label htmlFor="create-phone" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.buyerPhoneLabel}</label>
+                    <input id="create-phone" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                       placeholder={t.buyerPhonePlaceholderDashboard} value={clientPhone} type="tel" inputMode="tel" autoComplete="off" maxLength={16}
                       onChange={e => setClientPhone(formatKzPhone(e.target.value))} />
                   </div>
                 </div>
                 <label className="flex items-center gap-2 cursor-pointer select-none min-h-6 pointer-coarse:min-h-10">
-                  <input type="checkbox" checked={noContract} onChange={e => toggleNoContract(e.target.checked)}
+                  <input id="create-no-contract" type="checkbox" checked={noContract} onChange={e => toggleNoContract(e.target.checked)}
                     className="w-3.5 h-3.5 pointer-coarse:w-5 pointer-coarse:h-5 rounded" style={{ accentColor: 'var(--nav-accent)' }} />
                   <span className="text-xs" style={{ color: 'var(--nav-text-secondary)' }}>{t.noContractLabel}</span>
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractNumberLabelDashboard}</label>
-                    <input disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
+                    <label htmlFor="create-contract-number" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractNumberLabelDashboard}</label>
+                    <input id="create-contract-number" disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
                       placeholder={t.contractNumberPlaceholderDashboard} value={contractNumber} onChange={e => setContractNumber(e.target.value)} />
                   </div>
                   <div>
-                    <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractDateLabel}</label>
-                    <input type="date" disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
+                    <label htmlFor="create-contract-date" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.contractDateLabel}</label>
+                    <input id="create-contract-date" type="date" disabled={noContract} className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)] disabled:opacity-50"
                       value={contractDate} onChange={e => setContractDate(e.target.value)} />
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.dueDateLabel}</label>
-                  <input type="date" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                  <label htmlFor="create-due-date" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.dueDateLabel}</label>
+                  <input id="create-due-date" type="date" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                     value={dueDate} onChange={e => { setDueDate(e.target.value); dueDateTouched.current = true }}
                     onFocus={focusPreview({ kind: 'due' })} onBlur={blurPreview} />
                 </div>
@@ -1648,6 +1687,7 @@ export default function CreateInvoicePage() {
                   </div>
                   <div className="flex gap-2 items-start">
                     <input className="flex-1 rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                      id={`create-row-${idx}-name`} aria-label={t.serviceNamePlaceholder}
                       placeholder={t.serviceNamePlaceholder} value={svc.name}
                       onChange={e => updateService(idx, 'name', e.target.value)} />
                     {services.length > 1 && (
@@ -1658,27 +1698,27 @@ export default function CreateInvoicePage() {
                       До 640px: количество и единица в первом ряду, цена и код на всю ширину ниже. */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div className="col-span-2 sm:col-span-1 order-4 sm:order-1 min-w-0">
-                      <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.codeLabel}</label>
-                      <input className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                      <label htmlFor={`create-row-${idx}-code`} className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.codeLabel}</label>
+                      <input id={`create-row-${idx}-code`} className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                         placeholder={t.codePlaceholder} value={svc.code || ''}
                         onChange={e => updateService(idx, 'code', e.target.value)} />
                     </div>
                     <div className="order-1 sm:order-2 min-w-0">
-                      <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.qtyLabel}</label>
-                      <DecimalField className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                      <label htmlFor={`create-row-${idx}-qty`} className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.qtyLabel}</label>
+                      <DecimalField id={`create-row-${idx}-qty`} className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                         placeholder={t.qtyPlaceholder} value={svc.qty}
                         onValue={n => updateService(idx, 'qty', n)} />
                     </div>
                     <div className="order-2 sm:order-3 min-w-0">
-                      <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.unitLabel}</label>
-                      <select className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                      <label htmlFor={`create-row-${idx}-unit`} className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.unitLabel}</label>
+                      <select id={`create-row-${idx}-unit`} className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                         value={svc.unit || 'шт'} onChange={e => updateService(idx, 'unit', e.target.value)}>
                         {UNIT_OPTIONS.map(u => <option key={u} value={u}>{unitLabel(u, lang)}</option>)}
                       </select>
                     </div>
                     <div className="col-span-2 sm:col-span-1 order-3 sm:order-4 min-w-0">
-                      <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.priceLabel}</label>
-                      <DecimalField className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+                      <label htmlFor={`create-row-${idx}-price`} className="text-xs mb-1 block" style={{ color: 'var(--nav-text-muted)' }}>{t.priceLabel}</label>
+                      <DecimalField id={`create-row-${idx}-price`} className="w-full rounded-lg px-2 py-2 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
                         placeholder={t.pricePlaceholder} value={svc.price}
                         onValue={n => updateService(idx, 'price', n)} />
                     </div>
@@ -1797,7 +1837,9 @@ export default function CreateInvoicePage() {
         >
           <InvoiceLivePreview
             invoiceNumber={!profileLoaded ? '' : (profile?.invoice_prefix || 'INV-') + (profile?.invoice_next_number || '0001')}
-            date={formatDate(new Date().toISOString(), lang)}
+            // Страница собрана заранее (при выкладке): «сегодня» из сборки на другой день не совпадало с «сегодня»
+            // в браузере, и React падал с #418. Дату ставим только после монтирования.
+            date={mounted ? formatDate(new Date().toISOString(), lang) : ''}
             dueDate={dueDate ? formatDate(dueDate, lang) : undefined}
             companyName={profile?.company_name || ''}
             companyBin={profile?.bin_iin || ''}

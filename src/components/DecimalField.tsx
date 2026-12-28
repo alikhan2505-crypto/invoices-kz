@@ -17,18 +17,20 @@ export function parseDecimalText(raw: string): number {
 
 const ALLOWED = /^[\d\s  .,]*$/
 
-export default function DecimalField({ value, onValue, className, style, placeholder, ariaLabel }: {
+export default function DecimalField({ value, onValue, className, style, placeholder, ariaLabel, id }: {
   value: number
   onValue: (n: number) => void
   className?: string
   style?: React.CSSProperties
   placeholder?: string
   ariaLabel?: string
+  id?: string
 }) {
   const [text, setText] = useState(value ? String(value) : '')
   const shown = parseDecimalText(text) === (value || 0) ? text : (value ? String(value) : '')
   return (
     <input
+      id={id}
       type="text"
       inputMode="decimal"
       autoComplete="off"
