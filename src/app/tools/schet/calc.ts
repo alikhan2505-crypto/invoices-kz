@@ -23,6 +23,8 @@ export type Form = {
   clientName: string; clientBin: string
   number: string; date: string; dueDate: string
   vatType: VatType
+  /** Код назначения платежа; по умолчанию 890 (решение основателя 28.12.2026, 849 убран). */
+  knp: string
   note: string
   rows: Row[]
 }

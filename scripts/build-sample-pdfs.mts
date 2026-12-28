@@ -126,6 +126,7 @@ async function schet(): Promise<Built[]> {
       vatType: vat,
       profile: { company_name: e.name, bin_iin: e.bin, address: e.address, director_name: e.director },
       bank: { bank_name: e.bankName, iik: e.iik, bik: e.bik, kbe: e.kbe },
+      knp: e.knp,
       showWatermark: true,
     } as Parameters<typeof generateInvoicePDF>[0])
     out.push({ file: stem(N.ru[vat].fileName), html })

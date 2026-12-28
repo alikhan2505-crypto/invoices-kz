@@ -4,7 +4,7 @@ import { Resend } from 'resend'
 import { resolveStorefrontBySlug } from '@/lib/kaspiShop/storefront'
 import { loadWholesaleModelByVariant, resolveWholesaleLine, type ResolvedWholesaleLine } from '@/lib/kaspiShop/wholesaleStorefront'
 import { normalizeKzPhone } from '@/lib/kaspiPay/phone'
-import { resolveInvoiceVatType } from '@/lib/invoiceTax'
+import { resolveInvoiceVatType, KNP_GOODS } from '@/lib/invoiceTax'
 import { isUuid } from '@/lib/uuidFormat'
 import { clientIp, quotaIp } from '@/lib/toolQuota'
 import { claimWindowSlot, dayBucket, hourBucket, windowKey } from '@/lib/windowLimits'
@@ -127,6 +127,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
       client_email: clientEmail,
       client_phone: clientPhone || null,
       vat_type: sellerProfile ? resolveInvoiceVatType(null, sellerProfile) : null,
+      // Оптовая заявка с витрины это товары: КНП 710 (без кода счёт печатался с 849, решение 28.12).
+      knp: KNP_GOODS,
       services: lines,
     })
     .select('public_token')

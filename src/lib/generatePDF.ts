@@ -6,6 +6,7 @@ import { amountInWordsKzt } from './amountWords'
 import { resizeToFit } from './imageResize'
 import { escapeHtml, escapeAttr } from './htmlEscape'
 import { formatQty } from '@/lib/tools-i18n/rowNumbers'
+import { KNP_SERVICES_DEFAULT } from './invoiceTax'
 
 interface Service {
   name: string
@@ -126,7 +127,9 @@ export async function generateInvoicePDF(data: InvoiceData): Promise<string> {
   const contractNumber = escapeHtml(data.contractNumber)
   const contractDate = escapeHtml(data.contractDate)
   const note = escapeHtml(data.note)
-  const knp = escapeHtml(data.knp || '849')
+  // Без явного кода новый документ получает 890 «прочие услуги», а не 849, которого
+  // нет в таблице Нацбанка (решение 28.12). Сохранённые счета передают свой код сами.
+  const knp = escapeHtml(data.knp || KNP_SERVICES_DEFAULT)
 
   // QR для оплаты рисуем локально, а не через api.qrserver.com, как было
   // раньше. Тот вариант отправлял ссылку на счёт (data.viewUrl — публичный

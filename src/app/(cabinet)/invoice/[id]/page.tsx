@@ -10,7 +10,7 @@ import KpLangPicker, { useKpDocLang } from '@/components/KpLangPicker'
 import { generateAVR } from '@/lib/generateAVR'
 import { generateNakladnaya } from '@/lib/generateNakladnaya'
 import { getActivePlan } from '@/lib/plan'
-import { resolveInvoiceVatType, resolveInvoiceKnp } from '@/lib/invoiceTax'
+import { resolveInvoiceVatType, resolveInvoiceKnp, knpForNewInvoice } from '@/lib/invoiceTax'
 import { isInvoiceLimitError, invoiceLimitFromError, invoiceLimitWindow, checkInvoiceLimit } from '@/lib/invoiceLimit'
 import { useLanguage } from '@/components/LanguageProvider'
 import { invoiceFlowDict } from '@/lib/i18n/invoiceFlow'
@@ -470,7 +470,8 @@ export default function InvoicePage() {
       note: invoice.note, contract_number: invoice.contract_number,
       contract_date: invoice.contract_date, created_at: new Date().toISOString(),
       // КНП и режим НДС копии такие же, как у исходного; у старого счёта режим берётся из профиля.
-      knp: invoice.knp ?? null, vat_type: invoice.vat_type ?? (profile ? resolveInvoiceVatType(null, profile) : null),
+      // Копия это новый счёт: 849/119 и пустой код заменяются кодом по позициям (решение 28.12).
+      knp: knpForNewInvoice(invoice.knp, invoice.services), vat_type: invoice.vat_type ?? (profile ? resolveInvoiceVatType(null, profile) : null),
     }).select().single()
     if (error) {
       // «Дублировать» тоже создаёт счёт, и база считает его в месячный лимит

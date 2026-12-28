@@ -14,7 +14,7 @@ import { cacheGet, cacheSet } from '@/lib/cache'
 import { getActivePlan } from '@/lib/plan'
 import { almatyMonthStart, invoiceLimitWindow, checkInvoiceLimit, invoicesLeft, isInvoiceLimitError, invoiceLimitFromError } from '@/lib/invoiceLimit'
 import { formatDate, formatDateSafe } from '@/lib/date'
-import { resolveInvoiceVatType, resolveInvoiceKnp } from '@/lib/invoiceTax'
+import { resolveInvoiceVatType, resolveInvoiceKnp, suggestKnp, isOfferedKnp, KNP_SERVICES_DEFAULT } from '@/lib/invoiceTax'
 import { UNIT_OPTIONS, unitLabel } from '@/lib/i18n/units'
 import { computeDefaultDueDate, todayDateString } from '@/lib/dueDate'
 import { useLanguage } from '@/components/LanguageProvider'
@@ -407,7 +407,9 @@ export default function CreateInvoicePage() {
   // silently reset it to the default (and would undo a restored draft's date
   // the same way).
   const dueDateTouched = useRef(false)
-  const [clientKnp, setClientKnp] = useState('849')
+  // КНП, выбранный человеком; пусто = код по позициям (товары 710, услуги 890,
+  // товары и услуги вместе: выбирает человек). 849 и 119 не предлагаются (решение 28.12).
+  const [clientKnp, setClientKnp] = useState('')
   const [note, setNote] = useState('')
   const [services, setServicesState] = useState<any[]>([{ name: '', qty: 1, price: 0, unit: 'шт', code: '', type: 'service' }])
   // A stable React key per line, kept beside `services` rather than inside
@@ -460,6 +462,22 @@ export default function CreateInvoicePage() {
   // The client БИН/ИИН is mandatory AND must be exactly 12 digits (audit 3.5:
   // «1» used to pass). A malformed one counts as missing here, so the
   // indicator and the button agree; createInvoice() tells the two cases apart.
+  const effectiveKnp = clientKnp || suggestKnp(services) || ''
+  const knpHint = !effectiveKnp ? t.knpHintMixed : effectiveKnp === KNP_SERVICES_DEFAULT ? t.knpHintServices : ''
+  // Один и тот же список в обеих раскладках карточки клиента (клиент выбран / вводится).
+  const knpField = (
+    <>
+      <label htmlFor="create-knp" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.knpLabel}</label>
+      <select id="create-knp" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
+        value={effectiveKnp} onChange={e => setClientKnp(e.target.value)} aria-describedby={knpHint ? 'create-knp-hint' : undefined}>
+        {!effectiveKnp && <option value="" disabled>{t.knpPlaceholder}</option>}
+        {KNP_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+      </select>
+      {knpHint && (
+        <div id="create-knp-hint" className="text-[11px] leading-snug mt-1" style={{ color: !effectiveKnp ? 'var(--nav-warning)' : 'var(--nav-text-muted)' }}>{knpHint}</div>
+      )}
+    </>
+  )
   const readiness = computeInvoiceReadiness({ clientName, clientBin: /^\d{12}$/.test(clientBin.trim()) ? clientBin : '', services })
 
   // After creation: the success card, and the button inside it that copied
@@ -593,8 +611,9 @@ export default function CreateInvoicePage() {
         setClientPhone(src.client_phone || '')
         setContractNumber(src.contract_number || '')
         setContractDate(src.contract_date || '')
-        // КНП у старых счетов не записан: тогда остаётся значение формы по умолчанию.
-        if (src.knp) setClientKnp(resolveInvoiceKnp(src))
+        // КНП у старых счетов не записан, а 849 и 119 больше не предлагаются:
+        // тогда код считается по позициям.
+        if (isOfferedKnp(src.knp)) setClientKnp(src.knp)
         if (src.services && src.services.length > 0) setServices(src.services)
         if (src.client_name) setClientSelected(true)
       }
@@ -667,7 +686,8 @@ export default function CreateInvoicePage() {
         setContractDate(draft.contractDate)
         setNoContract(draft.noContract)
         if (draft.dueDate) { setDueDate(draft.dueDate); dueDateTouched.current = true }
-        if (draft.clientKnp) setClientKnp(draft.clientKnp)
+        // Черновик до 28.12 хранил 849 по умолчанию: такой код не берём.
+        if (isOfferedKnp(draft.clientKnp)) setClientKnp(draft.clientKnp)
         setNote(draft.note)
         if (draft.services.length > 0) setServices(draft.services)
         // Deliberately NOT setClientSelected(true), unlike the ?template= and
@@ -744,7 +764,7 @@ export default function CreateInvoicePage() {
     setClientPhone('')
     setContractNumber('')
     setContractDate('')
-    setClientKnp('849')
+    setClientKnp('')
     setClientSelected(false)
     // The БИН field is empty now, so no lookup describes these fields any
     // more. Left set, the first digit typed into the empty БИН would make
@@ -858,6 +878,8 @@ export default function CreateInvoicePage() {
       case 'itemName': alert(t.addAtLeastOneServiceAlert); return
       case 'itemPrice': alert(t.specifyPriceForAllServicesAlert); return
     }
+    // Товары и услуги в одном счёте: код выбирает человек.
+    if (!effectiveKnp) { alert(t.knpChooseAlert); return }
     if (lastCreated && Date.now() - lastCreated < 180000) {
       if (!(await confirm(t.recentInvoiceConfirm))) return
     }
@@ -915,7 +937,7 @@ export default function CreateInvoicePage() {
       contract_number: contractNumber || null,
       contract_date: contractDate || null,
       due_date: dueDate || null,
-      knp: resolveInvoiceKnp({ knp: clientKnp }),
+      knp: effectiveKnp,
       vat_type: profile ? resolveInvoiceVatType(null, profile) : null,
       services,
       note: note || profile?.default_note || null,
@@ -1126,7 +1148,7 @@ export default function CreateInvoicePage() {
       date: new Date().toLocaleDateString('ru-KZ'),
       clientName, clientBin, clientEmail, clientAddress, clientPhone,
       contractNumber, contractDate: contractDate ? formatDateSafe(contractDate) : undefined,
-      knp: resolveInvoiceKnp({ knp: clientKnp }), services, total,
+      knp: resolveInvoiceKnp(pendingInvoice), services, total,
       note: note || profile?.default_note || '', autoPrint: false, vatType,
       profile: buildPDFProfile(withSign),
       bank: {
@@ -1308,11 +1330,7 @@ export default function CreateInvoicePage() {
                   <button onClick={clearClient} className="transition-colors text-[color:var(--nav-text-muted)] hover:text-[color:var(--nav-critical)]" aria-label={deleteLabel(lang)}><XIcon /></button>
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.knpLabel}</label>
-                  <select className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
-                    value={clientKnp} onChange={e => setClientKnp(e.target.value)}>
-                    {KNP_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                  </select>
+                  {knpField}
                 </div>
                 <div>
                   <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.addressLabelDashboard}</label>
@@ -1588,11 +1606,7 @@ export default function CreateInvoicePage() {
                     onFocus={focusPreview({ kind: 'due' })} onBlur={blurPreview} />
                 </div>
                 <div>
-                  <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.knpLabel}</label>
-                  <select className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
-                    value={clientKnp} onChange={e => setClientKnp(e.target.value)}>
-                    {KNP_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                  </select>
+                  {knpField}
                 </div>
               </div>
             )}

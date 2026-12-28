@@ -33,6 +33,8 @@ import {
 import { TOOL_UNITS, DEFAULT_UNIT, UNIT_LABELS, unitAria } from '@/lib/tools-i18n/units'
 import DecimalField from '@/components/DecimalField'
 import { formatTengeExact, PRICE_DECIMALS, PRICE_MAX, QTY_DECIMALS, QTY_MAX, rowCell, rowNumber } from '@/lib/tools-i18n/rowNumbers'
+import { isOfferedKnp, KNP_SERVICES_DEFAULT } from '@/lib/invoiceTax'
+import { KNP_OPTIONS } from '@/lib/i18n/knpOptions'
 
 // Бесплатный генератор счёта на оплату — лид-магнит под самый частотный
 // документный запрос («счёт на оплату образец/скачать»). Правило основателя
@@ -68,6 +70,7 @@ const EMPTY: Form = {
   clientName: '', clientBin: '',
   number: '1', date: '', dueDate: '',
   vatType: 'no_vat',
+  knp: KNP_SERVICES_DEFAULT,
   note: '',
   rows: [{ name: '', qty: '1', unit: DEFAULT_UNIT, price: '' }],
 }
@@ -132,6 +135,8 @@ export default function SchetTool({ lang, children }: { lang: ToolLang; children
     const today = localToday()
     if (!next.date || next.date < today) next.date = today
     if (!VAT_TYPES.includes(next.vatType)) next.vatType = 'no_vat'
+    // Черновик до 28.12 без кода или с кодом не из списка: 890.
+    if (!isOfferedKnp(next.knp)) next.knp = KNP_SERVICES_DEFAULT
     if (next.rows.length === 0) next.rows = EMPTY.rows
     // Запомненные реквизиты поставщика ложатся только в ПУСТЫЕ поля (черновик главнее).
     const saved = loadRequisites()
@@ -272,6 +277,7 @@ export default function SchetTool({ lang, children }: { lang: ToolLang; children
         total,
         note: f.note.trim() || undefined,
         vatType: f.vatType,
+        knp: isOfferedKnp(f.knp) ? f.knp : KNP_SERVICES_DEFAULT,
         dueDate: f.dueDate ? ruDate(f.dueDate) : undefined,
         profile: {
           company_name: f.companyName.trim(),
@@ -453,6 +459,14 @@ export default function SchetTool({ lang, children }: { lang: ToolLang; children
               <select id="sc-vat" className={input} style={inputStyle} value={f.vatType} onChange={e => set({ vatType: e.target.value as VatType })}>
                 {VAT_TYPES.map(v => <option key={v} value={v}>{t.vatOptions[v]}</option>)}
               </select>
+            </div>
+            {/* КНП печатается в блоке для платёжного поручения; раньше всегда стоял 849 (решение 28.12). */}
+            <div className="col-span-2 sm:order-1">
+              <label htmlFor="sc-knp" className={label} style={labelStyle}>{t.knpLabel}</label>
+              <select id="sc-knp" className={input} style={inputStyle} value={f.knp} onChange={e => set({ knp: e.target.value })} aria-describedby="sc-knp-hint">
+                {KNP_OPTIONS[lang].map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <div id="sc-knp-hint" className="text-[11px] leading-snug mt-1" style={{ color: 'var(--nav-text-muted)' }}>{t.knpHint}</div>
             </div>
             <MoreToggle m={docMore} lang={lang} className="col-span-2 sm:order-none"
               hint={moreHint([t.dueDateLabel, t.noteLabel], ready ? `№ ${f.number.trim() || '1'}, ${ruDate(f.date || localToday())}` : undefined)} maskHint />

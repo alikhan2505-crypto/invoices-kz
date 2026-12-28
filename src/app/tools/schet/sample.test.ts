@@ -13,6 +13,7 @@ import { formatSampleMoney } from '@/lib/tools-i18n/toolSample'
 import ToolSample from '@/components/tools/ToolSample'
 import SchetSample, { SchetSampleLink } from './SchetSample'
 import { documentRows } from './calc'
+import { isOfferedKnp } from '@/lib/invoiceTax'
 import { schetDict } from './dict'
 import {
   buildSchetSampleDoc, schetGuidePath, schetSampleAnchorLabel, schetSampleCopy, SAMPLE_ANCHOR_ID, SAMPLE_BUYER, SAMPLE_DATE, SAMPLE_NUMBER,
@@ -75,6 +76,7 @@ describe('schet sample: matches what generateInvoicePDF really prints', () => {
       vatType: SAMPLE_VAT_TYPE,
       profile: { company_name: s.name, bin_iin: s.bin, address: s.address, director_name: s.director },
       bank: { bank_name: s.bankName, iik: s.iik, bik: s.bik, kbe: s.kbe },
+      knp: s.knp,
     })
     const doc = buildSchetSampleDoc()
     expect(html).toContain(doc.title)
@@ -86,6 +88,17 @@ describe('schet sample: matches what generateInvoicePDF really prints', () => {
     for (const key of [s.iik, s.bik, s.kbe, s.knp, s.bin]) expect(html).toContain(key)
     for (const row of doc.rows) expect(html).toContain(row.cells[1])
     for (const col of doc.columns) expect(html).toContain(col)
+  })
+})
+
+// Решение основателя 28.12: в образце нет КНП 849 (его нет в таблице Нацбанка) и 119.
+describe('schet sample: payment purpose code', () => {
+  it('uses a code from the checked NBK list, not 849 or 119', () => {
+    expect(isOfferedKnp(SAMPLE_SUPPLIER.knp)).toBe(true)
+    expect(['849', '119']).not.toContain(SAMPLE_SUPPLIER.knp)
+    const cells = buildSchetSampleDoc().bankRows.flat().map(c => c.value)
+    expect(cells).toContain(SAMPLE_SUPPLIER.knp)
+    expect(cells).not.toContain('849')
   })
 })
 

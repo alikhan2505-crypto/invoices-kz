@@ -73,10 +73,11 @@ describe('POST /api/shop/[slug]/wholesale-order: налоговые поля с�
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
-  it('режим НДС продавца записывается в счёт, КНП не задаётся (null => 849)', async () => {
+  // Оптовая заявка с витрины это всегда товары: КНП 710, а не 849 по умолчанию (решение 28.12).
+  it('режим НДС продавца записывается в счёт, КНП 710 (товары)', async () => {
     expect((await call()).status).toBe(200)
     expect(h.inserted?.vat_type).toBe('vat_16')
-    expect(h.inserted).not.toHaveProperty('knp')
+    expect(h.inserted?.knp).toBe('710')
   })
 
   it('у продавца режим не задан: no_vat; профиль не прочитался: null (просмотр возьмёт режим профиля)', async () => {

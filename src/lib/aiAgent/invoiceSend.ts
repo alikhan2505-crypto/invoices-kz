@@ -6,7 +6,7 @@ import { pickProductPhoto } from './productPhoto'
 import { createNotification } from '@/lib/notifications'
 import { loadNotifyProfile } from '@/lib/notificationPrefsServer'
 import { preferenceFor } from '@/lib/notificationPrefs'
-import { resolveInvoiceVatType } from '@/lib/invoiceTax'
+import { resolveInvoiceVatType, knpForNewInvoice } from '@/lib/invoiceTax'
 
 // Phase 3 «счёт из чата» core: turns an approved (or auto-approved)
 // draft into a REAL invoices.kz счёт and sends the /view link into the
@@ -193,6 +193,8 @@ export async function sendInvoiceForDraft(
         client_name: draft.customer_name || 'Клиент из чата',
         client_phone: draft.customer_phone || null,
         vat_type: sellerProfile ? resolveInvoiceVatType(null, sellerProfile) : null,
+        // КНП по позициям: товары 710, иначе 890; без кода счёт печатался с 849 (решение 28.12).
+        knp: knpForNewInvoice(null, services),
         services,
         note: 'Выставлен ИИ-агентом из диалога',
       }).select('id, number, public_token').single()

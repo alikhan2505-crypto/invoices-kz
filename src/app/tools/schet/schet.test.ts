@@ -8,7 +8,7 @@ const base: Form = {
   companyName: 'ИП Тест', binIin: '123456789012', address: '', director: '', phone: '', email: '',
   bankBik: 'CASPKZKA', otherBankName: '', otherBankBik: '', iik: 'KZ123456789012345678', kbe: '19',
   clientName: 'ТОО Клиент', clientBin: '210987654321',
-  number: '1', date: '2026-10-14', dueDate: '', vatType: 'no_vat', note: '',
+  number: '1', date: '2026-10-14', dueDate: '', vatType: 'no_vat', knp: '890', note: '',
   rows: [{ name: 'Услуга', qty: '2', price: '1500' }],
 }
 const err = schetDict.ru.errors

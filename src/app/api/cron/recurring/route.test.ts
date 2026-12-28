@@ -52,11 +52,22 @@ describe('GET /api/cron/recurring: налоговые поля копии', () =
     expect(h.inserted?.vat_type).toBe('vat_0')
   })
 
-  it('старый оригинал без значений: КНП остаётся null, НДС берётся по профилю продавца', async () => {
+  // Копия это новый счёт: КНП 849 и 119 в неё не переносим (решение основателя 28.12),
+  // код ставим по позициям: товары 710, услуги 890.
+  it('старый оригинал без значений: КНП по позициям (услуги 890), НДС по профилю продавца', async () => {
     h.source = { ...base, knp: null, vat_type: null, profiles: { vat_type: 'vat_16' } }
     await GET(new Request('http://localhost/x'))
-    expect(h.inserted?.knp).toBeNull()
+    expect(h.inserted?.knp).toBe('890')
     expect(h.inserted?.vat_type).toBe('vat_16')
+  })
+
+  it('оригинал с КНП 849 или 119: в копию идёт код по позициям, а не 849/119', async () => {
+    h.source = { ...base, knp: '849', services: [{ name: 'Бумага', price: 10, qty: 1, type: 'product' }], profiles: { vat_type: null } }
+    await GET(new Request('http://localhost/x'))
+    expect(h.inserted?.knp).toBe('710')
+    h.source = { ...base, knp: '119', services: [{ name: 'Уборка', price: 10, qty: 1, type: 'service' }], profiles: { vat_type: null } }
+    await GET(new Request('http://localhost/x'))
+    expect(h.inserted?.knp).toBe('890')
   })
 
   it('копия переносит договор, банк, телефон клиента, привязку клиента, флаг НДС и срок оплаты', async () => {
@@ -73,10 +84,10 @@ describe('GET /api/cron/recurring: налоговые поля копии', () =
     expect(h.inserted?.due_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 
-  it('до миграции (колонок нет в select *): knp -> null, НДС по профилю', async () => {
+  it('оригинал без колонок КНП и НДС в select *: КНП по позициям, НДС по профилю', async () => {
     h.source = { ...base, profiles: { vat_type: null } }
     await GET(new Request('http://localhost/x'))
-    expect(h.inserted?.knp).toBeNull()
+    expect(h.inserted?.knp).toBe('890')
     expect(h.inserted?.vat_type).toBe('no_vat')
   })
 })

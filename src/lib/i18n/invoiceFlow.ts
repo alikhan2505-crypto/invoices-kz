@@ -1,6 +1,6 @@
 import { ruPlural } from '@/lib/invoiceLimit'
+import { KNP_OPTIONS, type KnpOption } from './knpOptions'
 
-interface KnpOption { value: string; label: string }
 interface StatusChangeOption { status: string; label: string }
 
 export interface InvoiceFlowContent {
@@ -107,6 +107,14 @@ export interface InvoiceFlowContent {
   binLabel: (bin: string) => string
   knpLabel: string
   knpOptions: KnpOption[]
+  /** Пустой пункт списка, когда в счёте и товары, и услуги, а код ещё не выбран. */
+  knpPlaceholder: string
+  /** Подсказка под списком, когда подставлен 890 (только услуги). */
+  knpHintServices: string
+  /** Подсказка, когда в счёте и товары, и услуги. */
+  knpHintMixed: string
+  /** Сообщение при создании счёта, если код не выбран. */
+  knpChooseAlert: string
   addressLabelDashboard: string
   buyerPhonePlaceholderDashboard: string
   contractNumberLabelDashboard: string
@@ -353,11 +361,11 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     quickClientPickLabel: 'Быстрый выбор клиента',
     binLabel: (bin: string) => `БИН: ${bin}`,
     knpLabel: 'КНП (Код назначения платежа)',
-    knpOptions: [
-      { value: '710', label: '710 — Оплата за товар' },
-      { value: '849', label: '849 — Оплата за услуги' },
-      { value: '119', label: '119 — Прочие услуги' },
-    ],
+    knpOptions: KNP_OPTIONS.ru,
+    knpPlaceholder: 'Выберите код',
+    knpHintServices: 'Проверьте код: 890 ставят, когда услуга не подходит под другие коды. Бухгалтерия, консультации, дизайн: 859, IT: 851, стройка: 821.',
+    knpHintMixed: 'В счёте и товары, и услуги: выберите код сами.',
+    knpChooseAlert: 'Выберите код назначения платежа (КНП): в счёте и товары, и услуги.',
     addressLabelDashboard: 'Адрес (необязательно)',
     buyerPhonePlaceholderDashboard: '+7 776 355 5177',
     contractNumberLabelDashboard: '№ договора',
@@ -606,11 +614,12 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     quickClientPickLabel: 'Клиентті жылдам таңдау',
     binLabel: (bin: string) => `БСН: ${bin}`,
     knpLabel: 'КНП (Төлем мақсатының коды)',
-    knpOptions: [
-      { value: '710', label: '710 — Тауар үшін төлем' },
-      { value: '849', label: '849 — Қызметтер үшін төлем' },
-      { value: '119', label: '119 — Басқа да қызметтер' },
-    ],
+    // kk: четыре строки КНП ниже и названия кодов не вычитаны основателем (28.12.2026).
+    knpOptions: KNP_OPTIONS.kk,
+    knpPlaceholder: 'Кодты таңдаңыз',
+    knpHintServices: 'Кодты тексеріңіз: 890 қызмет басқа кодтарға сәйкес келмегенде қойылады. Бухгалтерия, консультация, дизайн: 859, IT: 851, құрылыс: 821.',
+    knpHintMixed: 'Шотта тауар да, қызмет те бар: кодты өзіңіз таңдаңыз.',
+    knpChooseAlert: 'Төлем мақсатының кодын (ТМК) таңдаңыз: шотта тауар да, қызмет те бар.',
     addressLabelDashboard: 'Мекенжай (міндетті емес)',
     buyerPhonePlaceholderDashboard: '+7 776 355 5177',
     contractNumberLabelDashboard: '№ шарт',
@@ -860,11 +869,11 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     quickClientPickLabel: 'Quick client selection',
     binLabel: (bin: string) => `BIN: ${bin}`,
     knpLabel: 'KNP (Payment purpose code)',
-    knpOptions: [
-      { value: '710', label: '710 — Payment for goods' },
-      { value: '849', label: '849 — Payment for services' },
-      { value: '119', label: '119 — Other services' },
-    ],
+    knpOptions: KNP_OPTIONS.en,
+    knpPlaceholder: 'Choose a code',
+    knpHintServices: 'Check the code: 890 is used when the service fits no other code. Accounting, consulting, design: 859, IT: 851, construction: 821.',
+    knpHintMixed: 'The invoice has both goods and services: choose the code yourself.',
+    knpChooseAlert: 'Choose the payment purpose code (KNP): the invoice has both goods and services.',
     addressLabelDashboard: 'Address (optional)',
     buyerPhonePlaceholderDashboard: '+7 776 355 5177',
     contractNumberLabelDashboard: 'Contract No.',

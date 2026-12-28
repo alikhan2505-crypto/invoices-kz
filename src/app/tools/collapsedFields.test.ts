@@ -18,7 +18,7 @@ const schetMin: SchetForm = {
   companyName: 'ИП Иванов', binIin: '890525350143', address: '', director: '', phone: '', email: '',
   bankBik: OTHER_BANK, otherBankName: 'Банк', otherBankBik: 'ABCDKZKA', iik: 'KZ' + '0'.repeat(18), kbe: '19',
   clientName: 'ТОО Клиент', clientBin: '040340001997',
-  number: '1', date: '2026-10-29', dueDate: '', vatType: 'no_vat', note: '', rows,
+  number: '1', date: '2026-10-29', dueDate: '', vatType: 'no_vat', knp: '890', note: '', rows,
 }
 const avrMin: AvrForm = {
   companyName: 'ИП Иванов', binIin: '890525350143', address: '', director: '', phone: '', email: '',

@@ -56,6 +56,9 @@ export interface SchetDict {
   dueDateLabel: string
   vatLabel: string
   vatOptions: { no_vat: string; vat_16: string; vat_0: string }
+  /** Код назначения платежа (КНП): подпись и подсказка «проверьте код» (решение основателя 28.12.2026). */
+  knpLabel: string
+  knpHint: string
   itemPlaceholder: (n: number) => string
   qtyPlaceholder: string
   pricePlaceholder: string
@@ -149,6 +152,8 @@ export const schetDict: Record<ToolLang, SchetDict> = {
     dueDateLabel: 'Оплатить до',
     vatLabel: 'НДС',
     vatOptions: { no_vat: 'Без НДС', vat_16: 'С НДС 16%', vat_0: 'НДС 0%' },
+    knpLabel: 'Код назначения платежа (КНП)',
+    knpHint: 'Проверьте код: товары 710; бухгалтерия, консультации, дизайн 859; IT 851; стройка 821; 890, если услуга не подходит под другие коды.',
     itemPlaceholder: n => `Товар или услуга ${n}`,
     qtyPlaceholder: 'Кол-во',
     pricePlaceholder: 'Цена, ₸',
@@ -257,6 +262,9 @@ export const schetDict: Record<ToolLang, SchetDict> = {
     dueDateLabel: 'Төлеу мерзімі',
     vatLabel: 'ҚҚС',
     vatOptions: { no_vat: 'ҚҚС-сыз', vat_16: 'ҚҚС 16% қоса алғанда', vat_0: 'ҚҚС 0%' },
+    // kk: knpLabel и knpHint не вычитаны основателем (28.12.2026).
+    knpLabel: 'Төлем мақсатының коды (ТМК)',
+    knpHint: 'Кодты тексеріңіз: тауарлар 710; бухгалтерия, консультация, дизайн 859; IT 851; құрылыс 821; қызмет басқа кодтарға сәйкес келмесе 890.',
     itemPlaceholder: n => `Тауар немесе қызмет ${n}`,
     qtyPlaceholder: 'Саны',
     pricePlaceholder: 'Бағасы, ₸',
@@ -365,6 +373,8 @@ export const schetDict: Record<ToolLang, SchetDict> = {
     dueDateLabel: 'Due date',
     vatLabel: 'VAT',
     vatOptions: { no_vat: 'No VAT', vat_16: 'VAT 16% included', vat_0: 'VAT 0%' },
+    knpLabel: 'Payment purpose code (KNP)',
+    knpHint: 'Check the code: goods 710; accounting, consulting, design 859; IT 851; construction 821; 890 if the service fits no other code.',
     itemPlaceholder: n => `Product or service ${n}`,
     qtyPlaceholder: 'Qty',
     pricePlaceholder: 'Price, ₸',

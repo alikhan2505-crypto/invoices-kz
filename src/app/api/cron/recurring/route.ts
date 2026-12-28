@@ -4,7 +4,7 @@ import { Resend } from 'resend'
 import { isCronAuthorized } from '@/lib/cronAuth'
 import { getActivePlan } from '@/lib/plan'
 import { escapeHtml } from '@/lib/htmlEscape'
-import { resolveInvoiceVatType } from '@/lib/invoiceTax'
+import { resolveInvoiceVatType, knpForNewInvoice } from '@/lib/invoiceTax'
 import { currentPeriodStart, shouldSkipRecurringOwner } from '@/lib/recurringGuard'
 import { recurringCopyFields } from '@/lib/recurringCopy'
 
@@ -97,7 +97,8 @@ export async function GET(request: Request) {
         note: inv.note,
         // КНП и режим НДС копируются из оригинала; у старого оригинала их нет —
         // берём текущий режим НДС продавца (как раньше считалось при просмотре).
-        knp: inv.knp ?? null,
+        // КНП 849/119 и пустой в копию не идут: код по позициям (решение 28.12).
+        knp: knpForNewInvoice(inv.knp, inv.services),
         vat_type: resolveInvoiceVatType(inv, inv.profiles),
         recurring_active: false, // копия не повторяется
         recurring_parent_id: inv.id,

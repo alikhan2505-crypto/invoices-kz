@@ -113,6 +113,19 @@ describe('generateInvoicePDF — экранирование', () => {
     expect(html).not.toContain('onerror="alert')
   })
 
+  // Решение основателя 28.12: КНП 849 (его нет в таблице Нацбанка) в новые
+  // документы не подставляется. Без явного кода печатается 890 «прочие услуги».
+  it('without a KNP prints 890, never 849', async () => {
+    const html = await generateInvoicePDF({ ...base, knp: undefined })
+    expect(html).toContain('<b>Код назначения платежа</b><br>890')
+    expect(html).not.toContain('849')
+  })
+
+  it('prints the stored KNP as is (old invoices keep their 849)', async () => {
+    expect(await generateInvoicePDF({ ...base, knp: '710' })).toContain('<b>Код назначения платежа</b><br>710')
+    expect(await generateInvoicePDF({ ...base, knp: '849' })).toContain('<b>Код назначения платежа</b><br>849')
+  })
+
   it('renders normal Russian text unchanged', async () => {
     const html = await generateInvoicePDF(base)
     expect(html).toContain('<div class="title">Счет на оплату №СЧ-42 от 14.10.2026</div>')

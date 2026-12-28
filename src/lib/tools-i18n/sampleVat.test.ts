@@ -67,7 +67,7 @@ describe('образец и настоящий документ совпадаю
         autoPrint: false, number: schet.SAMPLE_NUMBER, date: schet.SAMPLE_DATE, clientName: schet.SAMPLE_BUYER.name, clientBin: schet.SAMPLE_BUYER.bin,
         clientEmail: '', services: schetRows(schet.SAMPLE_ROWS), total: schet.SAMPLE_TOTAL, vatType: vat,
         profile: { company_name: e.name, bin_iin: e.bin, address: e.address, director_name: e.director },
-        bank: { bank_name: e.bankName, iik: e.iik, bik: e.bik, kbe: e.kbe }, showWatermark: true,
+        bank: { bank_name: e.bankName, iik: e.iik, bik: e.bik, kbe: e.kbe }, knp: e.knp, showWatermark: true,
       } as Parameters<typeof generateInvoicePDF>[0])
       const doc = schet.buildSchetSampleDoc(vat)
       expectDocInside(doc, real, `schet ${vat}`)
