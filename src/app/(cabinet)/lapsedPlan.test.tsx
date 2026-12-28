@@ -152,6 +152,28 @@ describe('/upgrade', () => {
     expect(host.querySelector('#plan-basic')!.textContent).toContain('Продлить на месяц')
     expect(host.querySelector('#plan-pro')!.textContent).toContain('Подключить за')
   })
+  it.each([
+    ['бонус', 'bonus_expires_at', 'Сейчас Базовый открыт по бонусу до 01.01.2099'],
+    ['пробный', 'trial_expires_at', 'Сейчас Базовый открыт на пробный период до 01.01.2099'],
+  ] as const)('Базовый закончился, но идёт %s: плашка это говорит, «Продлить» ставит фокус на кнопку', async (_n, column, line) => {
+    await open(Upgrade, { ...LAPSED, plan: 'basic', [column]: '2099-01-01T06:00:00' })
+    const basic = host.querySelector('#plan-basic')!
+    expect(basic.textContent).toContain('Активен')
+    const notice = host.querySelector('[role="status"]')!
+    expect(notice.textContent).toContain('Базовый тариф истёк 01.11.2026')
+    expect(notice.textContent).toContain(line)
+    await click(notice.querySelector('button')!)
+    expect(document.activeElement?.id).toBe('renew-basic')
+    expect(basic.contains(document.activeElement)).toBe(true)
+  })
+  it('Про закончился и идёт бонус: плашка говорит и про Базовый по бонусу', async () => {
+    await open(Upgrade, { ...LAPSED, bonus_expires_at: '2099-01-01T06:00:00' })
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Про истёк 01.11.2026. Сейчас Базовый открыт по бонусу до 01.01.2099.')
+  })
+  it('Бонуса нет: в плашке только дата окончания', async () => {
+    await open(Upgrade, { ...LAPSED, bonus_expires_at: '2026-11-15T06:00:00' })
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('Про истёк 01.11.2026Продлить')
+  })
   it('Бесплатный: плашки нет, обе кнопки «Подключить»', async () => {
     await open(Upgrade, FREE)
     expect(text()).not.toContain('истёк')

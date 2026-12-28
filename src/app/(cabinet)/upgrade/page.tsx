@@ -1166,7 +1166,7 @@ export default function Upgrade() {
                 {plan === 'basic' && (
                   <div>
                     <div className="text-center text-sm py-1 mb-1" style={{ color: 'var(--nav-success)' }}>{t.activeLabel}</div>
-                    <RenewButton planName={t.basicPlanName} amount={PLAN_PRICES.basic[period]} planKey="basic" />
+                    <RenewButton planName={t.basicPlanName} amount={PLAN_PRICES.basic[period]} planKey="basic" id="renew-basic" />
                   </div>
                 )}
                 {plan === 'pro' && <div className="text-center text-sm py-2" style={{ color: 'var(--nav-text-muted)' }}>{t.higherPlanNotice}</div>}

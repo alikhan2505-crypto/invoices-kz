@@ -102,10 +102,26 @@ export type LapsedNoticeDict = {
   pro: (date: string) => string
   basic: (date: string) => string
   cta: string
+  /** /upgrade: платный кончился, но Базовый ещё открыт бонусом или пробным (№ 43). */
+  basicByBonus: (date: string) => string
+  basicByTrial: (date: string) => string
 }
 
 export const lapsedNoticeDict: Record<Lang, LapsedNoticeDict> = {
-  ru: { pro: (d) => `Про истёк ${d}`, basic: (d) => `Базовый тариф истёк ${d}`, cta: 'Продлить' },
-  kk: { pro: (d) => `Про тарифі ${d} аяқталды`, basic: (d) => `Базалық тариф ${d} аяқталды`, cta: 'Ұзарту' },
-  en: { pro: (d) => `Pro expired on ${d}`, basic: (d) => `Basic plan expired on ${d}`, cta: 'Renew' },
+  ru: {
+    pro: (d) => `Про истёк ${d}`, basic: (d) => `Базовый тариф истёк ${d}`, cta: 'Продлить',
+    basicByBonus: (d) => `Сейчас Базовый открыт по бонусу до ${d}.`,
+    basicByTrial: (d) => `Сейчас Базовый открыт на пробный период до ${d}.`,
+  },
+  kk: {
+    pro: (d) => `Про тарифі ${d} аяқталды`, basic: (d) => `Базалық тариф ${d} аяқталды`, cta: 'Ұзарту',
+    // basicBy* на kk не вычитаны (№ 43).
+    basicByBonus: (d) => `Қазір Базалық тариф бонус бойынша ${d} дейін ашық.`,
+    basicByTrial: (d) => `Қазір Базалық тариф сынақ мерзімінде ${d} дейін ашық.`,
+  },
+  en: {
+    pro: (d) => `Pro expired on ${d}`, basic: (d) => `Basic plan expired on ${d}`, cta: 'Renew',
+    basicByBonus: (d) => `Basic is open until ${d} with your bonus days.`,
+    basicByTrial: (d) => `Basic is open until ${d} on your trial.`,
+  },
 }
