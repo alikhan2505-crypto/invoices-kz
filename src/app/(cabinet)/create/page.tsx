@@ -14,7 +14,7 @@ import { cacheGet, cacheSet } from '@/lib/cache'
 import { getActivePlan } from '@/lib/plan'
 import { almatyMonthStart, invoiceLimitWindow, checkInvoiceLimit, invoicesLeft, isInvoiceLimitError, invoiceLimitFromError } from '@/lib/invoiceLimit'
 import { formatDate, formatDateSafe } from '@/lib/date'
-import { resolveInvoiceVatType, resolveInvoiceKnp, suggestKnp, isOfferedKnp, KNP_SERVICES_DEFAULT } from '@/lib/invoiceTax'
+import { resolveInvoiceVatType, resolveInvoiceKnp, suggestKnp, isOfferedKnp } from '@/lib/invoiceTax'
 import { UNIT_OPTIONS, unitLabel } from '@/lib/i18n/units'
 import { computeDefaultDueDate, todayDateString } from '@/lib/dueDate'
 import { useLanguage } from '@/components/LanguageProvider'
@@ -30,6 +30,7 @@ import PageHeader from '@/components/PageHeader'
 import BinWatchButton from '@/components/BinWatchButton'
 import PageContainer from '@/components/PageContainer'
 import DecimalField from '@/components/DecimalField'
+import KnpField from '@/components/KnpField'
 import ToolRequisitesOffer from '@/components/ToolRequisitesOffer'
 import QuickRequisitesSetup from '@/components/QuickRequisitesSetup'
 
@@ -271,7 +272,6 @@ export default function CreateInvoicePage() {
   // confirms below are awaited -- a bare `if (confirm(...))` would now always
   // be true, since a Promise is truthy.
   const { alert, confirm, dialogElement } = useAppDialog()
-  const KNP_OPTIONS = t.knpOptions
   const reduceMotionRaw = useReducedMotion()
   const reduceMotion = !!reduceMotionRaw
   const [loading, setLoading] = useState(false)
@@ -463,21 +463,8 @@ export default function CreateInvoicePage() {
   // «1» used to pass). A malformed one counts as missing here, so the
   // indicator and the button agree; createInvoice() tells the two cases apart.
   const effectiveKnp = clientKnp || suggestKnp(services) || ''
-  const knpHint = !effectiveKnp ? t.knpHintMixed : effectiveKnp === KNP_SERVICES_DEFAULT ? t.knpHintServices : ''
   // Один и тот же список в обеих раскладках карточки клиента (клиент выбран / вводится).
-  const knpField = (
-    <>
-      <label htmlFor="create-knp" className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.knpLabel}</label>
-      <select id="create-knp" className="w-full rounded-lg px-3 py-2.5 text-sm outline-none transition-colors border border-[color:var(--nav-border)] focus:border-[color:var(--nav-accent)] focus:ring-2 focus:ring-[color:var(--nav-accent-track)]"
-        value={effectiveKnp} onChange={e => setClientKnp(e.target.value)} aria-describedby={knpHint ? 'create-knp-hint' : undefined}>
-        {!effectiveKnp && <option value="" disabled>{t.knpPlaceholder}</option>}
-        {KNP_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-      </select>
-      {knpHint && (
-        <div id="create-knp-hint" className="text-[11px] leading-snug mt-1" style={{ color: !effectiveKnp ? 'var(--nav-warning)' : 'var(--nav-text-muted)' }}>{knpHint}</div>
-      )}
-    </>
-  )
+  const knpField = <KnpField id="create-knp" value={effectiveKnp} onChange={setClientKnp} emptyHint={t.knpHintMixed} />
   const readiness = computeInvoiceReadiness({ clientName, clientBin: /^\d{12}$/.test(clientBin.trim()) ? clientBin : '', services })
 
   // After creation: the success card, and the button inside it that copied

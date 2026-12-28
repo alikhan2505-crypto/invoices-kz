@@ -113,6 +113,10 @@ export interface InvoiceFlowContent {
   knpHintServices: string
   /** Подсказка, когда в счёте и товары, и услуги. */
   knpHintMixed: string
+  /** Правка счёта: сохранённого кода (849) нет в списке. */
+  knpHintStoredUnlisted: (code: string) => string
+  /** Правка счёта: код не записан, печатается printed. */
+  knpHintStoredMissing: (printed: string) => string
   /** Сообщение при создании счёта, если код не выбран. */
   knpChooseAlert: string
   addressLabelDashboard: string
@@ -365,6 +369,8 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     knpPlaceholder: 'Выберите код',
     knpHintServices: 'Проверьте код: 890 ставят, когда услуга не подходит под другие коды. Бухгалтерия, консультации, дизайн: 859, IT: 851, стройка: 821.',
     knpHintMixed: 'В счёте и товары, и услуги: выберите код сами.',
+    knpHintStoredUnlisted: (code: string) => `В счёте стоит код ${code}, его нет в списке кодов для счетов. Выберите подходящий код. Он попадёт в счёт после сохранения.`,
+    knpHintStoredMissing: (printed: string) => `Код в счёте не указан, в документе печатается ${printed}. Выберите подходящий код. Он попадёт в счёт после сохранения.`,
     knpChooseAlert: 'Выберите код назначения платежа (КНП): в счёте и товары, и услуги.',
     addressLabelDashboard: 'Адрес (необязательно)',
     buyerPhonePlaceholderDashboard: '+7 776 355 5177',
@@ -619,6 +625,9 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     knpPlaceholder: 'Кодты таңдаңыз',
     knpHintServices: 'Кодты тексеріңіз: 890 коды қызмет басқа кодтардың ешқайсысына сәйкес келмеген жағдайда қолданылады. Бухгалтерлік, консультациялық және дизайн қызметтері — 859, IT қызметтері — 851, құрылыс қызметтері — 821.',
     knpHintMixed: 'Шотта тауарлар да, қызметтер де бар: кодты өзіңіз таңдаңыз.',
+    // kk не вычитан (№ 43)
+    knpHintStoredUnlisted: (code: string) => `Шотта ${code} коды көрсетілген, ол шоттарға арналған кодтар тізімінде жоқ. Тиісті кодты таңдаңыз. Ол сақтағаннан кейін шотқа жазылады.`,
+    knpHintStoredMissing: (printed: string) => `Шотта код көрсетілмеген, құжатта ${printed} коды басылады. Тиісті кодты таңдаңыз. Ол сақтағаннан кейін шотқа жазылады.`,
     knpChooseAlert: 'Төлем мақсатының кодын (ТМК) таңдаңыз: шотта тауарлар да, қызметтер де бар.',
     addressLabelDashboard: 'Мекенжай (міндетті емес)',
     buyerPhonePlaceholderDashboard: '+7 776 355 5177',
@@ -873,6 +882,8 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     knpPlaceholder: 'Choose a code',
     knpHintServices: 'Check the code: 890 is used when the service fits no other code. Accounting, consulting, design: 859, IT: 851, construction: 821.',
     knpHintMixed: 'The invoice has both goods and services: choose the code yourself.',
+    knpHintStoredUnlisted: (code: string) => `The invoice has code ${code}, which is not on the list of invoice codes. Choose the right code. It goes into the invoice after you save.`,
+    knpHintStoredMissing: (printed: string) => `The invoice has no code, so ${printed} is printed in the document. Choose the right code. It goes into the invoice after you save.`,
     knpChooseAlert: 'Choose the payment purpose code (KNP): the invoice has both goods and services.',
     addressLabelDashboard: 'Address (optional)',
     buyerPhonePlaceholderDashboard: '+7 776 355 5177',

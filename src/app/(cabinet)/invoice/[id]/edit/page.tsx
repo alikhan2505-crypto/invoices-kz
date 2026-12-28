@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
 import { digitsOnly } from '@/lib/kzIdentifiers'
 import { formatDate } from '@/lib/date'
-import { resolveInvoiceVatType } from '@/lib/invoiceTax'
+import { resolveInvoiceVatType, resolveInvoiceKnp, isOfferedKnp } from '@/lib/invoiceTax'
 import { UNIT_OPTIONS, unitLabel } from '@/lib/i18n/units'
 import { useLanguage } from '@/components/LanguageProvider'
 import { deleteLabel } from '@/lib/a11yLabels'
@@ -16,6 +16,7 @@ import { useAppDialog } from '@/components/AppDialog'
 import PageHeader from '@/components/PageHeader'
 import PageContainer from '@/components/PageContainer'
 import DecimalField from '@/components/DecimalField'
+import KnpField from '@/components/KnpField'
 
 
 // Same easing curve used across the redesigned app (see src/app/dashboard/page.tsx) --
@@ -64,6 +65,11 @@ export default function EditInvoice() {
   // Режим НДС, записанный в самом счёте (у старых счетов пусто — тогда по профилю).
   // При сохранении не перезаписывается: правка не меняет налоговые значения выпущенного счёта.
   const [invoiceVatType, setInvoiceVatType] = useState<string | null>(null)
+  // КНП, как он записан в счёте, и код, выбранный в поле. У старых счетов записан 849 или ничего:
+  // поле тогда пустое и просит выбрать, а в базу код уходит, только когда человек его выбрал и
+  // сохранил (решение основателя 28.12.2026: старые счета сами не меняются).
+  const [storedKnp, setStoredKnp] = useState<string | null>(null)
+  const [knp, setKnp] = useState('')
 
   // До тиына: 10.1 * 3 в JS даёт 30.299999999999997, и такая сумма уходила в счёт, запрос Kaspi и сверку с выпиской.
   const total = Math.round(services.reduce((s, i) => s + i.qty * i.price, 0) * 100) / 100
@@ -96,6 +102,8 @@ export default function EditInvoice() {
       setInvoiceNumber(inv.number || '')
       setInvoiceDate(inv.created_at || '')
       setInvoiceVatType(inv.vat_type || null)
+      setStoredKnp(inv.knp || null)
+      setKnp(isOfferedKnp(inv.knp) ? inv.knp : '')
 
       if (inv.services && inv.services.length > 0) {
         setServices(inv.services.map((s: any) => ({ ...s, type: s.type || 'service' })))
@@ -162,6 +170,7 @@ export default function EditInvoice() {
       services,
       amount: total,
       note: note || null,
+      ...(isOfferedKnp(knp) ? { knp } : {}),
     }).eq('id', id)
 
     if (error) { alert(t.errorPrefix(error.message)); setSaving(false); return }
@@ -260,6 +269,10 @@ export default function EditInvoice() {
             <label className="text-xs mb-1 block" style={{ color: 'var(--nav-text-secondary)' }}>{t.dueDateLabel}</label>
             <input type="date" className={inputClass} style={{ color: 'var(--nav-text-primary)' }}
               value={dueDate} onChange={e => setDueDate(e.target.value)} />
+          </div>
+          <div className="mt-3">
+            <KnpField id="edit-knp" value={knp} onChange={setKnp}
+              emptyHint={storedKnp ? t.knpHintStoredUnlisted(storedKnp) : t.knpHintStoredMissing(resolveInvoiceKnp(null))} />
           </div>
         </motion.div>
 
