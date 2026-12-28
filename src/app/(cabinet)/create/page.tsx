@@ -512,8 +512,12 @@ export default function CreateInvoicePage() {
   }, [profile, windowTick, countLimitUsage])
 
   const load = useCallback(async () => {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { router.push('/login'); return }
+    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    if (!user) {
+      // Обрыв связи при возврате на вкладку это не выход: увести на вход значит потерять заполненную форму.
+      if (isSignedOut(userError)) router.push('/login')
+      return
+    }
 
     const cachedProfile = cacheGet('profile_' + user.id)
     if (cachedProfile) setProfile(cachedProfile)

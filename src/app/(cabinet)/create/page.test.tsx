@@ -194,6 +194,31 @@ describe('Связь пропала до создания счёта (ревью
   })
 })
 
+describe('Возврат на вкладку без связи', () => {
+  const back = async (error: unknown) => {
+    await open()
+    await fill()
+    h.userReplies = [{ data: { user: null }, error }]
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await tick()
+  }
+  it('связь пропала: остаёмся на странице, форма цела', async () => {
+    await back(new AuthRetryableFetchError('Failed to fetch', 0))
+    expect(h.push).not.toHaveBeenCalled()
+    expect(host.querySelector<HTMLInputElement>('#create-client-name')!.value).toBe('ТОО «Клиент»')
+    await click(submit())
+    await tick()
+    expect(invoices()).toHaveLength(1)
+  })
+  it.each([
+    ['гость', new AuthSessionMissingError()],
+    ['вход истёк', new AuthApiError('invalid JWT', 403, 'bad_jwt')],
+  ])('%s: уводим на вход', async (_n, error) => {
+    await back(error)
+    expect(h.push).toHaveBeenCalledWith('/login')
+  })
+})
+
 describe('Реквизиты проверяем по ответу сервера, а не по пустому профилю', () => {
   const failed = { data: null, error: { message: 'TypeError: Failed to fetch' } }
   const GO = 'Сначала заполните реквизиты компании'
