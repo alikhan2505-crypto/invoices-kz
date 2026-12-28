@@ -6,6 +6,7 @@ import { loadAgentSalonInfo } from '@/lib/aiAgent/salonContext'
 import { servicePriceMap } from '@/lib/salonCrm/price'
 import { salonSelfServeAvailableFor } from '@/lib/salonSelfServe/gate'
 import { loadJourneyFacts, plannerHint, type PlannerHint } from '@/lib/salonSelfServe/journey'
+import { manualBookingPhone, validateManualBooking, type ManualBookingError } from '@/lib/planner/bookingForm'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -79,12 +80,20 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     bookings: bookings || [],
+    // Услуги салона для выпадающего списка формы записи (замечание основателя 28.12).
+    services: salonInfo?.services || [],
     masters: salonInfo?.masters || [],
     masterCategories: salonInfo?.masterCategories || [],
     crmLinked,
     servicePrices: crmLinked ? servicePriceMap((site?.salon as { services?: unknown } | null)?.services) : {},
     nextStep,
   })
+}
+
+const MANUAL_BOOKING_ERRORS: Record<ManualBookingError, string> = {
+  unknown_service: 'Выберите услугу из списка салона',
+  unknown_master: 'Выберите мастера из списка салона',
+  master_not_for_service: 'Этот мастер не делает выбранную услугу',
 }
 
 // POST: manual booking entry (source: 'manual') -- the form the founder
@@ -102,12 +111,23 @@ export async function POST(req: NextRequest) {
   const serviceName = typeof body?.serviceName === 'string' ? body.serviceName.trim().slice(0, 200) : ''
   const masterName = typeof body?.masterName === 'string' && body.masterName.trim() ? body.masterName.trim().slice(0, 100) : null
   const clientName = typeof body?.clientName === 'string' && body.clientName.trim() ? body.clientName.trim().slice(0, 200) : null
-  const clientPhone = typeof body?.clientPhone === 'string' && body.clientPhone.trim() ? body.clientPhone.trim().slice(0, 40) : null
+  const rawPhone = typeof body?.clientPhone === 'string' ? body.clientPhone.slice(0, 40) : ''
   const date = typeof body?.date === 'string' ? body.date.trim() : ''
   const time = typeof body?.time === 'string' ? body.time.trim() : ''
   const durationMinutes = Number.isInteger(body?.durationMinutes) && body.durationMinutes > 0 ? body.durationMinutes : null
 
   if (!serviceName) return NextResponse.json({ error: 'Укажите услугу' }, { status: 400 })
+  // Телефон 8XXXXXXXXXX сохраняется как +7XXXXXXXXXX (замечание основателя 28.12).
+  const phone = manualBookingPhone(rawPhone)
+  if ('error' in phone) return NextResponse.json({ error: 'Телефон: 10 цифр после +7' }, { status: 400 })
+  const clientPhone = phone.phone
+  // Услуга и мастер только из списка салона, мастер только тот, кто делает услугу. Раньше оба поля
+  // были свободным текстом, и в расписание попадали мастера, которых в салоне нет.
+  const salonInfo = await loadAgentSalonInfo(supabase, session.siteId)
+  if (salonInfo) {
+    const bad = validateManualBooking(salonInfo, serviceName, masterName)
+    if (bad) return NextResponse.json({ error: MANUAL_BOOKING_ERRORS[bad] }, { status: 400 })
+  }
   const startsAt = resolveKzDateTime(date, time)
   if (!startsAt) return NextResponse.json({ error: 'Некорректные дата или время' }, { status: 400 })
 
