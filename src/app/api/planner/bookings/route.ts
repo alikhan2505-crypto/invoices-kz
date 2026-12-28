@@ -94,6 +94,8 @@ const MANUAL_BOOKING_ERRORS: Record<ManualBookingError, string> = {
   unknown_service: 'Выберите услугу из списка салона',
   unknown_master: 'Выберите мастера из списка салона',
   master_not_for_service: 'Этот мастер не делает выбранную услугу',
+  master_required: 'Выберите мастера',
+  service_without_masters: 'Эту услугу пока не делает ни один мастер. Отметьте мастеров в настройках салона.',
 }
 
 // POST: manual booking entry (source: 'manual') -- the form the founder
@@ -126,7 +128,8 @@ export async function POST(req: NextRequest) {
   const salonInfo = await loadAgentSalonInfo(supabase, session.siteId)
   if (salonInfo) {
     const bad = validateManualBooking(salonInfo, serviceName, masterName)
-    if (bad) return NextResponse.json({ error: MANUAL_BOOKING_ERRORS[bad] }, { status: 400 })
+    // code: форма показывает по нему свою строку на языке планировщика (ru/kk).
+    if (bad) return NextResponse.json({ error: MANUAL_BOOKING_ERRORS[bad], code: bad }, { status: 400 })
   }
   const startsAt = resolveKzDateTime(date, time)
   if (!startsAt) return NextResponse.json({ error: 'Некорректные дата или время' }, { status: 400 })

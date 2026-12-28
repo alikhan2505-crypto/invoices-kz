@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   mastersForService,
   validateManualBooking,
+  bookableServices,
+  masterAfterServiceChange,
   plannerPhoneInput,
   manualBookingPhone,
   storedSalonPhone,
@@ -46,8 +48,22 @@ describe('validateManualBooking (сервер не принимает услуг
   it('услуга и мастер из списка: ок', () => {
     expect(validateManualBooking(roster, 'Маникюр', 'Лариса')).toBeNull()
   })
-  it('без мастера: ок', () => {
-    expect(validateManualBooking(roster, 'Педикюр', null)).toBeNull()
+  it('без мастера, когда у салона есть мастера: отказ (решение основателя 28.12, мастер обязателен)', () => {
+    expect(validateManualBooking(roster, 'Маникюр', null)).toBe('master_required')
+  })
+  it('услуга, которую не делает ни один мастер, без мастера: отказ', () => {
+    expect(validateManualBooking(roster, 'Педикюр', null)).toBe('service_without_masters')
+  })
+  it('услуга без мастеров с мастером салона: отказ master_not_for_service', () => {
+    expect(validateManualBooking(roster, 'Педикюр', 'Лариса')).toBe('master_not_for_service')
+  })
+  it('салон без списка мастеров: запись без мастера принимается, как раньше', () => {
+    expect(validateManualBooking({ services: ['Маникюр'], masters: [], masterCategories: [] }, 'Маникюр', null)).toBeNull()
+  })
+  it('салон админа (категории не по услугам) с мастерами: без мастера отказ, любой мастер салона ок', () => {
+    const admin = { services: ['Маникюр классический'], masters: ['Айгерим', 'Нурлан'], masterCategories: [{ name: 'Ногти', masters: ['Айгерим'] }] }
+    expect(validateManualBooking(admin, 'Маникюр классический', null)).toBe('master_required')
+    expect(validateManualBooking(admin, 'Маникюр классический', 'Нурлан')).toBeNull()
   })
   it('услуга не из списка салона (вписана руками): отказ', () => {
     expect(validateManualBooking(roster, 'Дете линг', null)).toBe('unknown_service')
@@ -63,6 +79,44 @@ describe('validateManualBooking (сервер не принимает услуг
   })
   it('регистр и пробелы в названии услуги не важны', () => {
     expect(validateManualBooking(roster, 'маникюр', 'Лариса')).toBeNull()
+  })
+})
+
+describe('bookableServices (в форме записи только услуги, у которых есть мастер)', () => {
+  it('салон основателя: «Женская стрижка» без мастера скрыта, остальные в порядке салона', () => {
+    const founder = {
+      services: ['Маникюр', 'Женская стрижка', 'Окрашивание'],
+      masters: ['Лариса', 'Павел'],
+      masterCategories: [{ name: 'Маникюр', masters: ['Лариса'] }, { name: 'Окрашивание', masters: ['Лариса', 'Павел'] }],
+    }
+    expect(bookableServices(founder)).toEqual({ services: ['Маникюр', 'Окрашивание'], hidden: ['Женская стрижка'] })
+  })
+  it('тестовый салон: скрыт только Педикюр', () => {
+    expect(bookableServices(roster)).toEqual({
+      services: ['Маникюр', 'Маникюр с покрытием', 'Женская стрижка', 'Окрашивание', 'Укладка'],
+      hidden: ['Педикюр'],
+    })
+  })
+  it('салон без мастеров: все услуги, ничего не скрыто', () => {
+    expect(bookableServices({ services: ['Маникюр', 'Педикюр'], masters: [], masterCategories: [] }))
+      .toEqual({ services: ['Маникюр', 'Педикюр'], hidden: [] })
+  })
+  it('салон админа (категории не по услугам): все услуги, ничего не скрыто', () => {
+    const admin = { services: ['Маникюр классический', 'Педикюр'], masters: ['Айгерим'], masterCategories: [{ name: 'Ногти', masters: ['Айгерим'] }] }
+    expect(bookableServices(admin)).toEqual({ services: ['Маникюр классический', 'Педикюр'], hidden: [] })
+  })
+})
+
+describe('masterAfterServiceChange (мастер при выборе услуги)', () => {
+  it('услугу делает один мастер: подставляется сразу', () => {
+    expect(masterAfterServiceChange(roster, 'Маникюр', '')).toBe('Лариса')
+    expect(masterAfterServiceChange(roster, 'Укладка', 'Лариса')).toBe('Павел')
+  })
+  it('несколько мастеров: прежний выбор остаётся, если он делает услугу', () => {
+    expect(masterAfterServiceChange(roster, 'Окрашивание', 'Павел')).toBe('Павел')
+  })
+  it('несколько мастеров и выбора не было: пусто, мастера выбирают руками', () => {
+    expect(masterAfterServiceChange(roster, 'Окрашивание', '')).toBe('')
   })
 })
 

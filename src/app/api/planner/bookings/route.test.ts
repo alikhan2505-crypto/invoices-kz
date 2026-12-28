@@ -83,6 +83,27 @@ describe('POST /api/planner/bookings: услуга и мастер из спис
   it('мастер салона, который не делает эту услугу: 400', async () => {
     expect((await post({ ...base, masterName: 'Павел' })).status).toBe(400)
   })
+  it('без мастера, когда у салона есть мастера: 400 master_required, записи нет', async () => {
+    const r = await post({ ...base, masterName: null })
+    expect(r.status).toBe(400)
+    expect(r.json.code).toBe('master_required')
+    expect(fake.tables.salon_bookings).toHaveLength(0)
+  })
+  it('услуга, которую не делает ни один мастер: 400 и без мастера, и с мастером', async () => {
+    const none = await post({ ...base, serviceName: 'Педикюр', masterName: null })
+    expect(none.status).toBe(400)
+    expect(none.json.code).toBe('service_without_masters')
+    const withMaster = await post({ ...base, serviceName: 'Педикюр', masterName: 'Лариса' })
+    expect(withMaster.status).toBe(400)
+    expect(withMaster.json.code).toBe('master_not_for_service')
+    expect(fake.tables.salon_bookings).toHaveLength(0)
+  })
+  it('салон без списка мастеров: запись без мастера создаётся, как раньше', async () => {
+    h.salonInfo = { services: ['Маникюр'], masters: [], masterCategories: [] }
+    const r = await post({ ...base, masterName: null })
+    expect(r.status).toBe(200)
+    expect(fake.tables.salon_bookings[0]).toMatchObject({ service_name: 'Маникюр', master_name: null })
+  })
   it('неполный телефон: 400', async () => {
     expect((await post({ ...base, clientPhone: '+7 775 21' })).status).toBe(400)
   })

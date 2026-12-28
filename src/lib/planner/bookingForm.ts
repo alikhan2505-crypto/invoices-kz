@@ -38,12 +38,45 @@ export function mastersForService(r: SalonRoster, serviceName: string): string[]
   return inRosterOrder(r, r.masterCategories.filter((c) => norm(c.name) === key).flatMap((c) => c.masters))
 }
 
-export type ManualBookingError = 'unknown_service' | 'unknown_master' | 'master_not_for_service'
+/**
+ * Услуги для формы записи (решение основателя 28.12): если категории салона это «услуга → мастера»
+ * и мастера заведены, в списке только услуги, у которых есть хотя бы один мастер; остальные в hidden,
+ * чтобы форма назвала их. Салон без мастеров и салон админа видят все услуги, как раньше.
+ */
+export function bookableServices(r: SalonRoster): { services: string[]; hidden: string[] } {
+  if (r.masters.length === 0 || !categoriesAreServices(r)) return { services: [...r.services], hidden: [] }
+  const services: string[] = []
+  const hidden: string[] = []
+  for (const s of r.services) (mastersForService(r, s).length > 0 ? services : hidden).push(s)
+  return { services, hidden }
+}
 
-/** Сервер не принимает услугу и мастера мимо списка салона; салон без списков принимает как есть. */
+/** Мастер после выбора услуги: один мастер подставляется сразу, прежний выбор остаётся, если он делает услугу. */
+export function masterAfterServiceChange(r: SalonRoster, serviceName: string, prev: string): string {
+  const options = mastersForService(r, serviceName)
+  if (options.length === 1) return options[0]
+  return options.includes(prev) ? prev : ''
+}
+
+export type ManualBookingError =
+  | 'unknown_service'
+  | 'unknown_master'
+  | 'master_not_for_service'
+  | 'master_required'
+  | 'service_without_masters'
+
+/**
+ * Сервер не принимает услугу и мастера мимо списка салона; салон без списков принимает как есть.
+ * Мастер обязателен, если у салона есть мастера (решение основателя 28.12). Колонка «Без мастера»
+ * в таблице дня остаётся для записей ИИ-агента и старых записей: эта проверка только для ручной записи.
+ */
 export function validateManualBooking(r: SalonRoster, serviceName: string, masterName: string | null): ManualBookingError | null {
   if (r.services.length > 0 && !r.services.some((s) => norm(s) === norm(serviceName))) return 'unknown_service'
-  if (!masterName) return null
+  if (!masterName) {
+    if (r.masters.length === 0) return null
+    if (categoriesAreServices(r) && mastersForService(r, serviceName).length === 0) return 'service_without_masters'
+    return 'master_required'
+  }
   if (r.masters.length > 0 && !r.masters.includes(masterName)) return 'unknown_master'
   if (categoriesAreServices(r) && !mastersForService(r, serviceName).includes(masterName)) return 'master_not_for_service'
   return null

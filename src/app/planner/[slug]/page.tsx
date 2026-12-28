@@ -7,6 +7,7 @@ import { serviceKey } from '@/lib/salonCrm/price'
 import { supabase } from '@/lib/supabase'
 import {
   buildDayColumns, defaultBookingTime, mastersForService, plannerPhoneInput, manualBookingPhone, type SalonRoster,
+  bookableServices, masterAfterServiceChange,
 } from '@/lib/planner/bookingForm'
 import './planner-form.css'
 
@@ -94,8 +95,11 @@ const STRINGS = {
     serviceLabel: 'Услуга',
     chooseService: 'Выберите услугу',
     masterLabel: 'Мастер',
-    anyMaster: 'Без мастера',
+    chooseMaster: 'Выберите мастера',
+    masterRequired: 'Выберите мастера, чтобы добавить запись.',
     noMasterForService: 'Эту услугу пока не делает ни один мастер. Отметьте мастеров в настройках салона.',
+    hiddenServices: 'Без мастера скрыты: {list}. Отметьте мастеров в настройках салона.',
+    noServicesWithMasters: 'Ни у одной услуги пока нет мастера. Отметьте в настройках салона, кто какие услуги делает.',
     dateLabel: 'Дата',
     timeLabel: 'Время',
     phoneIncomplete: 'Номер телефона: 10 цифр после +7',
@@ -184,8 +188,12 @@ const STRINGS = {
     // kk: 28.12 жаңа жолдар, вычитка основателя әлі жоқ (непроверено).
     chooseService: 'Қызметті таңдаңыз',
     masterLabel: 'Шебер',
-    anyMaster: 'Шебер көрсетілмеген',
     noMasterForService: 'Бұл қызметті әзірге бірде-бір шебер орындамайды. Шеберлерді салон баптауларында белгілеңіз.',
+    // kk: 28.12 кешкі жаңа жолдар, вычитка основателя әлі жоқ (непроверено).
+    chooseMaster: 'Шеберді таңдаңыз',
+    masterRequired: 'Жазылу қосу үшін шеберді таңдаңыз.',
+    hiddenServices: 'Шебері жоқ қызметтер жасырылды: {list}. Шеберлерді салон баптауларында белгілеңіз.',
+    noServicesWithMasters: 'Әзірге бірде-бір қызметке шебер белгіленбеген. Қай шебер қандай қызмет көрсететінін салон баптауларында белгілеңіз.',
     dateLabel: 'Күні',
     timeLabel: 'Уақыты',
     phoneIncomplete: 'Телефон нөмірі: +7-ден кейін 10 цифр',
@@ -1324,8 +1332,13 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
   // Услуга и мастер из списка салона (замечания 2 и 3). Салон без списка услуг (старые салоны
   // админа) по-прежнему вписывает услугу текстом.
   const hasServiceList = roster.services.length > 0
+  // Только услуги, у которых есть мастер; скрытые называем под списком (решение основателя 28.12).
+  const { services: serviceOptions, hidden: hiddenServices } = bookableServices(roster)
+  // Мастер обязателен, если у салона есть мастера: пункта «Без мастера» больше нет.
+  const masterRequired = roster.masters.length > 0
   const [serviceName, setServiceName] = useState('')
-  const [masterName, setMasterName] = useState('')
+  // Салон без списка услуг и с одним мастером: мастер сразу выбран.
+  const [masterName, setMasterName] = useState(() => (!hasServiceList && roster.masters.length === 1 ? roster.masters[0] : ''))
   const [date, setDate] = useState(initialDate)
   const [time, setTime] = useState(() => defaultBookingTime(initialDate, Date.now()))
   const [clientName, setClientName] = useState('')
@@ -1338,13 +1351,17 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
 
   function chooseService(v: string) {
     setServiceName(v)
-    const options = mastersForService(roster, v)
+    setError(null)
     // Один мастер на услугу: выбираем его сразу; прежний выбор, который эту услугу не делает, сбрасываем.
-    setMasterName(prev => (options.length === 1 ? options[0] : options.includes(prev) ? prev : ''))
+    setMasterName(prev => masterAfterServiceChange(roster, v, prev))
   }
+
+  const missingMaster = masterRequired && !masterName
+  const noBookableServices = hasServiceList && serviceOptions.length === 0
 
   async function save() {
     setError(null)
+    if (missingMaster) { setError(t(lang, 'masterRequired')); return }
     const phone = manualBookingPhone(clientPhone)
     if ('error' in phone) { setError(t(lang, 'phoneIncomplete')); return }
     setSaving(true)
@@ -1355,7 +1372,13 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
     })
     const data = await res.json().catch(() => ({}))
     setSaving(false)
-    if (!res.ok) { setError(data.error || t(lang, 'saveFailed')); return }
+    if (!res.ok) {
+      const localized = data.code === 'master_required' ? t(lang, 'masterRequired')
+        : data.code === 'service_without_masters' ? t(lang, 'noMasterForService')
+        : null
+      setError(localized || data.error || t(lang, 'saveFailed'))
+      return
+    }
     onSaved()
   }
 
@@ -1364,26 +1387,31 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
       <div className="space-y-3">
         <div>
           <label htmlFor="add-service" className={fieldLabelClass}>{t(lang, 'serviceLabel')}</label>
-          {hasServiceList ? (
+          {noBookableServices ? (
+            <p className="text-sm plnr-text-2">{t(lang, 'noServicesWithMasters')}</p>
+          ) : hasServiceList ? (
             <select id="add-service" value={serviceName} onChange={e => chooseService(e.target.value)} className={inputClass}>
               <option value="" disabled>{t(lang, 'chooseService')}</option>
-              {roster.services.map(s => <option key={s} value={s}>{s}</option>)}
+              {serviceOptions.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           ) : (
             <input id="add-service" value={serviceName} onChange={e => setServiceName(e.target.value)} className={inputClass} />
           )}
+          {!noBookableServices && hiddenServices.length > 0 && (
+            <p className="text-xs plnr-text-3 mt-1">{t(lang, 'hiddenServices').replace('{list}', hiddenServices.join(', '))}</p>
+          )}
         </div>
-        {roster.masters.length > 0 && (
+        {masterRequired && !noBookableServices && (
           <div>
             <label htmlFor="add-master" className={fieldLabelClass}>{t(lang, 'masterLabel')}</label>
             <select
               id="add-master"
               value={masterName}
-              onChange={e => setMasterName(e.target.value)}
+              onChange={e => { setMasterName(e.target.value); setError(null) }}
               disabled={hasServiceList && !serviceName}
               className={`${inputClass} disabled:opacity-50`}
             >
-              <option value="">{t(lang, 'anyMaster')}</option>
+              <option value="" disabled>{t(lang, 'chooseMaster')}</option>
               {masterOptions.map(m => <option key={m} value={m}>{m}</option>)}
             </select>
             {noMasterForService && <p className="text-xs plnr-text-3 mt-1">{t(lang, 'noMasterForService')}</p>}
@@ -1409,8 +1437,11 @@ function AddBookingModal({ lang, roster, initialDate, onClose, onSaved }: {
           />
         </div>
         {error && <div role="alert" className="text-sm text-red-400">{error}</div>}
+        {!error && missingMaster && !!serviceName.trim() && masterOptions.length > 0 && (
+          <p className="text-xs plnr-text-3">{t(lang, 'masterRequired')}</p>
+        )}
         <button
-          disabled={saving || !serviceName.trim() || !date || !time}
+          disabled={saving || !serviceName.trim() || !date || !time || missingMaster}
           onClick={save}
           className="w-full min-h-11 plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 text-sm font-medium"
         >
