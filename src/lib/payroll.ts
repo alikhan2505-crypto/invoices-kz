@@ -39,10 +39,18 @@
 // «вверх» (SO_ROUNDING, меняется одной константой). Промежуточные налоговые
 // суммы нарастающим итогом не округляются: ИПН за месяц равен
 // round_half_up(налог(cum) - налог(prior)).
+//
+// Год (задача № 34, 28.12.2026): все суммы, которые зависят от МРП, МЗП и ставки
+// ОПВР, собраны в payrollNorms(year) (нормы из kzNorms.ts). С 2027 года МРП 4 693,
+// МЗП 110 000 (Закон РК от 30.11.2026 № 14-I, ст. 8), ОПВР 4,5% (ЕНПФ). Год не
+// передан: считаем по 2026, константы ниже (BASE_DEDUCTION, CAP_*, RATE_OPVR и др.)
+// остаются значениями 2026 года.
 
 import { MRP_2026, MZP_2026 } from '@/lib/mrp'
+import { NORMS_YEARS, normsFor, type NormsYear } from '@/lib/kzNorms'
 
 export { MRP_2026, MZP_2026 }
+export type { NormsYear }
 
 /** Дата сверки с первоисточниками (ISO). Выводится на страницу через formatIsoDate. */
 export const PAYROLL_CHECKED = '2026-10-24'
@@ -96,6 +104,58 @@ export const IPN_PCT_HIGH = 15
 
 /** Верхняя граница ввода начисленной суммы за месяц (9 знаков). */
 export const MAX_GROSS = 999_999_999
+
+/** Суммы и ставки расчёта, которые зависят от года: те же статьи, что у констант 2026 выше. */
+export interface PayrollNorms {
+  year: NormsYear
+  mrp: number
+  mzp: number
+  /** 30 МРП (НК ст. 403). */
+  baseDeduction: number
+  /** 360 МРП (НК ст. 403). */
+  baseDeductionYearCap: number
+  /** 8 500 МРП (НК ст. 363 пп. 1). */
+  ipnThresholdYear: number
+  /** 14 МРП (НК ст. 556 п. 3). */
+  snFloorObject: number
+  cap50: number
+  cap7: number
+  cap20: number
+  cap40: number
+  floor1: number
+  socialDeduction: { readonly disabled12Indefinite: number; readonly disabled12Term: number; readonly disabled3: number }
+  /** Ставка ОПВР года (Соц.К. ст. 251 п. 1): 3,5% в 2026, 4,5% в 2027. */
+  rateOpvr: readonly [number, number]
+  /** 1 МРП (НК ст. 557 п. 3). */
+  snSoleFixed: number
+}
+
+const payrollNormsCache = new Map<NormsYear, PayrollNorms>()
+
+export function payrollNorms(year: NormsYear): PayrollNorms {
+  const hit = payrollNormsCache.get(year)
+  if (hit) return hit
+  const { mrp, mzp, opvrRate } = normsFor(year)
+  const n: PayrollNorms = {
+    year,
+    mrp,
+    mzp,
+    baseDeduction: 30 * mrp,
+    baseDeductionYearCap: 360 * mrp,
+    ipnThresholdYear: 8_500 * mrp,
+    snFloorObject: 14 * mrp,
+    cap50: 50 * mzp,
+    cap7: 7 * mzp,
+    cap20: 20 * mzp,
+    cap40: 40 * mzp,
+    floor1: 1 * mzp,
+    socialDeduction: { disabled12Indefinite: 5_000 * mrp, disabled12Term: 5_000 * mrp, disabled3: 882 * mrp },
+    rateOpvr: opvrRate,
+    snSoleFixed: 1 * mrp,
+  }
+  payrollNormsCache.set(year, n)
+  return n
+}
 
 // ---------------------------------------------------------------------------
 // Типы
@@ -162,6 +222,8 @@ export interface PayrollInput {
    * категорий с инвалидностью игнорируется; тогда monthIndex не используется.
    */
   priorTaxableCum?: number
+  /** Год норм (МРП, МЗП, ОПВР). По умолчанию 2026. */
+  year?: NormsYear
 }
 
 export interface NormalizedPayrollInput {
@@ -174,6 +236,7 @@ export interface NormalizedPayrollInput {
   monthIndex: number
   /** undefined, если ручной ввод не задан или не применим к категории. */
   priorTaxableCum: number | undefined
+  year: NormsYear
 }
 
 export interface PayrollResult {
@@ -254,6 +317,15 @@ export interface ReverseOptions {
   bornBefore1975?: boolean
   monthIndex?: number
   priorTaxableCum?: number
+  /** Год норм. По умолчанию 2026. */
+  year?: NormsYear
+}
+
+/** Настройки подсказок: категория, вычет, год норм. */
+export interface HintOptions {
+  category?: PayrollCategory
+  baseDeduction?: boolean
+  year?: NormsYear
 }
 
 export interface ReverseResult {
@@ -293,8 +365,9 @@ function rate(amount: number, r: readonly [number, number]): number {
 }
 
 /** Налог x 100 нарастающим итогом, точно (НК ст. 363 пп. 1). */
-function tax100(cum: number): number {
-  return IPN_PCT_LOW * Math.min(cum, IPN_THRESHOLD_YEAR) + IPN_PCT_HIGH * Math.max(cum - IPN_THRESHOLD_YEAR, 0)
+function tax100(cum: number, N: PayrollNorms): number {
+  const T = N.ipnThresholdYear
+  return IPN_PCT_LOW * Math.min(cum, T) + IPN_PCT_HIGH * Math.max(cum - T, 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +411,8 @@ function normalize(i: PayrollInput | (ReverseOptions & { gross: number })): Norm
     if (!isNonNegInt(prior) || prior > 1e12) throw new RangeError('payroll: priorTaxableCum must be an integer >= 0')
     if (isDisabled(category)) prior = undefined // ручной ввод запрещён для категорий с инвалидностью
   }
+  const year = i.year ?? 2026
+  if (!NORMS_YEARS.includes(year)) throw new RangeError('payroll: unknown year')
   return {
     gross,
     category,
@@ -347,6 +422,7 @@ function normalize(i: PayrollInput | (ReverseOptions & { gross: number })): Norm
     bornBefore1975: i.bornBefore1975 === true,
     monthIndex,
     priorTaxableCum: prior,
+    year,
   }
 }
 
@@ -355,22 +431,22 @@ function normalize(i: PayrollInput | (ReverseOptions & { gross: number })): Norm
 // ---------------------------------------------------------------------------
 
 /** Взносы работника, от которых зависит база ИПН: ОПВ и ВОСМС (с округлением, как в расчётном листке). */
-function employeeContributions(g: number, category: PayrollCategory) {
+function employeeContributions(g: number, category: PayrollCategory, N: PayrollNorms) {
   const ex = exemptions(category)
-  const opv = ex.opv ? 0 : rate(Math.min(g, CAP_50_MZP), RATE_OPV)
-  const vosms = ex.osms ? 0 : rate(Math.min(g, CAP_20_MZP), RATE_VOSMS)
+  const opv = ex.opv ? 0 : rate(Math.min(g, N.cap50), RATE_OPV)
+  const vosms = ex.osms ? 0 : rate(Math.min(g, N.cap20), RATE_VOSMS)
   return { opv, vosms }
 }
 
 /** Месячная база ИПН до социального вычета: gross - opv - vosms - базовый вычет, не ниже нуля. */
-function monthlyBase(g: number, category: PayrollCategory, baseDeduction: boolean): number {
-  const { opv, vosms } = employeeContributions(g, category)
-  return Math.max(g - opv - vosms - (baseDeduction ? BASE_DEDUCTION : 0), 0)
+function monthlyBase(g: number, category: PayrollCategory, baseDeduction: boolean, N: PayrollNorms): number {
+  const { opv, vosms } = employeeContributions(g, category, N)
+  return Math.max(g - opv - vosms - (baseDeduction ? N.baseDeduction : 0), 0)
 }
 
 /** Облагаемый доход нарастающим итогом через m месяцев одинаковой зарплаты (с социальным вычетом). */
-function cumulativeAfter(m: number, b: number, category: PayrollCategory): number {
-  return isDisabled(category) ? Math.max(m * b - SOCIAL_DEDUCTION[category], 0) : m * b
+function cumulativeAfter(m: number, b: number, category: PayrollCategory, N: PayrollNorms): number {
+  return isDisabled(category) ? Math.max(m * b - N.socialDeduction[category], 0) : m * b
 }
 
 function core(n: NormalizedPayrollInput): PayrollResult {
@@ -379,18 +455,19 @@ function core(n: NormalizedPayrollInput): PayrollResult {
   const ex = exemptions(cat)
   const disabled = isDisabled(cat)
   const idle = g === 0
+  const N = payrollNorms(n.year)
 
   // --- взносы. ОПВ и ВОСМС округляются ДО того, как попадают в базы.
-  const { opv, vosms } = employeeContributions(g, cat)
-  const oosms = ex.osms ? 0 : rate(Math.min(g, CAP_40_MZP), RATE_OOSMS)
-  const opvrBase = Math.min(Math.max(g, FLOOR_1_MZP), CAP_50_MZP)
+  const { opv, vosms } = employeeContributions(g, cat, N)
+  const oosms = ex.osms ? 0 : rate(Math.min(g, N.cap40), RATE_OOSMS)
+  const opvrBase = Math.min(Math.max(g, N.floor1), N.cap50)
   // Соц.К. ст. 248 п. 6 пп. 6: ОПВР не платится за работников, родившихся до 01.01.1975
   // (платится за 1975 г. р. и моложе). Складывается с категорией по «или»: у пенсионера и
   // у инвалида I-II группы бессрочно ОПВР и так ноль. На ОПВ, ВОСМС, ИПН, СО, СН, ООСМС не влияет.
   const opvrExempt = ex.opvr || n.bornBefore1975
-  const opvr = idle || opvrExempt ? 0 : rate(opvrBase, RATE_OPVR)
+  const opvr = idle || opvrExempt ? 0 : rate(opvrBase, N.rateOpvr)
   // Соц.К. ст. 245 п. 1: доход минус ОПВ (ВОСМС не вычитается), от 1 МЗП до 7 МЗП.
-  const soBase = Math.min(Math.max(g - opv, FLOOR_1_MZP), CAP_7_MZP)
+  const soBase = Math.min(Math.max(g - opv, N.floor1), N.cap7)
   const soRaw = soBase * RATE_SO[0]
   const so = idle || ex.so ? 0 : SO_ROUNDING === 'ceil' ? ceilDiv(soRaw, RATE_SO[1]) : roundHalfUp(soRaw, RATE_SO[1])
 
@@ -402,10 +479,10 @@ function core(n: NormalizedPayrollInput): PayrollResult {
   if (n.employerRegime === 'simplified' || idle) {
     sn = 0 // НК ст. 555 п. 2 пп. 1; при нулевой начисленной нет объекта обложения (ст. 556 п. 4)
   } else if (n.employerRegime === 'soleGeneral') {
-    sn = SN_SOLE_FIXED // НК ст. 556 п. 1, п. 4, ст. 557 п. 3, ст. 558 п. 2: 1 МРП на работника, без пола 14 МРП и без зависимости от дохода
+    sn = N.snSoleFixed // НК ст. 556 п. 1, п. 4, ст. 557 п. 3, ст. 558 п. 2: 1 МРП на работника, без пола 14 МРП и без зависимости от дохода
     snFixed = true
-  } else if (!n.hireOrFireMonth && g >= 1 && g <= SN_FLOOR_OBJECT) {
-    snBase = SN_FLOOR_OBJECT // ст. 556 п. 3, ст. 558 п. 1 пп. 2: ОПВ и ВОСМС не вычитаются
+  } else if (!n.hireOrFireMonth && g >= 1 && g <= N.snFloorObject) {
+    snBase = N.snFloorObject // ст. 556 п. 3, ст. 558 п. 1 пп. 2: ОПВ и ВОСМС не вычитаются
     sn = rate(snBase, RATE_SN)
     snFloorApplied = true
   } else {
@@ -414,10 +491,10 @@ function core(n: NormalizedPayrollInput): PayrollResult {
   }
 
   // --- ИПН (НК ст. 401 п. 3, ст. 441: нарастающим итогом, налог(cum) - налог(prior) без промежуточного округления)
-  const dedApplied = n.baseDeduction ? BASE_DEDUCTION : 0
+  const dedApplied = n.baseDeduction ? N.baseDeduction : 0
   const b = Math.max(g - opv - vosms - dedApplied, 0)
   const m = n.monthIndex
-  const L = disabled ? SOCIAL_DEDUCTION[cat] : 0
+  const L = disabled ? N.socialDeduction[cat] : 0
   let priorCum: number
   let cum: number
   let mode: 'equalSalary' | 'manualPrior' = 'equalSalary'
@@ -432,10 +509,11 @@ function core(n: NormalizedPayrollInput): PayrollResult {
     priorCum = (m - 1) * b
     cum = m * b
   }
-  const ipn = roundHalfUp(tax100(cum) - tax100(priorCum), 100)
+  const ipn = roundHalfUp(tax100(cum, N) - tax100(priorCum, N), 100)
   const ipnBase = cum - priorCum
-  const base10 = Math.min(cum, IPN_THRESHOLD_YEAR) - Math.min(priorCum, IPN_THRESHOLD_YEAR)
-  const base15 = Math.max(cum - IPN_THRESHOLD_YEAR, 0) - Math.max(priorCum - IPN_THRESHOLD_YEAR, 0)
+  const T = N.ipnThresholdYear
+  const base10 = Math.min(cum, T) - Math.min(priorCum, T)
+  const base15 = Math.max(cum - T, 0) - Math.max(priorCum - T, 0)
   const socialApplied = disabled ? b - ipnBase : 0
 
   // --- итоги
@@ -448,7 +526,7 @@ function core(n: NormalizedPayrollInput): PayrollResult {
   let thresholdMonth: number | null = null
   if (mode === 'equalSalary') {
     for (let k = 1; k <= 12; k++) {
-      if (cumulativeAfter(k, b, cat) > IPN_THRESHOLD_YEAR) {
+      if (cumulativeAfter(k, b, cat, N) > T) {
         thresholdMonth = k
         break
       }
@@ -456,10 +534,10 @@ function core(n: NormalizedPayrollInput): PayrollResult {
   }
 
   const capped = {
-    opv: !ex.opv && g >= CAP_50_MZP,
-    opvr: !opvrExempt && g >= CAP_50_MZP,
-    vosms: !ex.osms && g >= CAP_20_MZP,
-    oosms: !ex.osms && g >= CAP_40_MZP,
+    opv: !ex.opv && g >= N.cap50,
+    opvr: !opvrExempt && g >= N.cap50,
+    vosms: !ex.osms && g >= N.cap20,
+    oosms: !ex.osms && g >= N.cap40,
   }
 
   // --- предупреждения (SPEC 5.1); w9 и w11 добавляет обратный расчёт
@@ -467,13 +545,13 @@ function core(n: NormalizedPayrollInput): PayrollResult {
   if (!idle) {
     // Ниже МЗП: ОПВР и СО считаются от МЗП. От МЗП до МЗП + ОПВ: начислено выше МЗП,
     // но доход минус ОПВ ниже МЗП, и база СО тоже поднимается до МЗП (Соц.К. ст. 245 п. 1).
-    if ((g < MZP_2026 && (!opvrExempt || !ex.so)) || (!ex.so && g >= MZP_2026 && g - opv < FLOOR_1_MZP)) w.push('w1')
+    if ((g < N.mzp && (!opvrExempt || !ex.so)) || (!ex.so && g >= N.mzp && g - opv < N.floor1)) w.push('w1')
     if (n.baseDeduction && ipn === 0 && g > 0 && !disabled) w.push('w2')
     if (!n.baseDeduction) w.push('w3')
     if (capped.opv || capped.opvr || capped.vosms || capped.oosms) w.push('w4')
-    if (g - opv > CAP_7_MZP && !ex.so) w.push('w5')
-    if (n.employerRegime === 'general' && !n.hireOrFireMonth && g >= 1 && g <= SN_FLOOR_OBJECT) w.push('w6')
-    if (thresholdMonth !== null || (mode === 'manualPrior' && cum > IPN_THRESHOLD_YEAR)) w.push('w7')
+    if (g - opv > N.cap7 && !ex.so) w.push('w5')
+    if (n.employerRegime === 'general' && !n.hireOrFireMonth && g >= 1 && g <= N.snFloorObject) w.push('w6')
+    if (thresholdMonth !== null || (mode === 'manualPrior' && cum > T)) w.push('w7')
     if (cat !== 'standard') w.push('w8')
     if (disabled && (socialApplied > 0 || b * 12 > L)) w.push('w10')
   }
@@ -493,9 +571,9 @@ function core(n: NormalizedPayrollInput): PayrollResult {
     employerCost,
     totalToState,
     bases: {
-      opv: Math.min(g, CAP_50_MZP),
-      vosms: Math.min(g, CAP_20_MZP),
-      oosms: Math.min(g, CAP_40_MZP),
+      opv: Math.min(g, N.cap50),
+      vosms: Math.min(g, N.cap20),
+      oosms: Math.min(g, N.cap40),
       opvr: idle ? 0 : opvrBase,
       so: idle ? 0 : soBase,
       sn: snBase,
@@ -537,14 +615,15 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 function smoothNet(g: number, n: NormalizedPayrollInput): number {
   const cat = n.category
   const ex = exemptions(cat)
-  const opv = ex.opv ? 0 : (RATE_OPV[0] / RATE_OPV[1]) * Math.min(g, CAP_50_MZP)
-  const vos = ex.osms ? 0 : (RATE_VOSMS[0] / RATE_VOSMS[1]) * Math.min(g, CAP_20_MZP)
-  const b = Math.max(g - opv - vos - (n.baseDeduction ? BASE_DEDUCTION : 0), 0)
+  const N = payrollNorms(n.year)
+  const opv = ex.opv ? 0 : (RATE_OPV[0] / RATE_OPV[1]) * Math.min(g, N.cap50)
+  const vos = ex.osms ? 0 : (RATE_VOSMS[0] / RATE_VOSMS[1]) * Math.min(g, N.cap20)
+  const b = Math.max(g - opv - vos - (n.baseDeduction ? N.baseDeduction : 0), 0)
   const m = n.monthIndex
   let pc: number
   let cc: number
   if (isDisabled(cat)) {
-    const L = SOCIAL_DEDUCTION[cat]
+    const L = N.socialDeduction[cat]
     pc = Math.max((m - 1) * b - L, 0)
     cc = Math.max(m * b - L, 0)
   } else if (n.priorTaxableCum !== undefined) {
@@ -554,7 +633,8 @@ function smoothNet(g: number, n: NormalizedPayrollInput): number {
     pc = (m - 1) * b
     cc = m * b
   }
-  const t = (c: number) => 0.1 * Math.min(c, IPN_THRESHOLD_YEAR) + 0.15 * Math.max(c - IPN_THRESHOLD_YEAR, 0)
+  const T = N.ipnThresholdYear
+  const t = (c: number) => 0.1 * Math.min(c, T) + 0.15 * Math.max(c - T, 0)
   return g - opv - vos - (t(cc) - t(pc))
 }
 
@@ -579,13 +659,15 @@ const breakpointCache = new Map<string, number[]>()
  * то есть бисекция по всей оси была бы неверной.
  */
 function smoothBreakpoints(n: NormalizedPayrollInput): number[] {
-  const key = [n.category, n.baseDeduction ? 1 : 0, n.monthIndex, n.priorTaxableCum ?? 'x'].join('|')
+  const key = [n.year, n.category, n.baseDeduction ? 1 : 0, n.monthIndex, n.priorTaxableCum ?? 'x'].join('|')
   const hit = breakpointCache.get(key)
   if (hit) return hit
   const ex = exemptions(n.category)
-  const ded = n.baseDeduction ? BASE_DEDUCTION : 0
+  const N = payrollNorms(n.year)
+  const T = N.ipnThresholdYear
+  const ded = n.baseDeduction ? N.baseDeduction : 0
   const rawB = (g: number) =>
-    g - (ex.opv ? 0 : (RATE_OPV[0] / RATE_OPV[1]) * Math.min(g, CAP_50_MZP)) - (ex.osms ? 0 : (RATE_VOSMS[0] / RATE_VOSMS[1]) * Math.min(g, CAP_20_MZP)) - ded
+    g - (ex.opv ? 0 : (RATE_OPV[0] / RATE_OPV[1]) * Math.min(g, N.cap50)) - (ex.osms ? 0 : (RATE_VOSMS[0] / RATE_VOSMS[1]) * Math.min(g, N.cap20)) - ded
   const gOfB = (x: number) => {
     let lo = 0
     let hi = SMOOTH_UPPER
@@ -599,16 +681,16 @@ function smoothBreakpoints(n: NormalizedPayrollInput): number[] {
   const m = n.monthIndex
   const xs: number[] = [0]
   if (isDisabled(n.category)) {
-    const L = SOCIAL_DEDUCTION[n.category]
-    xs.push(L / m, (IPN_THRESHOLD_YEAR + L) / m)
-    if (m > 1) xs.push(L / (m - 1), (IPN_THRESHOLD_YEAR + L) / (m - 1))
+    const L = N.socialDeduction[n.category]
+    xs.push(L / m, (T + L) / m)
+    if (m > 1) xs.push(L / (m - 1), (T + L) / (m - 1))
   } else if (n.priorTaxableCum !== undefined) {
-    xs.push(Math.max(IPN_THRESHOLD_YEAR - n.priorTaxableCum, 0))
+    xs.push(Math.max(T - n.priorTaxableCum, 0))
   } else {
-    xs.push(IPN_THRESHOLD_YEAR / m)
-    if (m > 1) xs.push(IPN_THRESHOLD_YEAR / (m - 1))
+    xs.push(T / m)
+    if (m > 1) xs.push(T / (m - 1))
   }
-  const pts = new Set<number>([0, SMOOTH_UPPER, CAP_20_MZP, CAP_50_MZP])
+  const pts = new Set<number>([0, SMOOTH_UPPER, N.cap20, N.cap50])
   for (const x of xs) {
     const g = gOfB(x)
     if (Number.isFinite(g) && g > 0 && g < SMOOTH_UPPER) pts.add(g)
@@ -716,10 +798,11 @@ export function firstMonthOverThreshold(input: PayrollInput): number | null {
  * обычного работника с вычетом это 3 585 880 ₸, без вычета 3 441 713 ₸. null, если
  * в пределах ввода недостижимо.
  */
-export function minGrossReachingThreshold(opts: { category?: PayrollCategory; baseDeduction?: boolean } = {}): number | null {
+export function minGrossReachingThreshold(opts: HintOptions = {}): number | null {
   const cat = opts.category ?? 'standard'
   const ded = opts.baseDeduction ?? true
-  const pred = (g: number) => cumulativeAfter(12, monthlyBase(g, cat, ded), cat) > IPN_THRESHOLD_YEAR
+  const N = payrollNorms(opts.year ?? 2026)
+  const pred = (g: number) => cumulativeAfter(12, monthlyBase(g, cat, ded, N), cat, N) > N.ipnThresholdYear
   return smallestSatisfying(pred, 1, MAX_GROSS)
 }
 
@@ -728,23 +811,25 @@ export function minGrossReachingThreshold(opts: { category?: PayrollCategory; ba
  * вычета, до социального) равна нулю. Для обычного работника с вычетом 147 443 ₸.
  * 0, если база положительна уже при 1 ₸ (вычет выключен).
  */
-export function ipnBaseZeroUpTo(opts: { category?: PayrollCategory; baseDeduction?: boolean } = {}): number {
+export function ipnBaseZeroUpTo(opts: HintOptions = {}): number {
   const cat = opts.category ?? 'standard'
   const ded = opts.baseDeduction ?? true
-  const first = smallestSatisfying((g) => monthlyBase(g, cat, ded) > 0, 1, MAX_GROSS)
+  const N = payrollNorms(opts.year ?? 2026)
+  const first = smallestSatisfying((g) => monthlyBase(g, cat, ded, N) > 0, 1, MAX_GROSS)
   if (first === null) return MAX_GROSS
   let best = first - 1
   for (let g = first; g < first + LOCAL_WINDOW && g <= MAX_GROSS; g++) {
-    if (monthlyBase(g, cat, ded) === 0) best = g
+    if (monthlyBase(g, cat, ded, N) === 0) best = g
   }
   return best
 }
 
 /** Наименьшая начисленная, при которой ИПН первого месяца не меньше 1 ₸ (обычный работник; 147 449 ₸ с вычетом). */
-export function firstGrossWithIpn(opts: { category?: PayrollCategory; baseDeduction?: boolean } = {}): number | null {
+export function firstGrossWithIpn(opts: HintOptions = {}): number | null {
   const category = opts.category ?? 'standard'
   const baseDeduction = opts.baseDeduction ?? true
-  return smallestSatisfying((g) => core(normalize({ gross: g, category, baseDeduction })).ipn >= 1, 1, MAX_GROSS)
+  const year = opts.year
+  return smallestSatisfying((g) => core(normalize({ gross: g, category, baseDeduction, year })).ipn >= 1, 1, MAX_GROSS)
 }
 
 const LOCAL_WINDOW = 60

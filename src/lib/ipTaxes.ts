@@ -29,6 +29,12 @@
 // от 661 111 ₸ (661 111 - 66 111 = 595 000), а не от 595 000; на минимальной базе
 // 85 000 оба варианта совпадают (4 250). В варианте «по тексту закона» коридор
 // применяется к заявленному доходу, потолок с 595 000.
+//
+// С 2027 года (задача № 34, 28.12.2026) МЗП и ставка ОПВР берутся по году из
+// kzNorms.ts: МЗП 110 000, ОПВР 4,5%, ВОСМС 7 700, минимум взносов 29 150.
+// Год не передан: считаем по 2026 (прежнее поведение, все старые расчёты целы).
+
+import { ipVosmsMonthly, normsFor, type NormsYear } from './kzNorms'
 
 export const MRP_2026 = 4_325
 export const MZP_2026 = 85_000
@@ -43,6 +49,8 @@ export interface IpTaxInput {
   bornBefore1975: boolean
   /** Ставка упрощёнки в регионе, % (база 4, вилка маслихата 2–6). */
   taxRatePercent: number
+  /** Год норм (МЗП, ОПВР, ВОСМС). По умолчанию 2026. */
+  year?: NormsYear
 }
 
 export interface IpTaxResult {
@@ -83,24 +91,29 @@ export function calculateIpTaxes(input: IpTaxInput): IpTaxResult {
   const income = Math.max(0, input.monthlyIncome || 0)
   const base = Math.max(0, input.contributionBase || 0)
   const rate = clamp(input.taxRatePercent || 4, 0, 100)
+  const year: NormsYear = input.year ?? 2026
+  const norms = normsFor(year)
+  const MZP = norms.mzp
+  const [opvrNum, opvrDen] = norms.opvrRate
 
   const taxMonthly = Math.round(income * rate / 100)
 
   // Если дохода в месяце не было, ОПВ/ОПВР/СО можно не платить — а ВОСМС
   // платится всё равно. При доходе ниже МЗП база подтягивается к МЗП
   // (разрешено и с фактической суммы, но минимальная граница — обычный выбор).
-  const pensionBase = base > 0 ? clamp(base, MZP_2026, 50 * MZP_2026) : 0
+  const pensionBase = base > 0 ? clamp(base, MZP, 50 * MZP) : 0
 
   const opv = Math.round(pensionBase * 0.10)
-  const opvr = input.bornBefore1975 ? 0 : Math.round(pensionBase * 0.035)
-  const vosms = VOSMS_MONTHLY_2026
+  // opvrNum / opvrDen даёт тот же float, что литерал 0.035 (35 / 1000), поэтому 2026 не сдвигается.
+  const opvr = input.bornBefore1975 ? 0 : Math.round(pensionBase * (opvrNum / opvrDen))
+  const vosms = ipVosmsMonthly(year)
 
   // Основной вариант (ГФСС): из заявленного дохода вычитается ОПВ, затем коридор 1-7 МЗП.
-  const soBase = base > 0 ? clamp(base - opv, MZP_2026, 7 * MZP_2026) : 0
+  const soBase = base > 0 ? clamp(base - opv, MZP, 7 * MZP) : 0
   const so = Math.round(soBase * 0.05)
 
   // Второй вариант (буквальный текст ст. 245 п. 2): без вычета ОПВ.
-  const soBaseLaw = base > 0 ? clamp(base, MZP_2026, 7 * MZP_2026) : 0
+  const soBaseLaw = base > 0 ? clamp(base, MZP, 7 * MZP) : 0
   const soLaw = Math.round(soBaseLaw * 0.05)
 
   const contributionsMonthly = opv + opvr + so + vosms
