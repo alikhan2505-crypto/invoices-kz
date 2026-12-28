@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import GuideShell from '../GuideShell'
+import Norms2027Notice from '../Norms2027Notice'
 import { getGuide, guideAlternates, guideMetaTitle } from '@/lib/guides'
 import {
   MRP_2026,
@@ -43,6 +44,7 @@ export default function Page() {
   const checked = formatRuDate(MRP_CHECKED)
   return (
     <GuideShell guide={guide} lang="ru">
+      <Norms2027Notice lang="ru" />
       <p className="lead">
         Короткий ответ: МРП на 2026 год равен <strong>{formatTenge(MRP_2026)}</strong>. Размер установлен статьёй 7
         Закона РК от 8 декабря 2025 года № 239-VIII «О республиканском бюджете на 2026-2028 годы» и действует с

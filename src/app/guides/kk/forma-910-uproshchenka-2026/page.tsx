@@ -2,6 +2,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import GuideShell from '../../GuideShell'
+import Norms2027Notice from '../../Norms2027Notice'
 import { getGuide, guideAlternates, guideMetaTitle } from '@/lib/guides'
 import {
   EXAMPLE_HALF_YEAR_INCOME,
@@ -79,6 +80,7 @@ export default function Page() {
   const rate = `${F910_BASE_RATE_PERCENT}%`
   return (
     <GuideShell guide={guide} lang="kk">
+      <Norms2027Notice lang="kk" variant="forma910" />
       <p className="lead">
         Қысқаша жауап: оңайлатылған декларациядағы ЖК 910.00 нысанын <strong>жарты жылда бір рет</strong> тапсырады,
         15 тамызға және 15 ақпанға дейін, ал {rate} салықты сол айдың 25-іне дейін төлейді. Ең жақын тапсыру: 2026

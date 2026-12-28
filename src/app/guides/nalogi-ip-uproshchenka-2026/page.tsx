@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import GuideShell from '../GuideShell'
+import Norms2027Notice from '../Norms2027Notice'
 import { getGuide, guideAlternates, guideMetaTitle } from '@/lib/guides'
 
 const guide = getGuide('nalogi-ip-uproshchenka-2026')!
@@ -28,6 +29,7 @@ export const metadata: Metadata = {
 export default function Page() {
   return (
     <GuideShell guide={guide} lang="ru">
+      <Norms2027Notice lang="ru" />
       <p className="lead">
         С 1 января 2026 года действует новый Налоговый кодекс (№ 214-VIII от 18.07.2025), и правила для ИП на
         упрощёнке заметно поменялись. Главное: ставка теперь <strong>4%</strong> вместо привычных 3%, лимит
