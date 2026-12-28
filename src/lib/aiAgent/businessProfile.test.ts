@@ -64,6 +64,19 @@ describe('composeDescription / parseDescription', () => {
     const address = 'а'.repeat(FIELD_LIMITS.address)
     expect(parseDescription(`Адрес: ${address}\nТекст`).address).toBe(address)
   })
+  // Одно длинное поле без текста: строку написал мастер, она обязана вернуться в своё поле.
+  const LONG = 'Алматы, Алмалинский район, проспект Абая 150/230, ЖК «Салем», блок 4, вход со двора. Этаж 2, офис 12 А, домофон'
+  it.each([60, 72, 73, 80, 93, 100].flatMap(n => [
+    { ...EMPTY_PROFILE, address: LONG.slice(0, n).trim() },
+    { ...EMPTY_PROFILE, hours: LONG.slice(0, n).trim() },
+    { ...EMPTY_PROFILE, address: LONG.slice(0, n).trim(), hours: LONG.slice(0, n).trim() },
+    { ...EMPTY_PROFILE, phone: '+77763555177', address: LONG.slice(0, n).trim() },
+  ]))('длинные поля без описания возвращаются такими же: %j', (p) => {
+    const d = composeDescription(p)
+    expect(parseDescription(d)).toEqual(p)
+    expect(composeDescription(parseDescription(d))).toBe(d)
+    expect(freeText(d)).toBe('')
+  })
   it('null из базы читается как пустое', () => {
     expect(parseDescription(null)).toEqual(EMPTY_PROFILE)
   })
@@ -74,6 +87,8 @@ describe('withoutHours', () => {
     expect(withoutHours('Телефон: +77763555177\nАдрес: Абая 1\nЧасы работы: 9-18\nМаникюр\n\nПедикюр ')).toBe('Телефон: +77763555177\nАдрес: Абая 1\nМаникюр\n\nПедикюр ')
     expect(withoutHours('Маникюр\nЧасы работы: 9-18')).toBe('Маникюр\nЧасы работы: 9-18')
     expect(withoutHours(null)).toBe('')
+    const long = 'Пн-Пт 10:00-20:00, Сб 11:00-18:00, Вс выходной, перерыв 13:00-14:00'
+    expect(withoutHours(composeDescription({ ...EMPTY_PROFILE, hours: long }))).toBe('')
   })
 })
 

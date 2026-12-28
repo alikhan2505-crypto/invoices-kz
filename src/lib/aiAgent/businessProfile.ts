@@ -34,6 +34,8 @@ const PHONE_LINE = /^(?=.*\d)\+?[\d\s()-]+$/
 
 const fits = (field: ProfileField, value: string) => value.length <= FIELD_LIMITS[field] && (field !== 'phone' || PHONE_LINE.test(value))
 
+const isLongLine = (d: string) => !d.includes('\n') && d.length >= MIN_BUSINESS_DESCRIPTION_CHARS
+
 const oneLine = (v: string) => v.replace(/\s+/g, ' ').trim()
 
 export function composeDescription(p: BusinessProfile): string {
@@ -42,7 +44,10 @@ export function composeDescription(p: BusinessProfile): string {
     .filter(x => x.value)
     .map(x => `${LABELS[x.f]}: ${x.value}`)
   if (lines.length === 0) return p.text
-  return p.text ? `${lines.join('\n')}\n${p.text}` : lines.join('\n')
+  if (p.text) return `${lines.join('\n')}\n${p.text}`
+  // Единственное длинное поле: перенос в конце отличает его от рассказа одной
+  // строкой (parseDescription), иначе поле прочиталось бы свободным текстом.
+  return lines.length === 1 && isLongLine(lines[0]) ? `${lines[0]}\n` : lines.join('\n')
 }
 
 export function parseDescription(description: string | null | undefined): BusinessProfile {
@@ -50,8 +55,9 @@ export function parseDescription(description: string | null | undefined): Busine
   let rest = description || ''
   let from = 0
   // Всё описание одной длинной строкой: это рассказ о бизнесе, начатый с
-  // «Адрес: …», а не адрес. Полем он был бы «описанием пусто».
-  if (!rest.includes('\n') && rest.length >= MIN_BUSINESS_DESCRIPTION_CHARS) return { ...out, text: rest }
+  // «Адрес: …», а не адрес. Полем он был бы «описанием пусто». Длинное поле
+  // composeDescription всегда пишет с переносом, сюда оно не попадает.
+  if (isLongLine(rest)) return { ...out, text: rest }
   while (from < FIELDS.length) {
     const end = rest.indexOf('\n')
     const line = end === -1 ? rest : rest.slice(0, end)

@@ -343,7 +343,7 @@ export default function SetupWizard() {
   async function chooseTemplate(key: TemplateKey) {
     // Ref, а не только state: два быстрых клика в одном кадре создавали два
     // черновика (B1).
-    if (creatingRef.current) return
+    if (creatingRef.current || saving) return
     if (agent && key === template && !(key === 'salon' && salon && !agent.salonLinked)) { goTo(2); return }
     creatingRef.current = true
     setPicking(key)
@@ -578,7 +578,7 @@ export default function SetupWizard() {
 
   async function next() {
     if (step === 2) {
-      if (!agent || !aboutReady || !(await saveAbout(form))) return
+      if (!agent || !aboutReady || saving || creatingRef.current || !(await saveAbout(form))) return
       rememberAboutSaved(agent.id)
       setAbout(prev => ({ ...prev, filled: {} }))
     }
@@ -654,6 +654,8 @@ export default function SetupWizard() {
   async function leaveTo(e: ReactMouseEvent<HTMLAnchorElement>, href: string) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     if (step !== 2 || !agent) return
+    // Идёт привязка салона или сохранение: уход подождёт, иначе запись затрёт запись.
+    if (saving || creatingRef.current) { e.preventDefault(); return }
     // Уходят создавать планировщик или форма скрыта: сохраняем только набранное
     // руками. Подставленное из профиля потом заменят данные салона.
     const f = askPlanner || href === salonNewHref ? typedOnly(about) : form
@@ -661,7 +663,7 @@ export default function SetupWizard() {
       || (kaspiShopConnectionId || null) !== agent.kaspiShopConnectionId
     if (!dirty) return
     e.preventDefault()
-    if (saving || !(await saveAbout(f))) return
+    if (!(await saveAbout(f))) return
     if (href.startsWith('http')) window.location.assign(href)
     else router.push(href)
   }
@@ -670,7 +672,7 @@ export default function SetupWizard() {
 
   const fineTune = agent && (
     <div className="text-sm mt-6 pt-4 text-center" style={{ color: 'var(--nav-text-muted)', borderTop: '1px solid var(--nav-border-soft)' }}>
-      <Link href={fineTuneHref} onClick={e => leaveTo(e, fineTuneHref)} aria-disabled={saving || undefined} className={LINK_CLS} style={{ color: 'var(--nav-accent)' }}>
+      <Link href={fineTuneHref} onClick={e => leaveTo(e, fineTuneHref)} aria-disabled={saving || (step === 2 && picking !== null) || undefined} className={LINK_CLS} style={{ color: 'var(--nav-accent)' }}>
         {s.fineTuneLink} →
       </Link>
       <p>{s.fineTuneText}</p>

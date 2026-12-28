@@ -60,8 +60,10 @@ export default function AboutStep({ headingRef, ...p }: {
   const textStyle = { color: 'var(--nav-text-primary)' }
   // На цветных карточках акцентный цвет не проходит по контрасту (3–4,3 к 1),
   // поэтому ссылка цвета текста и с подчёркиванием.
+  // Привязка и сохранение пишут в одну строку агента: пока идёт одно, другое ждёт.
+  const locked = p.saving || !!p.link?.busy
   const link = (href: string, label: string) => (
-    <a href={href} onClick={e => p.onLeave(e, href)} className={`${LINK_CLS} underline`} style={textStyle}>{label}</a>
+    <a href={href} onClick={e => p.onLeave(e, href)} aria-disabled={locked || undefined} className={`${LINK_CLS} underline`} style={textStyle}>{label}</a>
   )
 
   const heading = (
@@ -119,7 +121,7 @@ export default function AboutStep({ headingRef, ...p }: {
         <div className="rounded-2xl p-4 mb-3" style={{ background: 'var(--nav-accent-soft)' }}>
           <h3 className="text-sm font-semibold" style={textStyle}>{s.linkSalonTitle}</h3>
           <p className="text-sm mt-0.5" style={textStyle}>{s.linkSalonText}</p>
-          <button type="button" onClick={p.link.onLink} disabled={p.link.busy} aria-busy={p.link.busy || undefined} className={`${PRIMARY_BTN} mt-3`} style={PRIMARY_STYLE}>
+          <button type="button" onClick={p.link.onLink} disabled={locked} aria-busy={p.link.busy || undefined} className={`${PRIMARY_BTN} mt-3`} style={PRIMARY_STYLE}>
             {p.link.busy ? s.linkSalonBusy : s.linkSalonButton}
           </button>
           <div role="alert" className="text-sm mt-2 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.link.error ? s.linkSalonError : null}</div>
@@ -205,8 +207,8 @@ export default function AboutStep({ headingRef, ...p }: {
 
       <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.saveError ? s.saveError : null}</div>
       <div className="flex items-center justify-between gap-3 mt-4">
-        <button type="button" onClick={p.onBack} className={SECONDARY_BTN} style={textStyle}>{s.back}</button>
-        <button type="button" onClick={p.onNext} disabled={p.saving || !p.canNext} className={PRIMARY_BTN} style={PRIMARY_STYLE}>
+        <button type="button" onClick={p.onBack} disabled={locked} className={SECONDARY_BTN} style={textStyle}>{s.back}</button>
+        <button type="button" onClick={p.onNext} disabled={locked || !p.canNext} className={PRIMARY_BTN} style={PRIMARY_STYLE}>
           {p.saving ? tf.savingButton : s.next}
         </button>
       </div>
