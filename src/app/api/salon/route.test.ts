@@ -85,6 +85,16 @@ describe('POST /api/salon', () => {
     expect(res.headers.get('set-cookie') ?? '').toMatch(/planner_session=/)
     expect(fake.tables.salon_sites[0]).toMatchObject({ owner_profile_id: 'u1', created_by: 'u1' })
   })
+  it('phone typed with 8 is stored as +7XXXXXXXXXX', async () => {
+    const res = await POST(req('POST', { ...body, phone: '87763555177' }))
+    expect(res.status).toBe(200)
+    expect((fake.tables.salon_sites[0].salon as { phone: string }).phone).toBe('+77763555177')
+  })
+  it('incomplete phone does not block creating the salon', async () => {
+    const res = await POST(req('POST', { ...body, phone: '+7 776 35' }))
+    expect(res.status).toBe(200)
+    expect((fake.tables.salon_sites[0].salon as { phone: string }).phone).toBe('+7 776 35')
+  })
   it('uses the address typed by the user', async () => {
     const res = await POST(req('POST', { ...body, slug: 'My-Salon' }))
     expect(await res.json()).toEqual({ slug: 'my-salon' })
@@ -115,6 +125,12 @@ describe('PATCH /api/salon', () => {
     expect(res.status).toBe(200)
     expect(fake.tables.salon_sites[0]).toMatchObject({ slug: 'kuralova-beauty' })
     expect((fake.tables.salon_sites[0].salon as { name: string }).name).toBe('Новое имя')
+  })
+  it('phone in the form format is stored as +7XXXXXXXXXX', async () => {
+    await POST(req('POST', body))
+    const res = await PATCH(req('PATCH', { ...body, phone: '+7 776 355 51 77' }))
+    expect(res.status).toBe(200)
+    expect((fake.tables.salon_sites[0].salon as { phone: string }).phone).toBe('+77763555177')
   })
   it('bad form: 400', async () => {
     await POST(req('POST', body))

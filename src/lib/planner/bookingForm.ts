@@ -78,6 +78,43 @@ export function manualBookingPhone(raw: string): { phone: string | null } | { er
   return phone ? { phone } : { error: 'bad_phone' }
 }
 
+/**
+ * Полный казахстанский номер «+7XXXXXXXXXX» или null. Строже normalizeKzPhone: лишние цифры не
+ * обрезаются, поэтому чужой номер («+996 555 123 456») не превращается в казахстанский.
+ */
+export function fullKzPhone(raw: string): string | null {
+  const value = raw.trim()
+  let d: string
+  if (value.startsWith('+')) {
+    if (!value.startsWith('+7')) return null
+    d = value.slice(2).replace(/\D/g, '')
+  } else {
+    d = value.replace(/\D/g, '')
+    if (d.length === 11 && (d[0] === '7' || d[0] === '8')) d = d.slice(1)
+  }
+  // Национальные номера Казахстана начинаются с 7: «8 7252 12 34 5» это недонабранный номер, а не «+7 872…».
+  return d.length === 10 && d[0] === '7' ? `+7${d}` : null
+}
+
+/**
+ * Телефон салона при сохранении (POST и PATCH /api/salon): полный номер в любом виде хранится как
+ * «+7XXXXXXXXXX», пустое поле и один префикс «+7» дают пусто. Остальное сохраняется как набрано:
+ * раньше телефон салона не проверялся, и отказ в сохранении из-за него был бы новой строгостью.
+ */
+export function storedSalonPhone(raw: string): string {
+  const full = fullKzPhone(raw)
+  if (full) return full
+  const value = raw.trim()
+  const rest = value.startsWith('+7') ? value.slice(2) : value
+  return rest.replace(/\D/g, '') ? value : ''
+}
+
+/** Поле телефона салона: полный номер показывается как «+7 776 355 51 77», остальное как есть. */
+export function salonPhoneDisplay(raw: string): string {
+  const full = fullKzPhone(raw)
+  return full ? plannerPhoneInput(full) : raw
+}
+
 export type DayColumn = { key: string; label: string; category: string | null }
 
 /**

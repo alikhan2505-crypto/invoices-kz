@@ -4,6 +4,8 @@ import {
   validateManualBooking,
   plannerPhoneInput,
   manualBookingPhone,
+  storedSalonPhone,
+  salonPhoneDisplay,
   buildDayColumns,
   defaultBookingTime,
 } from './bookingForm'
@@ -80,6 +82,53 @@ describe('plannerPhoneInput (замечание 5: первая 8 станови
   it('стёрли всё: пусто', () => {
     expect(plannerPhoneInput('+7')).toBe('')
     expect(plannerPhoneInput('')).toBe('')
+  })
+  // Поле телефона салона в мастере /salon/new и в /salon/settings (замечание основателя 28.12).
+  it('+7 вставкой и уже отформатированный номер не меняются', () => {
+    expect(plannerPhoneInput('+77763555177')).toBe('+7 776 355 51 77')
+    expect(plannerPhoneInput('+7 776 355 51 77')).toBe('+7 776 355 51 77')
+  })
+  it('7XXXXXXXXXX: первая 7 это код страны', () => {
+    expect(plannerPhoneInput('77763555177')).toBe('+7 776 355 51 77')
+  })
+  it('пробелы, скобки и дефисы', () => {
+    expect(plannerPhoneInput('8 (776) 355-51-77')).toBe('+7 776 355 51 77')
+    expect(plannerPhoneInput('+7 (776) 355 51 77')).toBe('+7 776 355 51 77')
+  })
+  it('10 цифр без 8: номер без кода', () => {
+    expect(plannerPhoneInput('7763555177')).toBe('+7 776 355 51 77')
+    let v = ''
+    for (const ch of '7763555177') v = plannerPhoneInput(v + ch)
+    expect(v).toBe('+7 776 355 51 77')
+  })
+})
+
+describe('storedSalonPhone (телефон салона на сервере: старый и новый ввод хранятся одинаково)', () => {
+  it('полный номер в любом виде → +7XXXXXXXXXX', () => {
+    for (const raw of ['87763555177', '+77763555177', '+7 776 355 51 77', '77763555177', '8 (776) 355-51-77', '7763555177', ' +7 (776) 355 51 77 ']) {
+      expect(storedSalonPhone(raw)).toBe('+77763555177')
+    }
+  })
+  it('пусто или один префикс → пусто', () => {
+    expect(storedSalonPhone('')).toBe('')
+    expect(storedSalonPhone('   ')).toBe('')
+    expect(storedSalonPhone('+7 ')).toBe('')
+  })
+  it('не казахстанский полный номер: сохраняется как набран, без отказа', () => {
+    expect(storedSalonPhone(' 8 7252 12 34 5 ')).toBe('8 7252 12 34 5')
+    expect(storedSalonPhone('+996 555 123 456')).toBe('+996 555 123 456')
+  })
+})
+
+describe('salonPhoneDisplay (что видно в поле: сохранённый +7XXXXXXXXXX и номер из профиля)', () => {
+  it('полный номер показывается по группам', () => {
+    expect(salonPhoneDisplay('+77763555177')).toBe('+7 776 355 51 77')
+    expect(salonPhoneDisplay('87763555177')).toBe('+7 776 355 51 77')
+  })
+  it('прочее показывается как есть', () => {
+    expect(salonPhoneDisplay('')).toBe('')
+    expect(salonPhoneDisplay('+7 776 35')).toBe('+7 776 35')
+    expect(salonPhoneDisplay('+996 555 123 456')).toBe('+996 555 123 456')
   })
 })
 

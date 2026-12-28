@@ -2,6 +2,7 @@
 import type { Lang } from '@/components/LanguageProvider'
 import { SALON_SELF_SERVE_TEXT } from '@/lib/i18n/salonSelfServe'
 import { LIMITS, SERVICE_PRESETS, type SalonPresetKey, type WizardInput, type WizardService } from '@/lib/salonSelfServe/wizard'
+import { plannerPhoneInput, salonPhoneDisplay } from '@/lib/planner/bookingForm'
 
 // Поля салона для мастера (по шагу на секцию) и для правки (все секции сразу).
 export type SalonFormSection = 'salon' | 'services' | 'masters'
@@ -79,8 +80,11 @@ export default function SalonForm({
             </div>
             <div>
               <label htmlFor="salon-phone" className={labelCls}>{t.fieldPhone}</label>
-              <input id="salon-phone" className={salonInputCls} value={value.phone} maxLength={LIMITS.phone} inputMode="tel" autoComplete="tel"
-                onChange={(e) => set({ phone: e.target.value })} />
+              {/* Как в форме записи планировщика: 8 в начале сразу становится +7, номер идёт как «+7 776 355 51 77».
+                  maxLength не ставим: вставка «+7 (776) 355-51-77» длиннее 20 знаков, а результат не длиннее 16. */}
+              <input id="salon-phone" type="tel" className={`${salonInputCls} tabular-nums`} value={salonPhoneDisplay(value.phone)} inputMode="tel"
+                autoComplete="tel" spellCheck={false} placeholder="+7 777 123 45 67"
+                onChange={(e) => set({ phone: plannerPhoneInput(e.target.value) })} />
             </div>
           </div>
           {slug && (
@@ -106,8 +110,10 @@ export default function SalonForm({
             </div>
           </div>
           {value.services.map((s, i) => (
-            <div key={i} className="grid grid-cols-[1fr_6.5rem_4.5rem_auto] gap-2 items-end">
-              <div>
+            // Телефон: название на всю строку рядом с «×», цена и минуты под ним (на 375 px в одну строку
+            // название сжималось до ~100 px). С 640 px всё в одну строку, как было.
+            <div key={i} className="grid grid-cols-[1fr_1fr_auto] sm:grid-cols-[1fr_6.5rem_4.5rem_auto] gap-2 items-end max-sm:pb-3 max-sm:border-b max-sm:border-[color:var(--nav-border-soft)] max-sm:last-of-type:border-b-0">
+              <div className="col-span-2 sm:col-span-1">
                 <label htmlFor={`svc-name-${i}`} className={labelCls}>{t.serviceName}</label>
                 <input id={`svc-name-${i}`} className={salonInputCls} value={s.name} maxLength={LIMITS.serviceName}
                   onChange={(e) => setService(i, { name: e.target.value })} />
@@ -122,7 +128,8 @@ export default function SalonForm({
                 <input id={`svc-dur-${i}`} className={`${salonInputCls} tabular-nums`} value={s.duration} inputMode="numeric" maxLength={4}
                   onChange={(e) => setService(i, { duration: e.target.value })} />
               </div>
-              <button type="button" className={ghostBtnCls} aria-label={`${t.remove}: ${s.name || t.serviceName}`} onClick={() => removeService(i)}>×</button>
+              <button type="button" className={`${ghostBtnCls} col-start-3 row-start-1 sm:col-start-auto sm:row-start-auto`}
+                aria-label={`${t.remove}: ${s.name || t.serviceName}`} onClick={() => removeService(i)}>×</button>
             </div>
           ))}
           {value.services.length < LIMITS.services && (
