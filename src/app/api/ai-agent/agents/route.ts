@@ -2,7 +2,8 @@ import { serverError } from '@/lib/apiError'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { getActivePlan } from '@/lib/plan'
-import { isDraftAgent, isMissingColumnError } from '@/lib/aiAgent/setupWizard'
+import { detectTemplate } from '@/lib/aiAgent/agentTemplates'
+import { canUseSetupWizard, isDraftAgent, isMissingColumnError } from '@/lib/aiAgent/setupWizard'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -47,9 +48,9 @@ export async function GET(req: NextRequest) {
     .select(columns)
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
-  let listed: { data: any[] | null; error: any } = await listAgents('id, name, tone, goal, status, created_at, is_enabled, launched_at')
+  let listed: { data: any[] | null; error: any } = await listAgents('id, name, tone, goal, collect_fields, salon_site_id, status, created_at, is_enabled, launched_at')
   if (listed.error && isMissingColumnError(listed.error, 'launched_at')) {
-    listed = await listAgents('id, name, tone, goal, status, created_at, is_enabled')
+    listed = await listAgents('id, name, tone, goal, collect_fields, salon_site_id, status, created_at, is_enabled')
   }
   const { data: agents, error } = listed
   if (error) return serverError('ai-agent/agents', error)
@@ -68,7 +69,11 @@ export async function GET(req: NextRequest) {
     connectionsByAgent[c.agent_id].push({ channel: c.channel, external_account_id: c.external_account_id, external_account_name: c.external_account_name, status: c.status })
   }
 
+  // Открыт ли мастер /ai-agent/setup: решает сервер (setupWizard.ts).
+  const wizard = await canUseSetupWizard(supabase, user.id)
+
   return NextResponse.json({
+    wizard,
     agents: (agents || []).map((a: any) => ({
       id: a.id,
       name: a.name,
@@ -79,6 +84,8 @@ export async function GET(req: NextRequest) {
       isEnabled: a.is_enabled !== false,
       isDraft: isDraftAgent(a, connectionsByAgent[a.id] || []),
       connections: connectionsByAgent[a.id] || [],
+      // По шаблону мастер находит незаконченный черновик салона вместо второго.
+      ...(wizard ? { template: detectTemplate(a) } : {}),
     })),
   })
 }

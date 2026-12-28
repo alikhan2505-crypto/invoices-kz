@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { parseFlowDefinition } from './flow'
-import { SALON_STARTER_DEFINITION } from './salonStarterFlow'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { FakeDb } from '@/lib/salonSelfServe/fakeDb.test-util'
+import { SALON_STARTER_DEFINITION, ensureSalonStarterFlow, removeUntouchedSalonStarterFlow } from './salonStarterFlow'
 
 describe('salon starter flow definition', () => {
   it('is a well-formed FlowDefinition per parseFlowDefinition\'s own runtime rules', () => {
@@ -17,5 +19,41 @@ describe('salon starter flow definition', () => {
   it('both non-greeting steps are terminal (buttons: []), so the customer\'s next free-text message falls through to the AI booking tool', () => {
     const nonGreeting = SALON_STARTER_DEFINITION.steps.filter((s) => s.id !== 'greeting')
     expect(nonGreeting.every((s) => s.buttons.length === 0)).toBe(true)
+  })
+})
+
+describe('ensureSalonStarterFlow / removeUntouchedSalonStarterFlow', () => {
+  // jsonb возвращает ключи в другом порядке: сравнение не должно на это смотреть.
+  const reorder = (v: unknown): unknown => Array.isArray(v) ? v.map(reorder)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reorder(x)])) : v
+  async function seeded() {
+    const fake = new FakeDb()
+    const db = fake as unknown as SupabaseClient
+    await ensureSalonStarterFlow(db, 'a1')
+    await ensureSalonStarterFlow(db, 'a1')
+    return { fake, db, flow: fake.tables.ai_agent_flows[0] }
+  }
+
+  it('сценарий создаётся один раз', async () => {
+    const { fake } = await seeded()
+    expect(fake.tables.ai_agent_flows).toHaveLength(1)
+  })
+  it('нетронутый сценарий убирается, чужие сценарии остаются', async () => {
+    const { fake, db, flow } = await seeded()
+    flow.definition = reorder(flow.definition)
+    fake.tables.ai_agent_flows.push({ id: 'x', agent_id: 'a1', is_start: false, name: 'Свой', trigger_words: [], definition: {} })
+    fake.tables.ai_agent_flows.push({ ...flow, id: 'y', agent_id: 'a2' })
+    await removeUntouchedSalonStarterFlow(db, 'a1')
+    expect(fake.tables.ai_agent_flows.map((f) => f.id)).toEqual(['x', 'y'])
+  })
+  it.each([
+    ['название', { name: 'Моя запись' }],
+    ['слова', { trigger_words: ['запись'] }],
+    ['текст', { definition: { steps: [{ ...SALON_STARTER_DEFINITION.steps[0], text: 'Привет!' }, ...SALON_STARTER_DEFINITION.steps.slice(1)] } }],
+  ])('сценарий с изменённым полем «%s» остаётся', async (_n, change) => {
+    const { fake, db, flow } = await seeded()
+    Object.assign(flow, change)
+    await removeUntouchedSalonStarterFlow(db, 'a1')
+    expect(fake.tables.ai_agent_flows).toHaveLength(1)
   })
 })

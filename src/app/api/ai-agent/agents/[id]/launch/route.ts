@@ -3,14 +3,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { hasAiAgentPlan, AI_AGENT_PROFILE_COLUMNS } from '@/lib/aiAgent/planGate'
 import { NO_STORE, storePinFor } from '@/lib/aiAgent/catalogContext'
-import { canLaunch, canUseSetupWizard, parseLaunchMode, isMissingColumnError, launchKnowledgeOk } from '@/lib/aiAgent/setupWizard'
+import { canLaunch, canUseSetupWizard, parseLaunchMode, isMissingColumnError, launchKnowledgeOk, salonKnowledge } from '@/lib/aiAgent/setupWizard'
 
 // «Запустить» -- последний шаг мастера /ai-agent/setup (16.10.2026).
 // Агент-черновик до этого выключен (is_enabled = false) и клиентам не
 // отвечает. Запуск: is_enabled = true, launched_at = now(), status = active
 // («Отвечать клиентам сразу», по умолчанию) или training («Сначала
 // показывать ответы мне»). Без работающего канала -- отказ (решение 2).
-// Без описания бизнеса от 80 символов и без Kaspi Bot -- тоже отказ (B10):
+// Без описания бизнеса от 80 символов, без Kaspi Bot и без связанного салона
+// -- тоже отказ (B10):
 // мастер не пускает дальше шага 2, но адрес ?step=4 или прямой запрос к API
 // не должны выпускать к клиентам агента, который ничего не знает о бизнесе.
 //
@@ -34,6 +35,21 @@ async function requireUser(req: NextRequest) {
   return user
 }
 
+// Связанный салон с услугами -- знание о бизнесе, как каталог Kaspi. Не
+// прочитался -- запуск из-за этого не блокируем: услуги агент читает сам при
+// каждом ответе (salonContext.ts).
+async function salonIsKnowledge(salonSiteId: string | null | undefined): Promise<boolean> {
+  if (!salonSiteId) return false
+  try {
+    const { data, error } = await supabase.from('salon_sites').select('salon').eq('id', salonSiteId).maybeSingle()
+    if (error) throw new Error(error.message)
+    return salonKnowledge(data?.salon).services > 0
+  } catch (e: any) {
+    console.error('ai-agent launch: salon lookup failed:', e?.message || e)
+    return true
+  }
+}
+
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -42,8 +58,8 @@ export async function POST(
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { data: profile } = await supabase.from('profiles').select(AI_AGENT_PROFILE_COLUMNS).eq('id', user.id).maybeSingle()
   if (!hasAiAgentPlan(profile)) return NextResponse.json({ error: 'admin_only' }, { status: 403 })
-  // Мастер пока только для админов (решение 4) -- и его маршрут тоже.
-  if (!canUseSetupWizard(!!profile?.is_admin)) return NextResponse.json({ error: 'admin_only' }, { status: 403 })
+  // Мастер открыт не всем (setupWizard.ts) -- и его маршрут тоже.
+  if (!(await canUseSetupWizard(supabase, user.id))) return NextResponse.json({ error: 'admin_only' }, { status: 403 })
 
   const { id } = await params
   const body = await req.json().catch(() => null)
@@ -67,7 +83,7 @@ export async function POST(
   // он не считается знанием о бизнесе. select('*'): колонки до миграции нет.
   const hasKaspiShop = storePinFor(agent) !== NO_STORE
     && (shops || []).some(s => s.is_active || s.id === agent.kaspi_shop_connection_id)
-  if (!launchKnowledgeOk(agent.business_description, hasKaspiShop)) {
+  if (!launchKnowledgeOk(agent.business_description, hasKaspiShop, await salonIsKnowledge(agent.salon_site_id))) {
     return NextResponse.json({ error: 'needs_business' }, { status: 400 })
   }
 

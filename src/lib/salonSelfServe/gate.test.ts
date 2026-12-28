@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { salonSelfServeAvailableFor, salonTesterEmails } from './gate'
+import { isAllowlistedTester, salonSelfServeAvailableFor, salonTesterEmails } from './gate'
 
 function fakeDb(opts: { isAdmin?: boolean; email?: string | null; confirmed?: boolean; profileError?: boolean }) {
   return {
@@ -48,5 +48,17 @@ describe('salonSelfServeAvailableFor', () => {
   })
   it('profile read error is not an admin pass', async () => {
     expect(await salonSelfServeAvailableFor(fakeDb({ profileError: true }), 'u1', {})).toBe(false)
+  })
+})
+
+describe('isAllowlistedTester', () => {
+  const env = { SALON_SELF_SERVE_ALLOW_EMAILS: 'test@x.kz' }
+  it('only a confirmed e-mail from the list', async () => {
+    expect(await isAllowlistedTester(fakeDb({ email: 'Test@X.kz' }), 'u1', env)).toBe(true)
+    expect(await isAllowlistedTester(fakeDb({ email: 'test@x.kz', confirmed: false }), 'u1', env)).toBe(false)
+    expect(await isAllowlistedTester(fakeDb({ email: 'other@x.kz' }), 'u1', env)).toBe(false)
+  })
+  it('SALON_SELF_SERVE_PUBLIC does not make anyone a tester', async () => {
+    expect(await isAllowlistedTester(fakeDb({ email: 'other@x.kz' }), 'u1', { ...env, SALON_SELF_SERVE_PUBLIC: '1' })).toBe(false)
   })
 })

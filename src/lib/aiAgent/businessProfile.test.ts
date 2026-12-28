@@ -1,0 +1,66 @@
+import { describe, it, expect } from 'vitest'
+import { composeDescription, parseDescription, freeText, mentionsField, EMPTY_PROFILE } from './businessProfile'
+
+// Описания такого вида лежали в базе до мастера с шаблонами: без строк-меток.
+const OLD = [
+  'оптовый пошив корпоративной одежды ',
+  'Мы отвечаем в шуточной форме и записываем на приём',
+  'Салон красоты в Алматы, стрижки и маникюр',
+  'Автосервис в Шымкенте, то-сто',
+  'Сервис для предпринимателей: счёт на оплату, акт (АВР), накладная. В кабинете: хранение документов, ИИ-агент для ответов клиентам.',
+  'Швейная мастерская в городе Астана. ',
+  '',
+  '\n\nотступ сверху\n',
+  '  Телефон: с пробелом в начале строки',
+  'Кофейня\nТелефон: +77010000000\nАдрес: Абая 1',
+  'Телефон:',
+  'Телефон: ',
+  'строка\r\nс переносами Windows',
+]
+
+describe('composeDescription / parseDescription', () => {
+  it.each(OLD)('старое описание проходит туда и обратно без изменений: %j', (d) => {
+    expect(composeDescription(parseDescription(d))).toBe(d)
+  })
+  it('старое описание целиком остаётся свободным текстом', () => {
+    expect(parseDescription(OLD[2])).toEqual({ phone: '', address: '', hours: '', text: OLD[2] })
+    expect(parseDescription(OLD[9]).text).toBe(OLD[9])
+  })
+  it('поля пишутся строками с русскими метками, свободный текст ниже', () => {
+    expect(composeDescription({ phone: '+77763555177', address: 'Алматы, Абая 1', hours: '10:00-20:00', text: 'Маникюр' }))
+      .toBe('Телефон: +77763555177\nАдрес: Алматы, Абая 1\nЧасы работы: 10:00-20:00\nМаникюр')
+  })
+  it.each([
+    { phone: '+77763555177', address: 'Абая 1', hours: 'с 9 до 18', text: 'Первая\n\nВторая ' },
+    { phone: '', address: 'Абая 1', hours: '', text: '' },
+    { phone: '+77763555177', address: '', hours: 'круглосуточно', text: 'Текст' },
+    { phone: '+77763555177', address: '', hours: '', text: '\nс пустой строкой' },
+    { phone: '+77763555177', address: '', hours: '', text: 'Телефон: +77010000000 второй' },
+    { phone: '+7', address: '', hours: '', text: 'Доставка: есть\nИнстаграм: @x' },
+  ])('поля возвращаются такими же: %j', (p) => {
+    expect(parseDescription(composeDescription(p))).toEqual(p)
+  })
+  it('пустые поля не дают пустых строк, перенос внутри поля не ломает разбор', () => {
+    expect(composeDescription(EMPTY_PROFILE)).toBe('')
+    const p = parseDescription(composeDescription({ phone: '', address: ' Абая 1\nофис 5 ', hours: '', text: 'x' }))
+    expect(p).toEqual({ phone: '', address: 'Абая 1 офис 5', hours: '', text: 'x' })
+  })
+  it('незнакомые строки между метками не теряются', () => {
+    const d = 'Телефон: +77763555177\nWhatsApp: тот же\nАдрес: Абая 1'
+    expect(parseDescription(d)).toEqual({ phone: '+77763555177', address: '', hours: '', text: 'WhatsApp: тот же\nАдрес: Абая 1' })
+    expect(composeDescription(parseDescription(d))).toBe(d)
+  })
+  it('null из базы читается как пустое', () => {
+    expect(parseDescription(null)).toEqual(EMPTY_PROFILE)
+  })
+})
+
+describe('freeText / mentionsField', () => {
+  it('телефон и адрес не считаются описанием бизнеса', () => {
+    expect(freeText('Телефон: +77763555177\nАдрес: Абая 1\nКофейня')).toBe('Кофейня')
+  })
+  it('поле уже названо в свободном тексте: подставлять его второй раз не нужно', () => {
+    expect(mentionsField('Кофейня\nтелефон: 8701', 'phone')).toBe(true)
+    expect(mentionsField('Кофейня', 'phone')).toBe(false)
+  })
+})

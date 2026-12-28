@@ -32,4 +32,23 @@ describe('GET /api/salon/journey', () => {
     const byKey = Object.fromEntries(json.steps.map((s: { key: string; state: string }) => [s.key, s.state]))
     expect(byKey).toMatchObject({ planner: 'done', first_booking: 'done', agent: 'next' })
   })
+
+  describe('ссылка «Подключить агента»', () => {
+    const PRO = { plan: 'pro', plan_expires_at: new Date(Date.now() + 86_400_000).toISOString() }
+    it('мастер открыт админу и закрыт обычному Про', async () => {
+      fake.tables.profiles = [{ id: 'u1', is_admin: true }]
+      expect((await (await get()).json()).agentWizard).toBe(true)
+      fake.tables.profiles = [{ id: 'u1', ...PRO }]
+      expect((await (await get()).json()).agentWizard).toBe(false)
+    })
+    it('черновик агента ещё не «готово», запущенный агент готов', async () => {
+      fake.tables.salon_sites = [{ id: 's1', slug: 'x', salon: {}, status: 'draft', crm_org_id: null, owner_profile_id: 'u1', created_at: '000001' }]
+      fake.tables.salon_bookings = [{ site_id: 's1' }]
+      fake.tables.ai_agents = [{ id: 'a1', user_id: 'u1', salon_site_id: 's1', is_enabled: false, launched_at: null }]
+      const agentState = async () => (await (await get()).json()).steps.find((s: { key: string }) => s.key === 'agent').state
+      expect(await agentState()).toBe('next')
+      fake.tables.ai_agents[0].launched_at = '2026-12-28T00:00:00Z'
+      expect(await agentState()).toBe('done')
+    })
+  })
 })

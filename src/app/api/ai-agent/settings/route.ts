@@ -5,7 +5,10 @@ import { getActivePlan } from '@/lib/plan'
 import { firstReviewDraftAt } from '@/lib/aiAgent/trainingExit'
 import { agentRowShouldExitTraining } from '@/lib/aiAgent/trainingStatus'
 import { backfillWhatsAppDisplayName } from '@/lib/aiAgent/whatsappDisplayName'
-import { canUseSetupWizard, isDraftAgent, isMissingColumnError } from '@/lib/aiAgent/setupWizard'
+import { canUseSetupWizard, isDraftAgent, isMissingColumnError, salonKnowledge } from '@/lib/aiAgent/setupWizard'
+import { applyTemplate, detectTemplate, isTemplateKey, templateFields } from '@/lib/aiAgent/agentTemplates'
+import { ensureSalonStarterFlow, removeUntouchedSalonStarterFlow } from '@/lib/aiAgent/salonStarterFlow'
+import { findOwnSalon } from '@/lib/salonSelfServe/service'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -42,7 +45,67 @@ const VALID_GOALS = ['answer_questions', 'qualify_lead', 'book_appointment']
 const VALID_TIMEZONES = ['Asia/Almaty', 'Asia/Aqtobe', 'Asia/Atyrau', 'Asia/Oral', 'Asia/Aqtau']
 const VALID_CURRENCIES = ['KZT', 'USD', 'EUR', 'RUB']
 const MAX_COLLECT_FIELDS = 15
+// = default колонки ai_agents.name.
+const DEFAULT_AGENT_NAME = 'Ассистент'
 const MAX_CUSTOM_FIELD_LEN = 60
+
+type SalonRef = { id: string; salon: unknown }
+
+// Свой салон владельца: только по user_id, id салона из браузера нигде не
+// принимается. 'error' -- не прочитался (мастер работает как «салона нет»).
+async function loadOwnSalon(userId: string): Promise<SalonRef | null | 'error'> {
+  try {
+    return await findOwnSalon(supabase, userId)
+  } catch (e: any) {
+    console.error('ai-agent/settings: own salon lookup failed for', userId, ':', e?.message || e)
+    return 'error'
+  }
+}
+
+// Салон для мастера: уже связанный с агентом, иначе свой (его можно связать).
+async function loadWizardSalon(userId: string, linkedId: string | null): Promise<SalonRef | null> {
+  if (linkedId) {
+    try {
+      const { data, error } = await supabase.from('salon_sites').select('id, salon').eq('id', linkedId).maybeSingle()
+      if (error) throw new Error(error.message)
+      if (data) return data as SalonRef
+    } catch (e: any) {
+      console.error('ai-agent/settings: linked salon lookup failed:', e?.message || e)
+      return null
+    }
+  }
+  const own = await loadOwnSalon(userId)
+  return own === 'error' ? null : own
+}
+
+const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+
+// Чем мастер заполняет пустые поля шага «О вас»: салон из планировщика, иначе
+// название и телефон из профиля. Отдаётся только тем, кому открыт мастер.
+async function wizardExtras(userId: string, linkedSalonId: string | null) {
+  const [salonRef, { data: owner }] = await Promise.all([
+    loadWizardSalon(userId, linkedSalonId),
+    supabase.from('profiles').select('company_name, phone, bin_iin, iik, bik').eq('id', userId).maybeSingle(),
+  ])
+  const salon = (salonRef?.salon && typeof salonRef.salon === 'object' ? salonRef.salon : {}) as Record<string, unknown>
+  const city = text(salon.city)
+  const address = text(salon.address)
+  return {
+    salon: salonRef ? {
+      name: text(salon.name),
+      phone: text(salon.phone),
+      address: address.toLowerCase().includes(city.toLowerCase()) ? address : [city, address].filter(Boolean).join(', '),
+      hours: text(salon.workingHours),
+      ...salonKnowledge(salon),
+    } : null,
+    prefill: {
+      companyName: text(owner?.company_name),
+      phone: text(owner?.phone),
+      // Чего не хватает счёту от агента: он выставляется от этих реквизитов.
+      requisitesReady: [owner?.company_name, owner?.bin_iin, owner?.iik, owner?.bik].every(v => text(v).length > 0),
+    },
+  }
+}
 
 export async function GET(req: NextRequest) {
   const user = await requireUser(req)
@@ -89,6 +152,8 @@ export async function GET(req: NextRequest) {
     }
   }
   const { data: profile } = await supabase.from('profiles').select('company_name').eq('id', user.id).maybeSingle()
+  // Открыт ли мастер /ai-agent/setup: решает сервер, страницы читают флаг.
+  const wizard = await canUseSetupWizard(supabase, user.id)
 
   // Every Kaspi Shop store on this account, so the settings page can offer a
   // choice instead of silently following whichever one is active in the Kaspi
@@ -109,7 +174,7 @@ export async function GET(req: NextRequest) {
     // Колонка kaspi_catalog_off уже есть? Видно по ключу в любой строке
     // select('*') -- явный список колонок до миграции падал бы.
     const { data: anyAgent } = await supabase.from('ai_agents').select('*').limit(1).maybeSingle()
-    return NextResponse.json({ agent: null, suggestedName: profile?.company_name || '', connections: [], kaspiShops, kaspiCatalogSupported: !!anyAgent && 'kaspi_catalog_off' in anyAgent })
+    return NextResponse.json({ agent: null, wizard, suggestedName: profile?.company_name || '', connections: [], kaspiShops, kaspiCatalogSupported: !!anyAgent && 'kaspi_catalog_off' in anyAgent })
   }
   // Прогресс обучения -- только для показа. Статус здесь НЕ меняется (до
   // 16.10.2026 открытие настроек само выпускало агента из обучения, молча):
@@ -138,8 +203,14 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const extras = wizard && agent ? await wizardExtras(user.id, agent.salon_site_id ?? null) : null
+
   return NextResponse.json({
+    wizard,
+    ...(extras ? { salon: extras.salon, prefill: extras.prefill } : {}),
     agent: agent ? {
+      // Шаблон бизнеса (по полям агента) и связан ли салон -- только мастеру.
+      ...(wizard ? { template: detectTemplate(agent), salonLinked: !!agent.salon_site_id } : {}),
       id: agent.id,
       name: agent.name,
       tone: agent.tone,
@@ -191,6 +262,69 @@ export async function GET(req: NextRequest) {
   })
 }
 
+// Шаг «Бизнес» мастера (28.12.2026): выбор шаблона создаёт выключенный
+// черновик, а выбор другого шаблона меняет тот же черновик. Агент с is_enabled =
+// false и launched_at = null клиентам НЕ отвечает, пока владелец не нажмёт
+// «Запустить» (agents/[id]/launch).
+async function saveDraft(userId: string, body: Record<string, unknown>) {
+  if (!(await canUseSetupWizard(supabase, userId))) return NextResponse.json({ error: 'admin_only' }, { status: 403 })
+  const { agentId, template } = body
+  if (!isTemplateKey(template)) return NextResponse.json({ error: 'invalid template' }, { status: 400 })
+  if (agentId !== undefined && typeof agentId !== 'string') return NextResponse.json({ error: 'invalid agentId' }, { status: 400 })
+
+  const own = template === 'salon' ? await loadOwnSalon(userId) : null
+  const ownSalon = own === 'error' ? null : own
+
+  if (!agentId) {
+    const { data: owner } = await supabase.from('profiles').select('company_name').eq('id', userId).maybeSingle()
+    const draftName = text((ownSalon?.salon as { name?: unknown } | null | undefined)?.name) || text(owner?.company_name) || DEFAULT_AGENT_NAME
+    const { data, error } = await supabase
+      .from('ai_agents')
+      .insert({
+        user_id: userId,
+        name: draftName.slice(0, 120),
+        is_enabled: false,
+        ...templateFields(template, !!ownSalon),
+        ...(ownSalon ? { salon_site_id: ownSalon.id } : {}),
+      })
+      .select('id, name, status, is_enabled')
+      .single()
+    if (error) return serverError('ai-agent/settings', error)
+    if (ownSalon) await ensureSalonStarterFlow(supabase, data.id)
+    return NextResponse.json({ agent: data })
+  }
+
+  const { data: agent } = await supabase.from('ai_agents').select('*').eq('id', agentId).eq('user_id', userId).maybeSingle()
+  if (!agent) return NextResponse.json({ error: 'not_found' }, { status: 404 })
+  const { data: connections, error: connError } = await supabase
+    .from('ai_agent_channel_connections').select('channel, status').eq('agent_id', agent.id)
+  if (connError) return serverError('ai-agent/settings', connError)
+  if (!isDraftAgent(agent, connections || [])) return NextResponse.json({ error: 'already_launched' }, { status: 409 })
+
+  // Уже связанный салон остаётся тем же (и при сбое чтения не отвязывается).
+  const linkedId: string | null = agent.salon_site_id ?? null
+  const salonId = template === 'salon' ? linkedId ?? ownSalon?.id ?? null : null
+  const patch = { ...applyTemplate(agent, template, !!salonId), ...(salonId !== linkedId ? { salon_site_id: salonId } : {}) }
+  let saved = { id: agent.id, name: agent.name, status: agent.status, is_enabled: agent.is_enabled }
+  if (Object.keys(patch).length > 0) {
+    // launched_at в условии: агент, запущенный в другой вкладке, не меняется.
+    const { data, error } = await supabase
+      .from('ai_agents')
+      .update(patch)
+      .eq('id', agent.id)
+      .eq('user_id', userId)
+      .is('launched_at', null)
+      .select('id, name, status, is_enabled')
+      .maybeSingle()
+    if (error) return serverError('ai-agent/settings', error)
+    if (!data) return NextResponse.json({ error: 'already_launched' }, { status: 409 })
+    saved = data
+  }
+  if (salonId) await ensureSalonStarterFlow(supabase, agent.id)
+  else if (linkedId) await removeUntouchedSalonStarterFlow(supabase, agent.id)
+  return NextResponse.json({ agent: saved })
+}
+
 // Multi-agent (2026-08-20): an explicit `agentId` in the body means UPDATE
 // that agent (ownership-verified); no agentId means INSERT a new agent row.
 // The old upsert-on-user_id is gone along with the UNIQUE(user_id)
@@ -207,23 +341,7 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json()
 
-  // Шаг 0 мастера «Создать» (16.10.2026): мгновенный агент-черновик.
-  // Название = company_name или «Ассистент», всё остальное -- значения
-  // колонок по умолчанию; is_enabled = false и launched_at = null, поэтому
-  // он НЕ отвечает клиентам, пока владелец не нажмёт «Запустить»
-  // (agents/[id]/launch). Мастер пока только для админов (решение 4).
-  if (body?.draft === true && !body?.agentId) {
-    const { data: owner } = await supabase.from('profiles').select('is_admin, company_name').eq('id', user.id).maybeSingle()
-    if (!canUseSetupWizard(!!owner?.is_admin)) return NextResponse.json({ error: 'admin_only' }, { status: 403 })
-    const draftName = (typeof owner?.company_name === 'string' && owner.company_name.trim()) || 'Ассистент'
-    const { data, error } = await supabase
-      .from('ai_agents')
-      .insert({ user_id: user.id, name: draftName.slice(0, 120), is_enabled: false })
-      .select('id, name, status, is_enabled')
-      .single()
-    if (error) return serverError('ai-agent/settings', error)
-    return NextResponse.json({ agent: data })
-  }
+  if (body?.draft === true) return saveDraft(user.id, body)
 
   const { agentId, name, tone, businessDescription, goal, collectFields, timezone, currency, customInstructions, historyPairs, isEnabled, stopPhrases, kaspiShopConnectionId, kaspiCatalogOff } = body
 
