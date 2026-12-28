@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { createOAuthState } from '@/lib/aiAgent/oauthState'
+import { createOAuthState, parseReturnTo } from '@/lib/aiAgent/oauthState'
 import { getActivePlan } from '@/lib/plan'
 import { ownerHasCommentsScope } from '@/lib/aiAgent/instagramScopes'
 
@@ -48,8 +48,8 @@ export async function GET(req: NextRequest) {
   // verified in the callback, which queries ai_agents by id AND user_id.
   const agentId = req.nextUrl.searchParams.get('agentId') || undefined
   // ?returnTo=setup -- подключение из мастера /ai-agent/setup: callback
-  // вернёт туда же (16.10.2026).
-  const returnTo = req.nextUrl.searchParams.get('returnTo') === 'setup' ? 'setup' as const : undefined
+  // вернёт туда же (16.10.2026); setup-salon -- ещё и с выбором «Салон».
+  const returnTo = parseReturnTo(req.nextUrl.searchParams.get('returnTo'))
   const state = createOAuthState(user.id, agentId, returnTo)
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.invoices.kz'
   const redirectUri = `${appUrl}/api/ai-agent/instagram/callback`

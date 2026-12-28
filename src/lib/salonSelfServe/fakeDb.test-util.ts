@@ -45,6 +45,8 @@ class FakeQuery {
   delete() { this.op = 'delete'; return this }
   eq(col: string, val: unknown) { this.filters.push((r) => r[col] === val); return this }
   neq(col: string, val: unknown) { this.filters.push((r) => r[col] !== val); return this }
+  is(col: string, val: unknown) { this.filters.push((r) => (r[col] ?? null) === val); return this }
+  in(col: string, vals: unknown[]) { this.filters.push((r) => vals.includes(r[col])); return this }
   gte(col: string, val: string) { this.filters.push((r) => String(r[col]) >= val); return this }
   lt(col: string, val: string) { this.filters.push((r) => String(r[col]) < val); return this }
   order(col: string, o?: { ascending?: boolean }) { this.orderBy.push({ col, asc: o?.ascending !== false }); return this }

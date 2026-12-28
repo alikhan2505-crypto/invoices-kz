@@ -45,6 +45,12 @@ export const SALON_STARTER_DEFINITION: FlowDefinition = {
   ],
 }
 
+const SALON_STARTER_NAME = 'Запись на услугу'
+// Только сообщение целиком («=» из triggerMatch.ts): сценарий стоит раньше ИИ, и
+// слово внутри фразы «хочу записаться на маникюр завтра в 15:00» возвращало
+// клиента к приветствию вместо записи.
+const SALON_STARTER_TRIGGERS = ['=запись', '=записаться', '=бронь', '=забронировать']
+
 // Idempotent: only inserts when the agent has no is_start flow yet (the
 // DB's own unique index, ai_agent_flows_one_start_per_agent, is the real
 // guarantee against a duplicate -- this check just avoids a noisy insert
@@ -63,13 +69,43 @@ export async function ensureSalonStarterFlow(supabase: SupabaseClient, agentId: 
 
     const { error } = await supabase.from('ai_agent_flows').insert({
       agent_id: agentId,
-      name: 'Запись на услугу',
-      trigger_words: ['запись', 'записаться', 'бронь', 'забронировать'],
+      name: SALON_STARTER_NAME,
+      trigger_words: [...SALON_STARTER_TRIGGERS],
       is_start: true,
       definition: SALON_STARTER_DEFINITION,
     })
     if (error) console.error('ensureSalonStarterFlow: insert failed:', error.message)
   } catch (err: any) {
     console.error('ensureSalonStarterFlow failed (non-fatal):', err?.message || err)
+  }
+}
+
+// Одинаковость без учёта порядка ключей: jsonb хранит их по-своему.
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x)
+    ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : x)
+}
+
+// Черновик перестал быть салоном (другой шаблон в мастере): стартовый сценарий
+// записи убираем, но только если владелец его не правил. Правленый остаётся.
+// Как и создание, никогда не бросает: сценарий не должен мешать смене шаблона.
+export async function removeUntouchedSalonStarterFlow(supabase: SupabaseClient, agentId: string): Promise<void> {
+  try {
+    const { data } = await supabase
+      .from('ai_agent_flows')
+      .select('id, name, trigger_words, definition')
+      .eq('agent_id', agentId)
+      .eq('is_start', true)
+      .maybeSingle()
+    if (!data) return
+    const untouched = data.name === SALON_STARTER_NAME
+      && canonical(data.trigger_words) === canonical(SALON_STARTER_TRIGGERS)
+      && canonical(data.definition) === canonical(SALON_STARTER_DEFINITION)
+    if (!untouched) return
+    const { error } = await supabase.from('ai_agent_flows').delete().eq('id', data.id).eq('agent_id', agentId)
+    if (error) console.error('removeUntouchedSalonStarterFlow: delete failed:', error.message)
+  } catch (err: any) {
+    console.error('removeUntouchedSalonStarterFlow failed (non-fatal):', err?.message || err)
   }
 }

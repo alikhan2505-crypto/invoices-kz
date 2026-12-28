@@ -9,14 +9,13 @@ export function salonTesterEmails(raw: string | undefined): string[] {
   return (raw || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
 }
 
-export async function salonSelfServeAvailableFor(
+// Тестировщик по почте, без SALON_SELF_SERVE_PUBLIC: этим же списком открывается мастер
+// ИИ-агента (src/lib/aiAgent/setupWizard.ts), а открытие салона всем его не открывает.
+export async function isAllowlistedTester(
   db: SupabaseClient,
   userId: string,
   env: Record<string, string | undefined> = process.env,
 ): Promise<boolean> {
-  if (env.SALON_SELF_SERVE_PUBLIC === '1') return true
-  const { data, error } = await db.from('profiles').select('is_admin').eq('id', userId).maybeSingle()
-  if (!error && (data as { is_admin?: unknown } | null)?.is_admin === true) return true
   const list = salonTesterEmails(env.SALON_SELF_SERVE_ALLOW_EMAILS)
   if (list.length === 0) return false
   try {
@@ -27,4 +26,15 @@ export async function salonSelfServeAvailableFor(
   } catch {
     return false
   }
+}
+
+export async function salonSelfServeAvailableFor(
+  db: SupabaseClient,
+  userId: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  if (env.SALON_SELF_SERVE_PUBLIC === '1') return true
+  const { data, error } = await db.from('profiles').select('is_admin').eq('id', userId).maybeSingle()
+  if (!error && (data as { is_admin?: unknown } | null)?.is_admin === true) return true
+  return isAllowlistedTester(db, userId, env)
 }

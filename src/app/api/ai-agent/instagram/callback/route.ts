@@ -44,8 +44,11 @@ export async function GET(req: NextRequest) {
   } catch (e: any) {
     console.error('ai-agent Instagram OAuth callback: state check failed:', e.message)
   }
-  const errorUrl = verified?.returnTo === 'setup' && verified.agentId
-    ? `${appUrl}/ai-agent/setup?agent=${encodeURIComponent(verified.agentId)}&step=1&instagram_error=1`
+  // Адрес мастера собираем сами: из state берётся только значение из списка.
+  const setupUrl = (agentId: string, flag: string) =>
+    `${appUrl}/ai-agent/setup?agent=${encodeURIComponent(agentId)}&step=4${verified?.returnTo === 'setup-salon' ? '&template=salon' : ''}&${flag}=1`
+  const errorUrl = verified?.returnTo && verified.agentId
+    ? setupUrl(verified.agentId, 'instagram_error')
     : `${appUrl}/ai-agent/settings?instagram_error=1`
   if (oauthError || !code || !verified) {
     return NextResponse.redirect(errorUrl)
@@ -155,10 +158,9 @@ export async function GET(req: NextRequest) {
 
     // Carry the agent id back so the settings page reopens the agent that
     // was just connected (not the default most-recent one). Из мастера --
-    // обратно в мастер, сразу на следующий шаг «О бизнесе» (16.10.2026).
-    if (verified.returnTo === 'setup') {
-      return NextResponse.redirect(`${appUrl}/ai-agent/setup?agent=${agent.id}&step=2&instagram_connected=1`)
-    }
+    // обратно в мастер, на шаг 4 «Каналы»: там видно, что канал подключён, и
+    // можно добавить ещё один (28.12.2026).
+    if (verified.returnTo) return NextResponse.redirect(setupUrl(agent.id, 'instagram_connected'))
     return NextResponse.redirect(`${appUrl}/ai-agent/settings?agent=${agent.id}&instagram_connected=1`)
   } catch (e: any) {
     console.error('ai-agent Instagram OAuth callback failed:', e.message)

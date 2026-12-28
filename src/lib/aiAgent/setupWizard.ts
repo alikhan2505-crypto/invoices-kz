@@ -1,30 +1,58 @@
-// Мастер «сначала канал» /ai-agent/setup (16.10.2026) -- чистая логика шагов,
-// без сети и env: годится и для клиентской страницы, и для маршрутов API.
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { isAllowlistedTester } from '@/lib/salonSelfServe/gate'
+import { freeText, MIN_BUSINESS_DESCRIPTION_CHARS } from './businessProfile'
+import { AI_AGENT_PROFILE_COLUMNS, hasAiAgentPlan } from './planGate'
+
+// Мастер /ai-agent/setup -- чистая логика шагов (годится и для клиентской
+// страницы, и для маршрутов API) и одна серверная проверка доступа.
 //
-// Шаги: 0 «Создать» → 1 «Канал» → 2 «О бизнесе» → 3 «Проверка» → 4 «Запуск».
-// Агент-черновик создаётся выключенным (is_enabled = false, launched_at =
-// null) и клиентам не отвечает, пока владелец не нажмёт «Запустить»: все
-// обработчики входящих молчат при is_enabled = false.
+// Шаги (28.12.2026, порядок основателя: каналы после проверки):
+// 1 «Бизнес» (шаблон) → 2 «О вас» → 3 «Проверка» → 4 «Каналы» → 5 «Запуск».
+// Агент-черновик создаётся выбором шаблона, выключенным (is_enabled = false,
+// launched_at = null), и клиентам не отвечает, пока владелец не нажмёт
+// «Запустить»: все обработчики входящих молчат при is_enabled = false.
 
-// Решение основателя 4: мастер сначала только для админов, до его личной
-// проверки. Одна константа и для страницы, и для маршрутов API -- открыть
-// мастер всем Про = поменять её здесь.
-export const SETUP_WIZARD_ADMIN_ONLY = true
+// Пока основатель не проверил мастер сам, он открыт админам и тестировщикам из
+// SALON_SELF_SERVE_ALLOW_EMAILS. Открыть всем Про = поменять это на true.
+const SETUP_WIZARD_PUBLIC = false
 
-export function canUseSetupWizard(isAdmin: boolean): boolean {
-  return SETUP_WIZARD_ADMIN_ONLY ? isAdmin : true
+// Решает только сервер (нужны подтверждённая почта и список тестировщиков из
+// окружения), страницы получают готовый флаг `wizard` в ответах API. Одна
+// функция на все места: список агентов, настройки, черновик, запуск, /salon.
+// Тариф проверяется здесь же: без Про мастера нет и у тестировщика.
+export async function canUseSetupWizard(
+  db: SupabaseClient,
+  userId: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean> {
+  const { data: profile } = await db.from('profiles').select(AI_AGENT_PROFILE_COLUMNS).eq('id', userId).maybeSingle()
+  if (!hasAiAgentPlan(profile)) return false
+  if (SETUP_WIZARD_PUBLIC || (profile as { is_admin?: unknown } | null)?.is_admin === true) return true
+  return isAllowlistedTester(db, userId, env)
 }
 
-export const SETUP_STEPS = [0, 1, 2, 3, 4] as const
+export const SETUP_STEPS = [1, 2, 3, 4, 5] as const
 export type SetupStep = typeof SETUP_STEPS[number]
 
 // Описание бизнеса считается достаточным с 80 символов (без пробелов по
-// краям) -- или если подключён Kaspi Bot: тогда товары и цены агент берёт
-// из каталога магазина.
-export const MIN_BUSINESS_DESCRIPTION_CHARS = 80
+// краям и без строк с телефоном, адресом и часами) -- или если подключён
+// Kaspi Bot (товары и цены из каталога), или если агент связан со своим
+// салоном (услуги, мастера и занятое время из планировщика).
+export { MIN_BUSINESS_DESCRIPTION_CHARS }
 
-export function businessStepComplete(description: string, hasKaspiShop: boolean): boolean {
-  return hasKaspiShop || description.trim().length >= MIN_BUSINESS_DESCRIPTION_CHARS
+export function businessStepComplete(description: string, hasKaspiShop: boolean, hasSalon = false): boolean {
+  return hasKaspiShop || hasSalon || freeText(description).trim().length >= MIN_BUSINESS_DESCRIPTION_CHARS
+}
+
+// Сколько услуг и мастеров агент узнает из салона (salon_sites.salon). Знанием
+// о бизнесе салон считается, когда есть хотя бы одна услуга.
+export function salonKnowledge(salon: unknown): { services: number; masters: number } {
+  const { services, masters } = (salon && typeof salon === 'object' ? salon : {}) as { services?: unknown; masters?: unknown }
+  const named = (v: unknown) => typeof v === 'string' && v.trim().length > 0
+  return {
+    services: Array.isArray(services) ? services.filter(x => named((x as { name?: unknown } | null)?.name)).length : 0,
+    masters: Array.isArray(masters) ? masters.filter(named).length : 0,
+  }
 }
 
 export type SetupConnection = { channel: string; status: string }
@@ -41,29 +69,32 @@ export function canLaunch(connections: SetupConnection[]): boolean {
   return hasWorkingChannel(connections)
 }
 
-// С какого шага продолжить настройку агента-черновика: сначала то, без чего
-// нельзя запуститься (канал), потом знания, потом сразу запуск. Проверку
-// (шаг 3) можно пройти и потом -- запуск она не блокирует.
-export function resumeStep(params: { connections: SetupConnection[]; description: string; hasKaspiShop: boolean }): SetupStep {
-  if (!hasWorkingChannel(params.connections)) return 1
-  if (!businessStepComplete(params.description, params.hasKaspiShop)) return 2
-  return 4
+// Что мастер знает о черновике (по сохранённым данным).
+export type SetupState = { name: string; description: string; hasKaspiShop: boolean; hasSalon?: boolean }
+
+// С какого шага продолжить черновик: сначала рассказать о бизнесе, потом
+// проверка и каналы, а если канал уже есть -- сразу запуск. Пустое описание у
+// салона или магазина значит, что «О вас» ещё не сохраняли: телефон и адрес
+// подставлены в форму, но агент их не знает.
+export function resumeStep(s: SetupState & { connections: SetupConnection[] }): SetupStep {
+  if (!canGoNext(2, s)) return 2
+  if (hasWorkingChannel(s.connections)) return 5
+  return s.description.trim() ? 3 : 2
 }
 
-// ?step= из адреса: только 1..4 (0 -- это экран без агента), иначе null.
+// ?step= из адреса: только 1..5, иначе null.
 export function parseStepParam(raw: string | null | undefined): SetupStep | null {
   if (!raw) return null
   const n = Number(raw)
-  if (!Number.isInteger(n) || n < 1 || n > 4) return null
-  return n as SetupStep
+  return (SETUP_STEPS as readonly number[]).includes(n) ? n as SetupStep : null
 }
 
-// Можно ли уйти со шага вперёд. Канал шаг 1 НЕ требует: «Подключу позже --
-// сначала проверю в тестовом чате» ведёт дальше, а без канала просто не
-// загорится «Запустить».
-export function canGoNext(step: SetupStep, state: { description: string; hasKaspiShop: boolean; name: string }): boolean {
-  if (step === 2) return state.name.trim().length > 0 && businessStepComplete(state.description, state.hasKaspiShop)
-  return step < 4
+// Можно ли уйти со шага вперёд. Проверку в тестовом чате можно пропустить, а
+// из «Каналов» дальше -- только с работающим каналом: без него запускать нечего.
+export function canGoNext(step: SetupStep, s: SetupState & { connections?: SetupConnection[] }): boolean {
+  if (step === 2) return s.name.trim().length > 0 && businessStepComplete(s.description, s.hasKaspiShop, s.hasSalon)
+  if (step === 4) return hasWorkingChannel(s.connections || [])
+  return step < 5
 }
 
 export type LaunchMode = 'active' | 'training'
@@ -89,11 +120,10 @@ export function isDraftAgent(row: Record<string, unknown> | null | undefined, co
 }
 
 // Дальше какого шага можно попасть по ?step= из адреса или кнопкой «Назад»
-// браузера (B10): шаги 3 и 4 -- только с сохранённым названием и описанием
-// от 80 символов (или Kaspi Bot), как кнопка «Дальше» на шаге 2. Канал не
-// требуется: «Подключу позже» законно ведёт дальше без него.
-export function maxReachableStep(saved: { name: string; description: string; hasKaspiShop: boolean }): SetupStep {
-  return canGoNext(2, saved) ? 4 : 2
+// браузера (B10): за шаг 2 -- только с сохранённым названием и знанием о
+// бизнесе, как кнопка «Дальше» на нём.
+export function maxReachableStep(saved: SetupState): SetupStep {
+  return canGoNext(2, saved) ? 5 : 2
 }
 
 // Шаг из адреса, прижатый к допустимому: не дальше maxAllowed, назад -- куда
@@ -103,10 +133,10 @@ export function clampStep(requested: SetupStep | null, maxAllowed: SetupStep, fa
   return (wanted > maxAllowed ? maxAllowed : wanted) as SetupStep
 }
 
-// Серверная проверка «Запустить» (B10): без 80 символов описания и без Kaspi
-// Bot запуск отклоняется, как и в мастере.
-export function launchKnowledgeOk(description: string | null | undefined, hasKaspiShop: boolean): boolean {
-  return businessStepComplete(description || '', hasKaspiShop)
+// Серверная проверка «Запустить» (B10): без описания, без Kaspi Bot и без
+// связанного салона запуск отклоняется, как и в мастере.
+export function launchKnowledgeOk(description: string | null | undefined, hasKaspiShop: boolean, hasSalon = false): boolean {
+  return businessStepComplete(description || '', hasKaspiShop, hasSalon)
 }
 
 // Ответ в режиме «Сначала показывать ответы мне» ждёт владельца в очереди.
