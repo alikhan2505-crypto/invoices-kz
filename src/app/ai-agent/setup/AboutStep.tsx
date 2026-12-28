@@ -170,7 +170,7 @@ export default function AboutStep({ headingRef, ...p }: {
         </div>
         <div>
           <Field label={s.descLabel} hint={descOptional ? s.optional : undefined}>
-            <textarea className={`${INPUT_CLS} min-h-[140px]`} style={textStyle} placeholder={s.descPlaceholder[template]} aria-describedby="setup-desc-hint"
+            <textarea className={`${INPUT_CLS} min-h-[140px]`} style={textStyle} placeholder={salonKnown ? s.descSalonPlaceholder : s.descPlaceholder[template]} aria-describedby="setup-desc-hint"
               value={form.text} onChange={e => onChange({ text: e.target.value })} />
           </Field>
           <div id="setup-desc-hint" className="text-sm mt-1" style={{ color: enough && !salonKnown ? 'var(--nav-success)' : 'var(--nav-text-muted)' }}>

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { formatWithWeekday, buildSalonBlock } from './salonContext'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatWithWeekday, buildSalonBlock, loadAgentSalonInfo } from './salonContext'
 
 // Cross-checked against Intl's own independent weekday calculation (a
 // completely separate code path from this file's WEEKDAY_RU table) rather
@@ -55,5 +56,36 @@ describe('buildSalonBlock busy slots', () => {
     })
     expect(block).toMatch(/30\.12\.2026, 15:00–16:30 \(Лариса\)/)
     expect(block).toContain('не предлагай время, которое пересекается')
+  })
+})
+
+// Кнопка сценария «Сначала узнать цены» обещает цену и длительность, а в промпте были только
+// названия услуг. Названия остаются отдельной строкой: по ним запись сверяется со списком салона.
+describe('buildSalonBlock service prices', () => {
+  const block = async (services: unknown) => {
+    const site = { select: () => site, eq: () => site, maybeSingle: async () => ({ data: { salon: { name: 'Тест', services, masters: [] } } }) }
+    const bookings = { select: () => bookings, eq: () => bookings, gte: () => bookings, lte: () => bookings, order: () => bookings, limit: async () => ({ data: [] }) }
+    const db = { from: (t: string) => (t === 'salon_sites' ? site : bookings) }
+    const info = await loadAgentSalonInfo(db as unknown as SupabaseClient, 's1')
+    return buildSalonBlock(info!)
+  }
+
+  it('gives price and minutes only for the services where they are filled in', async () => {
+    const text = await block([
+      { name: 'Маникюр', price: '6000', duration: '60' },
+      { name: 'Стрижка', price: 'от 5 000 ₸', duration: '90 мин' },
+      { name: 'Укладка', price: 7000 },
+      { name: 'Брови', price: '', duration: 30 },
+      { name: 'Макияж', price: '0', duration: '' },
+    ])
+    expect(text).toContain('Услуги: Маникюр, Стрижка, Укладка, Брови, Макияж.')
+    expect(text).toContain('Цены и длительность услуг: Маникюр: 6000 ₸, 60 мин; Стрижка: от 5 000 ₸, 90 мин; Укладка: 7000 ₸; Брови: 30 мин.')
+    expect(text).toContain('не выдумывай')
+  })
+
+  it('a salon without prices and minutes gets no extra line', async () => {
+    const text = await block([{ name: 'Маникюр' }, { name: 'Стрижка', price: ' ', duration: '0' }])
+    expect(text).toContain('Услуги: Маникюр, Стрижка.')
+    expect(text).not.toContain('Цены и длительность')
   })
 })

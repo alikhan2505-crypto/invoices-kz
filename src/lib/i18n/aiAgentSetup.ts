@@ -51,6 +51,7 @@ export interface AiAgentSetupDict {
   descEnough: string
   descReachedShort: (min: number) => string
   descSalonHint: string
+  descSalonPlaceholder: string
   salonLinkedTitle: string
   salonLinkedCounts: (services: number, masters: number) => string
   salonLinkedEmpty: string
@@ -183,7 +184,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     descMore: (n) => `Ещё ${n} ${ruPlural(n, 'символ', 'символа', 'символов')}: что предлагаете, цены, условия`,
     descEnough: 'Достаточно, чтобы агент отвечал по делу',
     descReachedShort: (m) => `Описание короче ${m} символов`,
-    descSalonHint: 'Впишите сюда цены: из планировщика агент знает услуги и мастеров, но не цены.',
+    descSalonHint: 'Цены и длительность услуг агент берёт из планировщика, если они там указаны. Здесь напишите остальное: акции, парковку, правила отмены.',
+    descSalonPlaceholder: 'Например: Работаем по записи. Скидка 10% на первое посещение. Парковка во дворе.',
     salonLinkedTitle: 'Услуги и мастера агент берёт из планировщика',
     salonLinkedCounts: (a, b) => `${a} ${ruPlural(a, 'услуга', 'услуги', 'услуг')}, ${b} ${ruPlural(b, 'мастер', 'мастера', 'мастеров')}`,
     salonLinkedEmpty: 'В планировщике пока нет услуг. Добавьте их или опишите салон ниже.',
@@ -312,7 +314,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     descMore: (n) => `Тағы ${n} таңба: не ұсынасыз, бағалар, шарттар`,
     descEnough: 'Агент нақты жауап беруі үшін жеткілікті',
     descReachedShort: (m) => `Сипаттама ${m} таңбадан қысқа`,
-    descSalonHint: 'Бағаларды осында жазыңыз: агент жоспарлағыштан қызметтер мен шеберлерді біледі, бірақ бағаларды білмейді.',
+    descSalonHint: 'Қызметтердің бағасы мен ұзақтығын агент жоспарлағыштан алады, егер олар сонда көрсетілсе. Мұнда қалғанын жазыңыз: акциялар, көлік тұрағы, жазылудан бас тарту ережелері.',
+    descSalonPlaceholder: 'Мысалы: Алдын ала жазылу арқылы жұмыс істейміз. Алғашқы келгенде 10% жеңілдік. Аулада көлік тұрағы бар.',
     salonLinkedTitle: 'Қызметтер мен шеберлерді агент жоспарлағыштан алады',
     salonLinkedCounts: (a, b) => `${a} қызмет, ${b} шебер`,
     salonLinkedEmpty: 'Жоспарлағышта әзірге қызмет жоқ. Оларды қосыңыз немесе салонды төменде сипаттаңыз.',
@@ -441,7 +444,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     descMore: (n) => `${n} more ${n === 1 ? 'character' : 'characters'}: what you offer, prices, terms`,
     descEnough: 'Enough for the agent to give useful answers',
     descReachedShort: (m) => `The description is shorter than ${m} characters`,
-    descSalonHint: 'Add your prices here: the agent knows services and staff from the planner, but not prices.',
+    descSalonHint: 'The agent takes service prices and durations from the planner if they are filled in there. Add the rest here: offers, parking, cancellation rules.',
+    descSalonPlaceholder: 'For example: By appointment. 10% off the first visit. Parking in the yard.',
     salonLinkedTitle: 'The agent takes services and staff from the planner',
     salonLinkedCounts: (a, b) => `${a} ${a === 1 ? 'service' : 'services'}, ${b} ${b === 1 ? 'specialist' : 'specialists'}`,
     salonLinkedEmpty: 'There are no services in the planner yet. Add them or describe the salon below.',

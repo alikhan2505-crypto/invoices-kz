@@ -5,6 +5,8 @@ export type SalonInfo = {
   siteId: string
   name: string
   services: string[]
+  // «Маникюр: 6000 ₸, 60 мин», только услуги с заполненной ценой или минутами.
+  servicePrices?: string[]
   masters: string[]
   // Groups masters for the planner's timeline calendar
   // (/planner/[slug]) -- unused by the AI prompt block below, only the
@@ -18,6 +20,26 @@ export type SalonInfo = {
   upcomingBookings: { startsAt: string; endsAt?: string; masterName: string | null }[]
   // «Минут» услуг из мастера салона (ключ serviceKey): проверка пересечения записей мастера.
   serviceMinutes?: ServiceMinutes
+}
+
+const DIGITS_RE = /^\d+$/
+
+// Одни цифры получают единицу, готовый текст владельца («от 5 000 ₸», «90 мин») идёт как есть.
+function withUnit(value: unknown, unit: string): string | null {
+  const text = typeof value === 'number' || typeof value === 'string' ? String(value).trim() : ''
+  const digits = text.replace(/\s+/g, '')
+  if (!DIGITS_RE.test(digits)) return text || null
+  return Number(digits) > 0 ? `${text} ${unit}` : null
+}
+
+function servicePriceLines(services: unknown): string[] {
+  if (!Array.isArray(services)) return []
+  return services.flatMap((s) => {
+    if (!s || typeof s !== 'object') return []
+    const rec = s as Record<string, unknown>
+    const details = [withUnit(rec.price, '₸'), withUnit(rec.duration, 'мин')].filter(Boolean)
+    return rec.name && details.length ? [`${String(rec.name)}: ${details.join(', ')}`] : []
+  })
 }
 
 // Loads a salon's own services/masters/hours (+ this week's confirmed
@@ -70,6 +92,7 @@ export async function loadAgentSalonInfo(
       siteId,
       name,
       services,
+      servicePrices: servicePriceLines(salon.services),
       masters,
       masterCategories,
       workingHours,
@@ -138,6 +161,9 @@ export function buildSalonBlock(info: SalonInfo): string {
     `Даты на ближайшие две недели по дням недели: ${nextTwoWeeksTable()}. Когда клиент называет день недели, "завтра", "послезавтра" или "через неделю" -- бери ТОЧНУЮ дату из этого списка, никогда не вычисляй её самостоятельно.`,
   ]
   if (info.services.length) lines.push(`Услуги: ${info.services.join(', ')}.`)
+  // Отдельной строкой, а не в скобках у названия: название из этого списка модель передаёт в запись,
+  // и оно должно совпасть с услугой салона буква в букву.
+  if (info.servicePrices?.length) lines.push(`Цены и длительность услуг: ${info.servicePrices.join('; ')}. Если цены услуги здесь и в описании нет, не выдумывай её, скажи, что уточнишь.`)
   if (info.masters.length) lines.push(`Мастера: ${info.masters.join(', ')}.`)
   if (info.workingHours) lines.push(`Часы работы: ${info.workingHours}.`)
   if (info.upcomingBookings.length) {
