@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter, useParams } from 'next/navigation'
 import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
@@ -1405,8 +1406,9 @@ export default function InvoicePage() {
       </div>
       </PageContainer>
 
-      {/* Модал апгрейда */}
-      {showUpgradeModal && (
+      {/* Модал апгрейда. Портал: рамка кабинета на компьютере размывает фон, и fixed внутри неё считается от начала
+          страницы. Замки внизу страницы открывали окно за верхним краем экрана. То же у окна подписи ниже. */}
+      {showUpgradeModal && createPortal(
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl p-6" style={{ background: 'var(--nav-surface-chrome)' }}>
             <div className="text-center mb-5">
@@ -1425,7 +1427,8 @@ export default function InvoicePage() {
                 className="w-full text-sm py-2" style={{ color: 'var(--nav-text-muted)' }}>{t.cancelButton}</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Модал Email */}
@@ -1456,7 +1459,7 @@ export default function InvoicePage() {
       )}
 
       {/* Модал подписи — здесь открываем window.open (прямой клик пользователя → iOS не блокирует) */}
-      {showSignModal && (
+      {showSignModal && createPortal(
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3">
           <div className="w-full max-w-lg rounded-3xl p-6" style={{ background: 'var(--nav-surface-chrome)' }}>
             <div className="text-center mb-5">
@@ -1496,7 +1499,8 @@ export default function InvoicePage() {
             <button onClick={() => setShowSignModal(false)}
               className="w-full text-sm py-2" style={{ color: 'var(--nav-text-muted)' }}>{t.cancelButton}</button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Модал ЭСФ */}

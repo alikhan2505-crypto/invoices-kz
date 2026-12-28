@@ -74,8 +74,9 @@ async function open(page: ComponentType<any>, profile: Record<string, unknown>) 
   await act(async () => { root.render(createElement(page)) })
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise(r => setTimeout(r, 0)) })
 }
-const text = () => host.textContent ?? ''
-const buttons = () => [...host.querySelectorAll('button')]
+// Окна страницы счёта рисуются в body, а не внутри страницы.
+const text = () => document.body.textContent ?? ''
+const buttons = () => [...document.querySelectorAll('button')]
 const button = (re: RegExp) => buttons().find(b => re.test(b.textContent ?? ''))!
 const click = async (b: HTMLElement) => { await act(async () => { b.click() }) }
 
@@ -129,6 +130,22 @@ describe('Страница счёта', () => {
     expect(text()).not.toContain('Продлите Про')
     // «Продлить Про» остаётся только на карточке ЭЦП, она и правда уровня Про.
     expect(buttons().filter(b => b.textContent === 'Продлить Про')).toHaveLength(1)
+  })
+  // Рамка кабинета на компьютере размывает фон (backdrop-filter), и fixed внутри неё считается от начала страницы:
+  // нажатие на КП внизу страницы открывало окно за верхним краем экрана.
+  it('окна замка и подписи открываются поверх экрана, а не внутри прокрутки', async () => {
+    await open(InvoiceView, ACTIVE)
+    await click(button(/^PDF$/))
+    const sign = document.querySelector('.fixed.inset-0')
+    expect(sign?.textContent).toContain('С подписью и печатью')
+    expect(host.contains(sign)).toBe(false)
+    await act(async () => { root.unmount() })
+    host.remove()
+    await open(InvoiceView, LAPSED)
+    await click(button(/Коммерческое предложение|^КП/))
+    const lock = document.querySelector('.fixed.inset-0')
+    expect(lock?.textContent).toContain('Продлите Про')
+    expect(host.contains(lock)).toBe(false)
   })
   it('Бесплатный: прежние слова', async () => {
     await open(InvoiceView, FREE)
