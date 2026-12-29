@@ -42,7 +42,8 @@ async function type(el: HTMLInputElement | HTMLSelectElement, v: string) {
     el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
   })
 }
-const listCalls = () => calls.filter(c => c.method === 'GET' && (c.url.endsWith('/bookings') || c.url.endsWith('/booking-drafts'))).length
+const listCalls = () => calls.filter(c => c.method === 'GET' && /\/(bookings|booking-drafts)(\?|$)/.test(c.url)).length
+const isLive = (url: string) => url.startsWith('/api/planner/bookings?view=live')
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW })
@@ -57,6 +58,10 @@ beforeEach(async () => {
     if (url === '/api/planner/session') return json(db.session, { salonName: 'Красавицы' })
     if (url === '/api/planner/login/init') return json(200, { code: 'X', botUsername: 'bot' })
     if (url.startsWith('/api/planner/login/status')) return json(200, { status: 'pending' })
+    if (isLive(url)) {
+      const tag = String(JSON.stringify([db.drafts, db.bookings]).length) + db.drafts.map(d => d.id) + db.bookings.map(b => b.id + b.status)
+      return json(db.status, new URLSearchParams(url.split('?')[1]).get('seen') === tag ? { unchanged: true } : { drafts: db.drafts, bookings: db.bookings, tag })
+    }
     if (url === '/api/planner/booking-drafts' && method === 'GET') return json(db.status, { drafts: db.drafts })
     if (url === '/api/planner/bookings' && method === 'GET') {
       return json(db.status, { bookings: db.bookings, services: ['Маникюр', 'Окрашивание'], masters: ['Лариса'], masterCategories: [], serviceMinutes: {}, crmLinked: true, servicePrices: {}, nextStep: null })
@@ -86,6 +91,38 @@ describe('планировщик обновляется сам', () => {
     expect(text()).toContain('Жанна')
   })
 
+  it('фоновый опрос это один вызов сервера; ответ «без изменений» ничего на экране не меняет', async () => {
+    await settle(10_100)
+    calls = []
+    await settle(10_100)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toMatch(/view=live&seen=./)
+    expect(text()).toContain('Алия')
+    expect(text()).toContain('Салтанат')
+  })
+
+  it('экран простоял, человек коснулся: свежая заявка появляется сразу', async () => {
+    await settle(195_000)
+    db.drafts = [draft('d2', 'Динара'), ...db.drafts]
+    calls = []
+    await act(async () => { document.body.dispatchEvent(new Event('pointerup', { bubbles: true })) })
+    await settle()
+    expect(calls).toHaveLength(1)
+    expect(text()).toContain('Динара')
+  })
+
+  it('заявку подтвердили, потом список вернулся к прежнему: экран не застревает на «без изменений»', async () => {
+    await settle(10_100)
+    const before = db.drafts
+    db.drafts = []
+    await click(byText('button', 'Подтвердить'))
+    await settle()
+    expect(text()).not.toContain('Алия')
+    db.drafts = before
+    await settle(10_100)
+    expect(text()).toContain('Алия')
+  })
+
   it('открытая форма, введённая сумма, выбранный день и ошибка остаются', async () => {
     const amount = document.querySelector('input[inputmode="decimal"]') as HTMLInputElement
     await click(byText('button', 'Пришёл'))
@@ -109,7 +146,7 @@ describe('планировщик обновляется сам', () => {
 
   it('поздний ответ старого опроса не возвращает подтверждённую заявку', async () => {
     let late: (r: Response) => void = () => {}
-    override = (url, method) => (url === '/api/planner/booking-drafts' && method === 'GET' ? new Promise<Response>(r => { late = r }) : undefined)
+    override = url => (isLive(url) ? new Promise<Response>(r => { late = r }) : undefined)
     await settle(10_100)
     const old = late
     override = null
@@ -118,7 +155,7 @@ describe('планировщик обновляется сам', () => {
     await click(byText('button', 'Подтвердить'))
     await settle()
     expect(text()).not.toContain('Алия')
-    old(json(200, { drafts: stale }))
+    old(json(200, { drafts: stale, bookings: db.bookings, tag: 'old' }))
     await settle()
     expect(text()).not.toContain('Алия')
   })

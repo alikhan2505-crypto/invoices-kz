@@ -2,6 +2,7 @@
 // Самообновление планировщика (просьба основателя 29.12): время и ответы сервера поддельные.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { startAutoRefresh, UnauthorizedError, type AutoRefresh } from './autoRefresh'
+import { agendaSource } from './agenda'
 
 type Pending = { signal: AbortSignal; ok: (v: string) => void; fail: (e: unknown) => void }
 
@@ -148,8 +149,32 @@ describe('опрос', () => {
   it.each(['pageshow', 'focus', 'online'])('%s сам по себе обновляет сразу', async (type) => {
     start()
     await answer(0, 'a')
-    await tick(5_000)
+    setHidden(true)
+    await tick(15_000)
+    hidden = false
     window.dispatchEvent(new Event(type))
+    expect(pending).toHaveLength(2)
+  })
+
+  it('быстрые уходы и возвраты: запрос не чаще раза в 10 секунд, но и не реже', async () => {
+    start()
+    await answer(0, 'a')
+    for (let i = 0; i < 4; i++) {
+      await tick(1_500)
+      setHidden(true)
+      await tick(500)
+      comeBack()
+    }
+    expect(pending).toHaveLength(1)
+    await tick(2_000)
+    expect(pending).toHaveLength(2)
+  })
+
+  it('появилась связь: сразу, даже если данные свежие', async () => {
+    start()
+    await answer(0, 'a')
+    await tick(2_000)
+    window.dispatchEvent(new Event('online'))
     expect(pending).toHaveLength(2)
   })
 
@@ -180,6 +205,145 @@ describe('опрос', () => {
   })
 })
 
+describe('экран стоит без касаний', () => {
+  // Каждый запрос сразу получает ответ.
+  async function run(ms: number) {
+    const before = pending.length
+    for (let t = 0; t < ms; t += 1_000) {
+      await tick(1_000)
+      pending.at(-1)!.ok('x')
+      await tick()
+    }
+    return pending.length - before
+  }
+  const touch = (type = 'pointerup') => { window.dispatchEvent(new Event(type)) }
+
+  it('первые три минуты каждые 10 секунд, дальше каждые 30', async () => {
+    start()
+    await answer(0, 'a')
+    expect(await run(180_000)).toBe(18)
+    expect(await run(300_000)).toBe(10)
+  })
+
+  it.each(['pointerup', 'pointercancel', 'keydown'])('%s после простоя: свежее сразу и снова шаг 10 секунд', async (type) => {
+    start()
+    await answer(0, 'a')
+    await run(195_000)
+    const n = pending.length
+    touch(type)
+    expect(pending).toHaveLength(n + 1)
+    await answer(n, 'b')
+    expect(await run(60_000)).toBe(6)
+  })
+
+  it('касание после простоя, а данным меньше 10 секунд: запрос через остаток, не через 30 секунд', async () => {
+    start()
+    await answer(0, 'a')
+    await run(214_000)
+    const n = pending.length
+    touch()
+    expect(pending).toHaveLength(n)
+    await tick(5_900)
+    expect(pending).toHaveLength(n)
+    await tick(200)
+    expect(pending).toHaveLength(n + 1)
+  })
+
+  it('касания, пока экраном пользуются, запросов не добавляют и продлевают частый шаг', async () => {
+    start()
+    await answer(0, 'a')
+    await run(175_000)
+    const n = pending.length
+    for (let i = 0; i < 20; i++) touch()
+    expect(pending).toHaveLength(n)
+    expect(await run(180_000)).toBe(18)
+  })
+
+  it('касание не обрывает запрос, который уже в пути', async () => {
+    start()
+    await answer(0, 'a')
+    await run(209_000)
+    await tick(1_000)
+    const n = pending.length
+    await tick(5_000)
+    touch()
+    expect(pending).toHaveLength(n)
+    expect(pending[n - 1].signal.aborted).toBe(false)
+  })
+
+  it('возврат в приложение после простоя: сразу и снова шаг 10 секунд', async () => {
+    start()
+    await answer(0, 'a')
+    await run(200_000)
+    setHidden(true)
+    await tick(3600_000)
+    const n = pending.length
+    setHidden(false)
+    expect(pending).toHaveLength(n + 1)
+    await answer(n, 'b')
+    expect(await run(60_000)).toBe(6)
+  })
+
+  it('связь мигает, человека нет: шаг остаётся 30 секунд', async () => {
+    start()
+    await answer(0, 'a')
+    await run(200_000)
+    window.dispatchEvent(new Event('online'))
+    await answer(pending.length - 1, 'b')
+    expect(await run(60_000)).toBe(2)
+  })
+
+  it('слушатели касаний пассивные и снимаются вместе с опросом', async () => {
+    const add = vi.spyOn(window, 'addEventListener')
+    const remove = vi.spyOn(window, 'removeEventListener')
+    start()
+    const touches = add.mock.calls.filter(c => ['pointerup', 'pointercancel', 'keydown'].includes(c[0]))
+    expect(touches).toHaveLength(3)
+    for (const [type, fn, options] of touches) {
+      expect(options).toMatchObject({ passive: true, capture: true })
+      refresher!.stop()
+      expect(remove.mock.calls.some(c => c[0] === type && c[1] === fn && (c[2] as { capture?: boolean })?.capture === true)).toBe(true)
+    }
+    await tick(400_000)
+    touch()
+    expect(pending).toHaveLength(1)
+  })
+})
+
+describe('сколько вызовов сервера', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  async function count(ms: number, touchEveryMs: number) {
+    const calls = { live: 0, full: 0 }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      // Не Response: его тело читается в настоящем времени, а оно здесь поддельное.
+      const reply = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
+      if (url.includes('view=live')) { calls.live++; return reply({ bookings: [], drafts: [] }) }
+      calls.full++
+      return reply({ bookings: [], drafts: [] })
+    }))
+    const source = agendaSource()
+    refresher = startAutoRefresh({ load: source.load, apply: source.applied, onUnauthorized })
+    for (let t = 0; t < ms; t += 60_000) {
+      await tick(60_000)
+      if (touchEveryMs && (t + 60_000) % touchEveryMs === 0) window.dispatchEvent(new Event('pointerup'))
+    }
+    return calls
+  }
+
+  it('час, пока экраном пользуются: 360 опросов, 12-13 из них полные (по два вызова)', async () => {
+    const { live, full } = await count(3600_000, 120_000)
+    expect(full).toBeLessThanOrEqual(26)
+    expect(live + full / 2).toBeGreaterThanOrEqual(359)
+    expect(live + full / 2).toBeLessThanOrEqual(361)
+  })
+
+  it('12 часов простоя: меньше 1 700 вызовов вместо 8 600', async () => {
+    const { live, full } = await count(12 * 3600_000, 0)
+    expect(live + full).toBeLessThan(1_700)
+    expect(live + full).toBeGreaterThan(1_400)
+  })
+})
+
 describe('сбои', () => {
   it('обрыв: данные не трогаем, повтор через 3 секунды, дальше обычный шаг', async () => {
     start()
@@ -202,7 +366,9 @@ describe('сбои', () => {
   it('неудача сразу после возврата не мешает следующему сигналу повторить', async () => {
     start()
     await answer(0, 'a')
-    await tick(5_000)
+    setHidden(true)
+    await tick(15_000)
+    hidden = false
     window.dispatchEvent(new Event('pageshow'))
     pending[1].fail(new TypeError('Load failed'))
     await tick()

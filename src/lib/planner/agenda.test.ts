@@ -1,6 +1,6 @@
 // Данные планировщика: загрузка двух списков и слияние с тем, что уже на экране.
-import { describe, it, expect, vi } from 'vitest'
-import { EMPTY_AGENDA, fetchAgenda, mergeAgenda, type Agenda, type Booking, type Draft, type ScheduleData } from './agenda'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { agendaSource, EMPTY_AGENDA, fetchAgenda, mergeAgenda, type Agenda, type Booking, type Draft, type ScheduleData } from './agenda'
 import { UnauthorizedError } from './autoRefresh'
 
 const NOW = Date.parse('2026-12-29T10:00:00Z')
@@ -68,6 +68,128 @@ describe('mergeAgenda', () => {
     const forced = mergeAgenda(prev, { drafts: prev.drafts, schedule: blank }, { background: false, nowMs: NOW })
     expect(forced.services).toEqual([])
     expect(forced.crmLinked).toBe(false)
+  })
+})
+
+describe('mergeAgenda: лёгкий ответ опроса', () => {
+  it('меняет записи, справочники, цены и подсказку не трогает', () => {
+    const prev = loaded()
+    const next = mergeAgenda(prev, { drafts: [], schedule: { bookings: [] } }, { background: true, nowMs: NOW })
+    expect(next).toEqual({ ...prev, drafts: [], bookings: [] })
+    expect(next.services).toBe(prev.services)
+  })
+
+  it('«без изменений»: тот же объект, но «сейчас» сверки идёт', () => {
+    const prev = mergeAgenda(EMPTY_AGENDA, { drafts: [], schedule: schedule({ bookings: [booking('b1', '2026-12-29T10:30:00+00:00')] }) }, { background: true, nowMs: NOW })
+    const unchanged = { drafts: null, schedule: null }
+    expect(mergeAgenda(prev, unchanged, { background: true, nowMs: NOW + 60_000 })).toBe(prev)
+    expect(mergeAgenda(prev, unchanged, { background: true, nowMs: NOW + 31 * 60_000 }).nowMs).toBe(NOW + 31 * 60_000)
+  })
+})
+
+describe('agendaSource: когда полный ответ, когда лёгкий', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+
+  function setup() {
+    vi.useFakeTimers({ now: NOW })
+    const srv = { tag: 't1', status: 200, fullStatus: 200, live: null as unknown }
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url)
+      if (url.includes('view=live')) {
+        if (srv.live) return json(srv.status, srv.live)
+        return json(srv.status, url.endsWith(`seen=${srv.tag}`) ? { unchanged: true } : { bookings: [], drafts: [draft('d1')], tag: srv.tag })
+      }
+      return url.includes('booking-drafts') ? json(srv.status, { drafts: [] }) : json(srv.fullStatus, schedule())
+    }))
+    const source = agendaSource()
+    // Один опрос: что ушло на сервер и что пришло.
+    async function poll(background = true, apply = true) {
+      urls.length = 0
+      const data = await source.load(new AbortController().signal, { background })
+      if (apply) source.applied(data)
+      return { urls: [...urls], data }
+    }
+    return { srv, poll }
+  }
+  const FULL = ['/api/planner/booking-drafts', '/api/planner/bookings']
+  const LIVE = '/api/planner/bookings?view=live'
+
+  it('открытие: полный; дальше один лёгкий запрос, потом с отпечатком последнего ответа', async () => {
+    const { poll } = setup()
+    expect((await poll()).urls).toEqual(FULL)
+    expect((await poll()).urls).toEqual([LIVE])
+    const third = await poll()
+    expect(third.urls).toEqual([`${LIVE}&seen=t1`])
+    expect(third.data).toEqual({ drafts: null, schedule: null, tag: 't1' })
+    expect((await poll()).urls).toEqual([`${LIVE}&seen=t1`])
+  })
+
+  it('после действия человека полный, старый отпечаток забыт', async () => {
+    const { poll } = setup()
+    await poll(); await poll()
+    expect((await poll(false)).urls).toEqual(FULL)
+    // Иначе список, вернувшийся к прежнему виду, пришёл бы как «без изменений», а на экране другой.
+    expect((await poll()).urls).toEqual([LIVE])
+  })
+
+  it('ответ, не попавший на экран, отпечатка не оставляет', async () => {
+    const { poll } = setup()
+    await poll()
+    await poll(true, false)
+    expect((await poll()).urls).toEqual([LIVE])
+  })
+
+  it('раз в пять минут полный', async () => {
+    const { poll } = setup()
+    await poll()
+    vi.setSystemTime(NOW + 299_000)
+    expect((await poll()).urls).toEqual([LIVE])
+    vi.setSystemTime(NOW + 300_000)
+    expect((await poll()).urls).toEqual(FULL)
+    expect((await poll()).urls).toEqual([LIVE])
+  })
+
+  it('пока расписание не пришло ни разу, каждый запрос полный', async () => {
+    const { srv, poll } = setup()
+    srv.fullStatus = 502
+    await poll()
+    expect((await poll()).urls).toEqual(FULL)
+    srv.fullStatus = 200
+    await poll()
+    expect((await poll()).urls).toEqual([LIVE])
+  })
+
+  it('плановый полный не удался: новые заявки идут лёгкими ответами, полный повторяется через минуту', async () => {
+    const { srv, poll } = setup()
+    await poll()
+    vi.setSystemTime(NOW + 300_000)
+    srv.fullStatus = 502
+    expect((await poll()).urls).toEqual(FULL)
+    expect((await poll()).urls).toEqual([LIVE])
+    vi.setSystemTime(NOW + 360_000)
+    expect((await poll()).urls).toEqual(FULL)
+  })
+
+  it('лёгкий ответ с одной половиной: вторая на экране остаётся, отпечатка нет', async () => {
+    const { srv, poll } = setup()
+    await poll()
+    srv.live = { bookings: null, drafts: [draft('d9')] }
+    expect((await poll()).data).toEqual({ drafts: [draft('d9')], schedule: null, tag: null })
+    expect((await poll()).urls).toEqual([LIVE])
+  })
+
+  it('лёгкий ответ: 401 это истёкший вход, 5xx и пустое тело это сбой', async () => {
+    const { srv, poll } = setup()
+    await poll()
+    srv.status = 401
+    await expect(poll()).rejects.toBeInstanceOf(UnauthorizedError)
+    srv.status = 503
+    await expect(poll()).rejects.toThrow('planner refresh failed')
+    srv.status = 200
+    srv.live = {}
+    await expect(poll()).rejects.toThrow('planner refresh failed')
   })
 })
 

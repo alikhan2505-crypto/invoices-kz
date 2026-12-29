@@ -2,18 +2,25 @@
 // Опрос, а не Supabase Realtime: вход в планировщик свой, по подписанной куке. Без React: время, сеть и
 // видимость вкладки проверяются тестами. Правила:
 // - запрос в пути всегда один, ответ заменённого запроса на экран не попадает;
+// - экраном пользуются: шаг 10 секунд; стоит без касаний: 30 секунд, а касание или возврат сразу дают свежее;
 // - в скрытой вкладке и во время действия человека опроса нет;
 // - сбой оставляет прежние данные и не останавливает опрос; 401 останавливает его до проверки входа.
 
-export const REFRESH_INTERVAL_MS = 10_000
+const REFRESH_INTERVAL_MS = 10_000
+// Планшет на стойке открыт весь день: каждый опрос это вызов функции и запросы к базе, а они не бесплатны.
+const IDLE_INTERVAL_MS = 30_000
+// Столько после открытия, возврата или касания экран считается занятым.
+const ACTIVE_FOR_MS = 3 * 60_000
 // Первый сбой подряд повторяем раньше: сразу после возврата в приложение сеть телефона часто ещё не готова.
 const RETRY_MS = 3_000
 const REQUEST_TIMEOUT_MS = 15_000
 // Действие дольше фонового запроса: подтверждение заявки ещё пишет клиенту в мессенджер.
 const ACTION_TIMEOUT_MS = 30_000
-// Возврат в приложение даёт несколько событий подряд: свежий запрос не заменяем, свежие данные не перезапрашиваем.
+// Возврат в приложение даёт несколько событий подряд: свежий запрос не заменяем.
 const WAKE_KEEP_REQUEST_MS = 3_000
-const WAKE_FRESH_DATA_MS = 1_000
+// Палец уже отпущен (или начал прокрутку): ответ не сдвинет карточку, пока её нажимают.
+const TOUCH_EVENTS = ['pointerup', 'pointercancel', 'keydown']
+const TOUCH_LISTENER = { passive: true, capture: true }
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -32,7 +39,7 @@ export type AutoRefresh = {
 }
 
 export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
-  load: (signal: AbortSignal) => Promise<T>
+  load: (signal: AbortSignal, info: { background: boolean }) => Promise<T>
   // background: обновление само по себе, а не после действия человека.
   apply: (data: T, info: { background: boolean }) => void
   onUnauthorized: () => Promise<void> | void
@@ -43,10 +50,14 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
   let actions = 0
   let failures = 0
   let freshAt = -Infinity
+  // Когда закончился последний запрос, удачный или нет: шаг считается от него.
+  let settledAt = Date.now()
+  let activeAt = Date.now()
   let checkingLogin = false
   let stopped = false
 
   const visible = () => document.visibilityState !== 'hidden'
+  const idle = () => Date.now() - activeAt >= ACTIVE_FOR_MS
   const paused = () => stopped || checkingLogin || actions > 0 || !visible()
 
   function cancelCurrent() {
@@ -58,7 +69,10 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
   function schedule() {
     clearTimeout(timer)
     if (paused()) return
-    timer = setTimeout(() => { void request(true) }, failures === 1 ? RETRY_MS : REFRESH_INTERVAL_MS)
+    const step = failures === 1 ? RETRY_MS : idle() ? IDLE_INTERVAL_MS : REFRESH_INTERVAL_MS
+    // Остаток шага, а не весь: частые уходы и возвраты иначе откладывали бы опрос без конца.
+    const left = Math.min(step, Math.max(0, settledAt + step - Date.now()))
+    timer = setTimeout(() => { void request(true) }, left)
   }
 
   function request(background: boolean): Promise<void> {
@@ -78,7 +92,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
     })
     let result: { data: T } | { error: unknown }
     try {
-      result = { data: await Promise.race([load(signal), aborted]) }
+      result = { data: await Promise.race([load(signal, { background: mine.background }), aborted]) }
     } catch (error) {
       result = { error }
     }
@@ -89,9 +103,10 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
       return
     }
     current = null
+    settledAt = Date.now()
     if ('data' in result) {
       failures = 0
-      freshAt = Date.now()
+      freshAt = settledAt
       apply(result.data, { background: mine.background })
     } else if (result.error instanceof UnauthorizedError) {
       void checkLogin()
@@ -112,6 +127,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
     } catch { /* нет связи: экран остаётся как есть */ }
     checkingLogin = false
     failures = 0
+    settledAt = Date.now()
     schedule()
   }
 
@@ -119,7 +135,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
     if (paused()) return
     const now = Date.now()
     if (!force && current && now - current.startedAt < WAKE_KEEP_REQUEST_MS) return
-    if (!force && !current && now - freshAt < WAKE_FRESH_DATA_MS) {
+    if (!force && !current && now - freshAt < REFRESH_INTERVAL_MS) {
       // Таймер мог быть снят уходом в фон: без этого опрос больше не начнётся.
       schedule()
       return
@@ -127,13 +143,23 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
     void request(true)
   }
 
-  const onReturn = () => wake(false)
+  // Касание или клавиша: экраном снова пользуются.
+  function onTouch() {
+    const wasIdle = idle()
+    activeAt = Date.now()
+    if (!wasIdle || current || paused()) return
+    if (activeAt - settledAt >= REFRESH_INTERVAL_MS) void request(true)
+    else schedule()
+  }
+
+  const onReturn = () => { activeAt = Date.now(); wake(false) }
   const onOnline = () => wake(true)
-  const onVisibility = () => { if (visible()) wake(false); else clearTimeout(timer) }
+  const onVisibility = () => { if (visible()) onReturn(); else clearTimeout(timer) }
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('pageshow', onReturn)
   window.addEventListener('focus', onReturn)
   window.addEventListener('online', onOnline)
+  for (const type of TOUCH_EVENTS) window.addEventListener(type, onTouch, TOUCH_LISTENER)
 
   void request(true)
 
@@ -162,6 +188,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
       window.removeEventListener('pageshow', onReturn)
       window.removeEventListener('focus', onReturn)
       window.removeEventListener('online', onOnline)
+      for (const type of TOUCH_EVENTS) window.removeEventListener(type, onTouch, TOUCH_LISTENER)
     },
   }
 }

@@ -15,7 +15,7 @@ import {
   minutesForService, type MasterConflict, type ServiceMinutes,
 } from '@/lib/planner/bookingConflict'
 import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
-import { EMPTY_AGENDA, fetchAgenda, mergeAgenda, type Agenda, type Booking } from '@/lib/planner/agenda'
+import { agendaSource, EMPTY_AGENDA, mergeAgenda, type Agenda, type Booking } from '@/lib/planner/agenda'
 import { startAutoRefresh, type AutoRefresh } from '@/lib/planner/autoRefresh'
 import { holdScroll } from '@/lib/planner/scrollAnchor'
 import './planner-form.css'
@@ -901,9 +901,11 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
 
   useEffect(() => {
     let shown = EMPTY_AGENDA
+    const source = agendaSource()
     const refresher = startAutoRefresh({
-      load: fetchAgenda,
+      load: source.load,
       apply: (data, { background }) => {
+        source.applied(data)
         setTodayKey(dayKey(new Date().toISOString()))
         const next = mergeAgenda(shown, data, { background, nowMs: Date.now() })
         if (next === shown) return
