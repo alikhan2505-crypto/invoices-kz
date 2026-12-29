@@ -6,17 +6,18 @@ const unlinked = (template: 'shop' | 'services' | 'other' | null) => ({ template
 describe('салон только по явному намерению', () => {
   it('«Продолжить настройку» у похожего черновика: не салон и без привязки', () => {
     expect(shownTemplate(unlinked(null), false)).toBeNull()
-    expect(shouldLinkSalon(unlinked(null), false, true)).toBe(false)
+    expect(shouldLinkSalon(unlinked(null), false)).toBe(false)
   })
   it('?template=salon главнее угаданного по полям', () => {
-    for (const t of [null, 'other', 'shop'] as const) {
-      expect(shownTemplate(unlinked(t), true)).toBe('salon')
-      expect(shouldLinkSalon(unlinked(t), true, true)).toBe(true)
-    }
+    for (const t of [null, 'other', 'shop'] as const) expect(shownTemplate(unlinked(t), true)).toBe('salon')
   })
-  it('салона нет или он уже связан: привязывать нечего', () => {
-    expect(shouldLinkSalon(unlinked(null), true, false)).toBe(false)
-    expect(shouldLinkSalon({ template: 'salon', salonLinked: true }, true, true)).toBe(false)
+  it('вернулся после создания планировщика: карточка «Салон» и предложение связать, а не привязка молча', () => {
+    expect(shouldLinkSalon(unlinked(null), false)).toBe(false)
+    expect(offersPlanner(unlinked(null), shownTemplate(unlinked(null), true), true)).toBe(true)
+    expect(openingStep(2, { chosenNow: false, offer: true })).toBe(2)
+  })
+  it('салон уже связан: привязывать нечего', () => {
+    expect(shouldLinkSalon({ template: 'salon', salonLinked: true }, true)).toBe(false)
     expect(shownTemplate({ template: 'salon', salonLinked: true }, false)).toBe('salon')
   })
 })
@@ -34,8 +35,7 @@ describe('черновик «Салон» без признака в адрес�
     expect(offersPlanner({ template: 'salon', salonLinked: true }, 'salon', true)).toBe(false)
   })
   it('«Продолжить» на /salon записывает выбор, даже когда планировщика ещё нет', () => {
-    expect(shouldLinkSalon(unlinked('other'), true, false, true)).toBe(true)
-    expect(shouldLinkSalon({ template: 'salon', salonLinked: true }, true, true, true)).toBe(false)
+    expect(shouldLinkSalon(unlinked('other'), true)).toBe(true)
   })
 })
 
@@ -44,6 +44,10 @@ describe('на каком шаге открыть черновик', () => {
     expect(openingStep(null, { chosenNow: true, offer: false })).toBe(2)
     expect(openingStep(4, { chosenNow: true, offer: false })).toBe(2)
     expect(openingStep(null, { chosenNow: false, offer: true })).toBe(2)
+  })
+  it('на «О вас» есть несохранённое: открываем его, даже если описание уже есть', () => {
+    expect(openingStep(null, { chosenNow: false, offer: false, unsaved: true })).toBe(2)
+    expect(openingStep(4, { chosenNow: false, offer: false, unsaved: true })).toBe(4)
   })
   it('шаг из адреса предложение не перебивает; иначе решает мастер', () => {
     expect(openingStep(4, { chosenNow: false, offer: true })).toBe(4)

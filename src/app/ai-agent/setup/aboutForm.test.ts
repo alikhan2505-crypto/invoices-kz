@@ -21,6 +21,11 @@ describe('шаг «О вас»: подстановка', () => {
     expect(opened(source({ linked: true, name: 'Моё имя' }), 'salon').name).toBe('Моё имя')
     expect(opened(source({ linked: true, desc: 'Телефон: +77010000000' }), 'salon').name).toBe('ИП Иванова')
   })
+  it('автоматическое название из профиля, обрезанное до 120 знаков, тоже уступает салону', () => {
+    const long = 'ТОО «Очень длинное название» '.repeat(6).trim()
+    const s = source({ linked: true, name: long.slice(0, 120) })
+    expect(opened({ ...s, prefill: { ...s.prefill, companyName: long } }, 'salon', { saved: true, justLinked: true }).name).toBe('Салон Динары')
+  })
   it('другие шаблоны берут профиль', () => {
     expect(opened(source({ name: 'Ассистент' }), 'shop')).toMatchObject({ name: 'ИП Иванова', phone: '+7 701 000 00 00', address: '', hours: '' })
   })

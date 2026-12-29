@@ -31,7 +31,7 @@ export default function BusinessStep({ s, headingRef, selected, busy, error, onP
   headingRef: Ref<HTMLHeadingElement>
   selected: TemplateKey | null
   busy: TemplateKey | null
-  error: boolean
+  error: string | null
   onPick: (key: TemplateKey) => void
   onNext: () => void
 }) {
@@ -63,7 +63,7 @@ export default function BusinessStep({ s, headingRef, selected, busy, error, onP
           )
         })}
       </div>
-      <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{error ? s.createError : null}</div>
+      <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{error}</div>
       <p className="text-sm mt-4" style={{ color: 'var(--nav-text-muted)' }}>{s.businessOffNote}</p>
       {selected && (
         <div className="flex justify-end mt-4">

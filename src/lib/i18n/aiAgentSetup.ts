@@ -18,6 +18,8 @@ export interface AiAgentSetupDict {
   fineTuneLink: string
   fineTuneText: string
   saveError: string
+  // нет связи: общее для «Дальше», карточек и «Связать»
+  offlineError: string
 
   // шаг 1 «Бизнес»
   businessTitle: string
@@ -27,6 +29,8 @@ export interface AiAgentSetupDict {
   templateSelected: string
   creating: string
   createError: string
+  // агент уже создан, не записался выбор другой карточки
+  changeError: string
   // непривязанный черновик уже есть, а владелец пришёл с /salon
   resumeTitle: string
   resumeText: string
@@ -77,6 +81,8 @@ export interface AiAgentSetupDict {
   testTitle: string
   testText: string
   suggestions: Record<TemplateKey, string[]>
+  // салон без планировщика: агент не записывает на время
+  suggestionsNoPlanner: string[]
   replyPrice: (price: number) => string
   testEmptyWallet: (balance: string, price: number) => string
   testEmptyWalletHint: string
@@ -86,6 +92,7 @@ export interface AiAgentSetupDict {
   channelsText: string
   channelConnectedNote: string
   channelsLater: string
+  channelsSkip: string
   instagramConnected: string
 
   // шаг 5 «Запуск»
@@ -151,6 +158,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     fineTuneLink: 'Расширенные настройки',
     fineTuneText: 'Тон, цель, сценарии и какие данные собирать. Всё уже заполнено, менять необязательно.',
     saveError: 'Не удалось сохранить. Попробуйте ещё раз.',
+    offlineError: 'Нет связи с интернетом. Введённое на месте, попробуйте ещё раз, когда связь появится.',
 
     businessTitle: 'Какой у вас бизнес?',
     businessText: 'По вашему ответу агент получит готовые настройки. Нажмите на подходящую карточку.',
@@ -164,9 +172,10 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templateSelected: 'Выбрано',
     creating: 'Готовим агента…',
     createError: 'Не удалось создать агента. Нажмите на карточку ещё раз.',
+    changeError: 'Не удалось сохранить выбор. Нажмите на карточку ещё раз.',
     resumeTitle: 'У вас уже есть черновик агента',
     resumeText: 'Продолжите его, и он станет агентом салона. Если черновик для другого дела, создайте нового.',
-    resumeContinue: (n) => `Продолжить «${n}»`,
+    resumeContinue: (n) => `Продолжить: ${n}`,
     resumeNew: 'Создать нового агента',
     resumeCreated: (d) => `создан ${d}`,
 
@@ -221,6 +230,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
       services: ['Сколько стоит?', 'Когда сможете приехать?', 'Позовите менеджера'],
       other: ['Чем вы занимаетесь?', 'Где вы находитесь?', 'Позовите менеджера'],
     },
+    suggestionsNoPlanner: ['Какие у вас услуги?', 'Где вы находитесь?', 'Позовите менеджера'],
     replyPrice: (p) => `Ответ ИИ стоит ${p} ₸`,
     testEmptyWallet: (b, p) => `На кошельке ${b} ₸, ответ ИИ стоит ${p} ₸.`,
     testEmptyWalletHint: 'Пополните кошелёк, чтобы проверить ответы, или пропустите этот шаг.',
@@ -228,7 +238,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     channelsTitle: 'Где агент будет отвечать?',
     channelsText: 'Один агент отвечает во всех каналах. Подключите хотя бы один, остальные можно добавить потом.',
     channelConnectedNote: 'Канал подключён. Нажмите «Дальше».',
-    channelsLater: 'Чтобы пойти дальше, подключите канал. Если сейчас некогда, закройте страницу: черновик сохранён в разделе «Агенты».',
+    channelsLater: 'Без канала агента не запустить. Если сейчас некогда, подключите его позже: черновик сохранён в разделе «Агенты».',
+    channelsSkip: 'Подключу позже',
     instagramConnected: 'Instagram подключён',
 
     launchTitle: 'Запуск',
@@ -287,6 +298,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     fineTuneLink: 'Кеңейтілген баптаулар',
     fineTuneText: 'Сөйлеу мәнері, мақсат, сценарийлер және қандай деректер жинау керек. Бәрі толтырылған, өзгерту міндетті емес.',
     saveError: 'Сақтау мүмкін болмады. Қайталап көріңіз.',
+    // не вычитан (29.12.2026): offlineError, changeError, channelsLater, channelsSkip
+    offlineError: 'Интернет байланысы жоқ. Жазғаныңыз орнында, байланыс қалпына келгенде қайталап көріңіз.',
 
     businessTitle: 'Бизнесіңіз қандай?',
     businessText: 'Жауабыңызға қарай агент дайын баптауларды алады. Сәйкес карточканы басыңыз.',
@@ -300,9 +313,10 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templateSelected: 'Таңдалды',
     creating: 'Агент дайындалуда…',
     createError: 'Агентті құру мүмкін болмады. Карточканы қайта басыңыз.',
+    changeError: 'Таңдауды сақтау мүмкін болмады. Карточканы қайта басыңыз.',
     resumeTitle: 'Сізде агенттің жобасы бар',
     resumeText: 'Оны жалғастырсаңыз, ол салон агентіне айналады. Жоба басқа іске арналған болса, жаңа агент құрыңыз.',
-    resumeContinue: (n) => `Жалғастыру: «${n}»`,
+    resumeContinue: (n) => `Жалғастыру: ${n}`,
     resumeNew: 'Жаңа агент құру',
     resumeCreated: (d) => `құрылған: ${d}`,
 
@@ -357,6 +371,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
       services: ['Бағасы қанша?', 'Қашан келе аласыз?', 'Менеджерді шақырыңызшы'],
       other: ['Немен айналысасыз?', 'Қай жердесіз?', 'Менеджерді шақырыңызшы'],
     },
+    suggestionsNoPlanner: ['Қандай қызметтеріңіз бар?', 'Қай жердесіз?', 'Менеджерді шақырыңызшы'],
     replyPrice: (p) => `AI жауабы ${p} ₸ тұрады`,
     testEmptyWallet: (b, p) => `Әмиянда ${b} ₸, AI жауабы ${p} ₸ тұрады.`,
     testEmptyWalletHint: 'Жауаптарды тексеру үшін әмиянды толтырыңыз немесе бұл қадамды өткізіп жіберіңіз.',
@@ -364,7 +379,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     channelsTitle: 'Агент қай жерде жауап береді?',
     channelsText: 'Бір агент барлық арнада жауап береді. Кемінде біреуін қосыңыз, қалғандарын кейін қосуға болады.',
     channelConnectedNote: 'Арна қосылды. «Әрі қарай» батырмасын басыңыз.',
-    channelsLater: 'Әрі қарай өту үшін арна қосыңыз. Қазір уақытыңыз болмаса, бетті жаба беріңіз: жоба «Агенттер» бөлімінде сақталған.',
+    channelsLater: 'Арнасыз агентті іске қосу мүмкін емес. Қазір уақытыңыз болмаса, арнаны кейін қосыңыз: жоба «Агенттер» бөлімінде сақталған.',
+    channelsSkip: 'Кейін қосамын',
     instagramConnected: 'Instagram қосылды',
 
     launchTitle: 'Іске қосу',
@@ -423,6 +439,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     fineTuneLink: 'Advanced settings',
     fineTuneText: 'Tone, goal, scenarios and which details to collect. Everything is already filled in, changes are optional.',
     saveError: 'Could not save. Please try again.',
+    offlineError: 'No internet connection. What you entered is still here, try again when you are back online.',
 
     businessTitle: 'What kind of business do you have?',
     businessText: 'Your answer gives the agent ready-made settings. Tap the card that fits.',
@@ -436,9 +453,10 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templateSelected: 'Selected',
     creating: 'Preparing the agent…',
     createError: 'Could not create the agent. Tap the card again.',
+    changeError: 'Could not save your choice. Tap the card again.',
     resumeTitle: 'You already have a draft agent',
     resumeText: 'Continue it and it becomes the salon’s agent. If the draft is for another business, create a new one.',
-    resumeContinue: (n) => `Continue “${n}”`,
+    resumeContinue: (n) => `Continue: ${n}`,
     resumeNew: 'Create a new agent',
     resumeCreated: (d) => `created ${d}`,
 
@@ -493,6 +511,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
       services: ['How much is it?', 'When can you come?', 'Can I talk to a manager?'],
       other: ['What do you do?', 'Where are you located?', 'Can I talk to a manager?'],
     },
+    suggestionsNoPlanner: ['What services do you offer?', 'Where are you located?', 'Can I talk to a manager?'],
     replyPrice: (p) => `An AI reply costs ${p} ₸`,
     testEmptyWallet: (b, p) => `Your wallet has ${b} ₸, an AI reply costs ${p} ₸.`,
     testEmptyWalletHint: 'Top up the wallet to test the replies, or skip this step.',
@@ -500,7 +519,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     channelsTitle: 'Where will the agent reply?',
     channelsText: 'One agent replies in every channel. Connect at least one, you can add the others later.',
     channelConnectedNote: 'Channel connected. Press “Next”.',
-    channelsLater: 'Connect a channel to continue. No time right now? Close the page: the draft is saved under Agents.',
+    channelsLater: 'The agent cannot be launched without a channel. No time right now? Connect one later: the draft is saved under Agents.',
+    channelsSkip: 'Connect later',
     instagramConnected: 'Instagram connected',
 
     launchTitle: 'Launch',

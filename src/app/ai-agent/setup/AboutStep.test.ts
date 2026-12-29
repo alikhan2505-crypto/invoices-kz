@@ -13,10 +13,10 @@ const tf = aiAgentFormsDict.ru
 function render(over: Partial<ComponentProps<typeof AboutStep>> = {}) {
   return renderToStaticMarkup(createElement(AboutStep, {
     s, tf, headingRef: null, template: 'other', form: { name: 'Салон', phone: '', address: '', hours: '', text: 'Маникюр' }, onChange: () => {},
-    linkedSalon: null, askPlanner: false, onSkipPlanner: () => {}, link: { busy: false, error: false, onLink: () => {} },
+    linkedSalon: null, askPlanner: false, onSkipPlanner: () => {}, link: { busy: false, error: null, onLink: () => {} },
     shop: null, shops: [], shopId: '', onShopId: () => {}, requisitesReady: false,
     hrefs: { salonNew: '/salon/new', salonSettings: '/salon/settings', requisites: '/profile/requisites' },
-    onLeave: () => {}, saving: false, saveError: false, canNext: true, onBack: () => {}, onNext: () => {}, ...over,
+    onLeave: () => {}, saving: false, saveError: null, canNext: true, onBack: () => {}, onNext: () => {}, ...over,
   }))
 }
 const tag = (html: string, label: string) => {
@@ -32,7 +32,7 @@ describe('шаг 2: привязка и сохранение не идут од�
     for (const label of [s.linkSalonButton, s.next, s.back, s.invoicesFillLink]) expect(off(html, label), label).toBe(false)
   })
   it('пока идёт «Связываем…», «Дальше», «Назад» и ссылки погашены', () => {
-    const html = render({ link: { busy: true, error: false, onLink: () => {} } })
+    const html = render({ link: { busy: true, error: null, onLink: () => {} } })
     for (const label of [s.linkSalonBusy, s.next, s.back, s.invoicesFillLink]) expect(off(html, label), label).toBe(true)
   })
   it('пока идёт сохранение, «Связать» и «Назад» погашены', () => {

@@ -2,8 +2,9 @@ import type { TemplateKey } from '@/lib/aiAgent/agentTemplates'
 import type { SetupStep } from '@/lib/aiAgent/setupWizard'
 
 // Салон привязывается к агенту и меняет его цель только по явному намерению
-// владельца: нажал карточку «Салон» или пришёл по ?template=salon (кнопка на
-// /salon, возврат после создания планировщика). Поля агента такого намерения не
+// владельца: нажал карточку «Салон», «Связать с планировщиком» или «Подключить
+// агента» на /salon. Адрес черновика с ?template=salon (возврат после создания
+// планировщика) помнит карточку, а связать предлагает кнопкой. Поля агента такого намерения не
 // доказывают: «Другое» с целью «собирать заявки» выглядит как салон без
 // планировщика (detectTemplate).
 
@@ -17,11 +18,12 @@ export function shownTemplate(agent: AgentTemplate, explicit: boolean): Template
 }
 
 /**
- * Записать ли агенту шаблон «Салон». resumed: владелец нажал «Продолжить» на
- * /salon, это выбор карточки, и он нужен агенту даже без планировщика.
+ * Записать ли агенту шаблон «Салон» при открытии черновика. resumed: пришёл с
+ * /salon и нажал «Продолжить», это выбор карточки, и он нужен агенту даже без
+ * планировщика.
  */
-export function shouldLinkSalon(agent: AgentTemplate, explicit: boolean, hasSalon: boolean, resumed = false): boolean {
-  return explicit && (hasSalon || resumed) && !agent.salonLinked
+export function shouldLinkSalon(agent: AgentTemplate, resumed: boolean): boolean {
+  return resumed && !agent.salonLinked
 }
 
 /**
@@ -35,9 +37,10 @@ export function offersPlanner(agent: AgentTemplate, shown: TemplateKey | null, h
 /**
  * Шаг из адреса с поправкой на салон. chosenNow: шаблон «Салон» записан прямо
  * сейчас, и «О вас» надо перечитать с данными салона, даже если оно заполнено.
+ * unsaved: на «О вас» вернулось набранное без «Дальше», его надо показать.
  */
-export function openingStep(requested: SetupStep | null, o: { chosenNow: boolean; offer: boolean }): SetupStep | null {
-  return o.chosenNow ? 2 : requested ?? (o.offer ? 2 : null)
+export function openingStep(requested: SetupStep | null, o: { chosenNow: boolean; offer: boolean; unsaved?: boolean }): SetupStep | null {
+  return o.chosenNow ? 2 : requested ?? (o.offer || o.unsaved ? 2 : null)
 }
 
 /**
