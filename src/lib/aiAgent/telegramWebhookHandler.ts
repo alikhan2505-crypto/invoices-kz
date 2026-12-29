@@ -18,7 +18,8 @@ import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
 import { findTemplateMatch, mergeCollectedData, findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './webhookHandler'
-import { sendTelegramBotMessage, sendTelegramBotPhoto, TELEGRAM_CAPTION_MAX, sendTelegramFlowStep, answerTelegramCallbackQuery, pairConversationHistory, TelegramApiError } from './telegram'
+import { sendTelegramBotMessage, sendTelegramBotPhoto, TELEGRAM_CAPTION_MAX, sendTelegramFlowStep, answerTelegramCallbackQuery, TelegramApiError } from './telegram'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
 import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { parseFlowDefinition, isTerminalStep, firstStep, findFlowTriggerMatch, resolveFlowButtonClick, type FlowStep } from './flow'
 import { agentCanReply, agentReplyState, storesInboundOnly } from './planGate'
@@ -266,20 +267,19 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
   // (default 5); rows are fetched newest-first with slack for unpaired
   // drafts/skips, then re-ascended for the pairing walk.
   const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 0 ? agent.history_pairs : 5
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (historyPairs > 0) {
     const { data: historyRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
       .order('created_at', { ascending: false })
       .limit(Math.min(historyPairs * 4, 80))
     if (historyRows && historyRows[0]) {
       historyGapHours = (Date.now() - new Date(historyRows[0].created_at).getTime()) / 3_600_000
     }
-    const pairs = pairConversationHistory((historyRows || []).slice().reverse(), historyPairs)
-    if (pairs.length > 0) conversationHistory = pairs
+    history = await resolveDialogHistory(supabase, conn.agentId, (historyRows || []).slice().reverse(), { maxPairs: historyPairs, currentExternalId: params.externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -325,7 +325,7 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
       incomingText: params.incomingText,
       fromUsername: params.fromHandle,
       source: 'dm',
-      conversationHistory,
+      ...history,
       historyGapHours,
       image: params.media?.kind === 'image' ? { base64: params.media.base64, mediaType: params.media.mediaType } : undefined,
       businessContextLine: replyContext.businessContextLine,

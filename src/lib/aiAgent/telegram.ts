@@ -139,6 +139,9 @@ export function parseTelegramUpdate(update: unknown): ParsedTelegramUpdate {
 // it. Falsy/undefined treated as false, not true, so a caller that forgets
 // to select the column degrades to "pair nothing" rather than silently
 // reintroducing this bug.
+//
+// Живые каналы с 29.12.2026 собирают историю в dialogHistory.ts (то же правило is_ai_generated плюс
+// сообщения без ответа модели); эта функция осталась у перегенерации черновика (review/regenerate).
 export function pairConversationHistory(
   rows: { direction: string; text: string; status: string; is_ai_generated?: boolean | null }[],
   maxPairs: number

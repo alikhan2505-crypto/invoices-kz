@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { promisesInvoice } from './aiAgent/invoiceDrafts'
 import { promisesBooking } from './aiAgent/bookingDrafts'
+import { unansweredPromptBlock, type UnansweredEntry } from './aiAgent/dialogHistory'
 
 // Phase 3 «счёт из чата»: the one tool the multi-tenant agent pipelines
 // may enable (see the invoiceTool param below). Schema mirrors
@@ -70,6 +71,9 @@ export async function generateAiReply(params: {
   // Only ever populated for source: 'dm' -- a comment thread under a post
   // isn't a continuous conversation the same way.
   conversationHistory?: { incoming: string; reply: string }[]
+  // Сообщения клиента после последнего ответа модели (на них ответил сценарий, шаблон, сотрудник
+  // или никто), см. aiAgent/dialogHistory.ts. Нет таких: промпт прежний до байта.
+  unanswered?: UnansweredEntry[]
   // Hours since the last message in this conversation (either direction),
   // before this one. Only meaningful alongside conversationHistory -- lets
   // the "не здоровайся заново" rule below relax after a real gap, instead
@@ -201,7 +205,7 @@ export async function generateAiReply(params: {
         : `Пользователь ${params.fromUsername} прислал(а) фото без подписи.`)
     : `Пользователь ${params.fromUsername} написал: "${params.incomingText}"`
 
-  const textContent = `${params.businessContextLine} ${contextLine}${historyBlock}
+  const textContent = `${params.businessContextLine} ${contextLine}${historyBlock}${unansweredPromptBlock(params.unanswered)}
 
 ${messageLine}
 

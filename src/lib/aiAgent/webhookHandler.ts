@@ -8,6 +8,8 @@ import { sendTemplateReply } from './templateButtonReply'
 import { pickProductPhoto } from './productPhoto'
 import { generateAiReply } from '@/lib/instagramAiReply'
 import { buildCollectFieldsToExtract } from './promptContext'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
+import { isGreetingOnly } from './greeting'
 import { buildAgentReplyContext } from './replyContext'
 import { loadAgentCatalog } from './catalogContext'
 import { buildInvoiceToolExecutor } from './invoiceSend'
@@ -207,6 +209,9 @@ interface TenantIncomingParams {
   // set for source: 'comment' (a comment can't carry an attachment from the
   // commenter).
   media?: { kind: 'image'; base64: string; mediaType: string }
+  // Текст получен расшифровкой голосового. Нужен только стартовому сценарию: на первое голосовое
+  // он запускается всегда, как и на фото (решение по голосовым отдельное).
+  voice?: boolean
   // Что писать в журнал входящих, если оно отличается от текста для конвейера
   // (нажатие «готового вопроса»: в журнале подпись кнопки, в конвейер идёт
   // payload-слово).
@@ -318,7 +323,10 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
     return
   }
 
-  if (isFirstMessage) {
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  // Первое фото, голосовое или вложение без текста по-прежнему запускает сценарий всегда.
+  if (isFirstMessage && (params.media || params.voice || params.attachmentOnly || isGreetingOnly(params.incomingText))) {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
@@ -561,47 +569,31 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
   // own history fetch (instagram/webhook/route.ts's handleIncoming), just
   // reshaped for this schema: ai_agent_messages stores one row per
   // inbound/outbound message rather than one row per exchange, so rows are
-  // paired up here (inbound followed by the next *sent* outbound reply --
-  // a still-pending or skipped draft was never actually seen by the
-  // customer, so it doesn't count as "already said"). The current turn's
-  // own just-inserted inbound row naturally never forms a pair (nothing
-  // outbound follows it yet), so it doesn't need to be excluded separately.
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  // paired up in dialogHistory.ts, shared with the other channels.
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (params.source === 'dm') {
-    const { data: historyRows } = await supabase
+    const { data: newestRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(20)
+    // Последние двадцать строк, а не первые: иначе в длинном диалоге модель помнила бы только его
+    // начало и не видела свежий вопрос без ответа.
+    const historyRows = (newestRows || []).slice().reverse()
     // historyRows' own last element is THIS turn's just-inserted inbound row
     // (see the comment above) -- the one before it is the most recent PRIOR
     // message, which is what decides whether a "с возвращением" greeting
     // reads as natural (see instagramAiReply.ts's REGREET_GAP_HOURS).
-    if (historyRows && historyRows.length >= 2) {
+    if (historyRows.length >= 2) {
       historyGapHours = (Date.now() - new Date(historyRows[historyRows.length - 2].created_at).getTime()) / 3_600_000
-    }
-    const pairs: { incoming: string; reply: string }[] = []
-    let pendingIncoming: string | null = null
-    for (const row of historyRows || []) {
-      if (row.direction === 'inbound') {
-        pendingIncoming = row.text
-      } else if (row.direction === 'outbound' && row.status === 'sent' && row.is_ai_generated && pendingIncoming) {
-        // is_ai_generated gates this the same way pairConversationHistory
-        // (telegram.ts) does for the other 3 channels -- see its comment for
-        // why: an invoice-link/payment-confirmation/template send is real,
-        // delivered text, but not something the model itself composed, so it
-        // must not be replayed into the model's own context as its own words.
-        pairs.push({ incoming: pendingIncoming, reply: row.text })
-        pendingIncoming = null
-      }
     }
     // Depth is owner-configurable per agent (Контроль / "Глубина памяти
     // диалога", ai_agents.history_pairs, default 5) -- more pairs = better
     // context but a costlier prompt on every reply.
     const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 1 ? agent.history_pairs : 5
-    if (pairs.length > 0) conversationHistory = pairs.slice(-historyPairs)
+    history = await resolveDialogHistory(supabase, conn.agentId, historyRows, { maxPairs: historyPairs, currentExternalId: params.externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -647,7 +639,7 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
       incomingText: params.incomingText,
       fromUsername: params.fromUsername,
       source: params.source,
-      conversationHistory,
+      ...history,
       historyGapHours,
       image: params.media?.kind === 'image' ? { base64: params.media.base64, mediaType: params.media.mediaType } : undefined,
       businessContextLine: replyContext.businessContextLine,

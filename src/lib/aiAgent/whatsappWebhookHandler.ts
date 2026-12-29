@@ -18,7 +18,8 @@ import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
 import { findTemplateMatch, mergeCollectedData, findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './webhookHandler'
-import { pairConversationHistory } from './telegram'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
+import { isGreetingOnly } from './greeting'
 import { sendWhatsAppImage, sendWhatsAppMessage, sendWhatsAppFlowStep, WhatsAppApiError } from '@/lib/whatsapp'
 import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { findFlowTriggerMatch, type FlowStep } from './flow'
@@ -173,6 +174,9 @@ interface WhatsAppIncomingParams {
   // this goes straight to generateAiReply's `image` param instead. Never
   // set for a transcribed voice message (that flows as plain incomingText).
   media?: { kind: 'image'; base64: string; mediaType: string }
+  // Текст получен расшифровкой голосового. Нужен только стартовому сценарию: на первое голосовое
+  // он запускается всегда, как и на фото (решение по голосовым отдельное).
+  voice?: boolean
   // Meta's Click-to-WhatsApp click id, present only on a conversation's
   // genuinely first message. Persisted on the conversation (below), never
   // re-derived from a later message.
@@ -274,7 +278,10 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
     return
   }
 
-  if (isFirstMessage) {
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  // Первое фото или голосовое по-прежнему запускает сценарий всегда.
+  if (isFirstMessage && (params.media || params.voice || isGreetingOnly(params.incomingText))) {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
@@ -382,12 +389,12 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
   // Prior exchanges with this number, so the model doesn't re-greet someone
   // mid-conversation -- same depth/pairing rule as the Telegram path.
   const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 0 ? agent.history_pairs : 5
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (historyPairs > 0) {
     const { data: historyRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
       .order('created_at', { ascending: false })
       .limit(Math.min(historyPairs * 4, 80))
@@ -398,8 +405,7 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
     if (historyRows && historyRows[0]) {
       historyGapHours = (Date.now() - new Date(historyRows[0].created_at).getTime()) / 3_600_000
     }
-    const pairs = pairConversationHistory((historyRows || []).slice().reverse(), historyPairs)
-    if (pairs.length > 0) conversationHistory = pairs
+    history = await resolveDialogHistory(supabase, conn.agentId, (historyRows || []).slice().reverse(), { maxPairs: historyPairs, currentExternalId: params.externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -456,7 +462,7 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
       incomingText: params.incomingText,
       fromUsername: params.customerHandle,
       source: 'dm',
-      conversationHistory,
+      ...history,
       historyGapHours,
       image: params.media?.kind === 'image' ? { base64: params.media.base64, mediaType: params.media.mediaType } : undefined,
       businessContextLine: replyContext.businessContextLine + knownPhoneLine,

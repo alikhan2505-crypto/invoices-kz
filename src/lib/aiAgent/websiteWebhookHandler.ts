@@ -15,7 +15,8 @@ import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
 import { findTemplateMatch, mergeCollectedData, findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './webhookHandler'
-import { pairConversationHistory } from './telegram'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
+import { isGreetingOnly } from './greeting'
 import { findFlowTriggerMatch, type FlowStep } from './flow'
 import { startFlow, handleFlowButtonClick, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
 import { sendIntoConversation } from './channelSend'
@@ -163,7 +164,9 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
     return
   }
 
-  if (isFirstMessage) {
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  if (isFirstMessage && isGreetingOnly(params.text)) {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
@@ -219,20 +222,19 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
   }
 
   const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 0 ? agent.history_pairs : 5
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (historyPairs > 0) {
     const { data: historyRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
       .order('created_at', { ascending: false })
       .limit(Math.min(historyPairs * 4, 80))
     if (historyRows && historyRows[0]) {
       historyGapHours = (Date.now() - new Date(historyRows[0].created_at).getTime()) / 3_600_000
     }
-    const pairs = pairConversationHistory((historyRows || []).slice().reverse(), historyPairs)
-    if (pairs.length > 0) conversationHistory = pairs
+    history = await resolveDialogHistory(supabase, conn.agentId, (historyRows || []).slice().reverse(), { maxPairs: historyPairs, currentExternalId: params.externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -274,7 +276,7 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
       incomingText: params.text,
       fromUsername: 'посетитель сайта',
       source: 'dm',
-      conversationHistory,
+      ...history,
       historyGapHours,
       businessContextLine: replyContext.businessContextLine,
       collectFieldsToExtract: buildCollectFieldsToExtract(Array.isArray(agent.collect_fields) ? agent.collect_fields : undefined),

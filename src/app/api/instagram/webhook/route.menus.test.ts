@@ -154,6 +154,7 @@ describe('вложения', () => {
     it('голосовое по-прежнему расшифровывается', async () => {
       await post([{ ...base, message: { mid: 'B4', attachments: [{ type: 'audio', payload: { url: 'https://x/a.mp4' } }] } }])
       expect(h.incoming[0].incomingText).toBe('расшифровка')
+      expect(h.incoming[0].voice).toBe(true)
     })
   })
 
