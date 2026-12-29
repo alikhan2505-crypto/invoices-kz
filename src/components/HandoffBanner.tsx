@@ -1,7 +1,8 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { useLanguage, type Lang } from '@/components/LanguageProvider'
-import { handoffProductName, handoffReturnHref, parseHandoff, type Handoff } from '@/lib/crossProduct'
+import { handoffFor, handoffProductName, handoffReturnHref, parseHandoff, type Handoff } from '@/lib/crossProduct'
 
 const STORAGE_KEY = 'product_handoff'
 
@@ -11,17 +12,20 @@ const TEXT: Record<Lang, { from: (n: string) => string; back: (n: string) => str
   en: { from: (n) => `You came from ${n}`, back: (n) => `← Back to ${n}`, close: 'Close' },
 }
 
-function load(): Handoff | null {
-  const fromUrl = parseHandoff(window.location.search)
-  if (fromUrl) {
-    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(fromUrl)) } catch { /* private mode */ }
-    // Keep the address clean; the banner lives on from storage.
+// Keep the address clean; the banner lives on from storage. На следующем тике:
+// при первой загрузке роутер Next перехватывает replaceState уже после нашего
+// эффекта, и запись истории без его данных ломала «Назад» на эту страницу.
+function cleanAddress() {
+  setTimeout(() => {
+    if (!parseHandoff(window.location.search)) return
     const url = new URL(window.location.href)
     url.searchParams.delete('from')
     url.searchParams.delete('back')
     window.history.replaceState(null, '', url.pathname + url.search + url.hash)
-    return fromUrl
-  }
+  }, 0)
+}
+
+function readStored(): Handoff | null {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY)
     if (!raw) return null
@@ -34,13 +38,30 @@ function load(): Handoff | null {
 
 export default function HandoffBanner() {
   const { lang } = useLanguage()
+  const pathname = usePathname()
   const [handoff, setHandoff] = useState<Handoff | null>(null)
 
   const barRef = useRef<HTMLDivElement>(null)
 
+  const prevPathname = useRef<string | null>(null)
+  const dismissed = useRef<Handoff | null>(null)
+  // Хранилище недоступно (приватный режим): плашка живёт хотя бы до перезагрузки.
+  const shown = useRef<Handoff | null>(null)
+
+  // На каждой новой странице, а не один раз: переход внутри сайта (router.push)
+  // этот компонент не пересоздаёт, и плашки после него не было (qa 29.12.2026).
   useEffect(() => {
-    setHandoff(load())
-  }, [])
+    const fromUrl = parseHandoff(window.location.search)
+    const next = handoffFor({ fromUrl, stored: readStored() ?? shown.current, pathname, prevPathname: prevPathname.current, dismissed: dismissed.current })
+    prevPathname.current = pathname
+    shown.current = next
+    try {
+      if (next) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      else sessionStorage.removeItem(STORAGE_KEY)
+    } catch { /* private mode */ }
+    if (fromUrl) cleanAddress()
+    setHandoff(prev => (prev && next && prev.from === next.from && prev.back === next.back ? prev : next))
+  }, [pathname])
 
   // Плашка закреплена внизу экрана и раньше закрывала кнопку покупки Про в конце страницы
   // (прогон воронки Kaspi 07.11.2026, blocker). Теперь странице добавляется нижний отступ ровно
@@ -61,6 +82,8 @@ export default function HandoffBanner() {
   const name = handoffProductName(handoff)
 
   function dismiss() {
+    dismissed.current = handoff
+    shown.current = null
     try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* ignore */ }
     setHandoff(null)
   }

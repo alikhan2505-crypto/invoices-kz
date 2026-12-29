@@ -61,6 +61,25 @@ export function parseHandoff(search: string): Handoff | null {
   return { from: from as ProductKey, back }
 }
 
+// Раздел, из которого пришли (/ai-agent, /kaspi-shop, /kaspi-api): вернулся туда,
+// и предлагать «вернуться» больше некуда.
+export function isAtHandoffHome(h: Handoff, pathname: string): boolean {
+  const home = BACK_PREFIXES.find((p) => h.back === p || h.back.startsWith(`${p}/`) || h.back.startsWith(`${p}?`))
+  return !!home && (pathname === home || pathname.startsWith(`${home}/`))
+}
+
+// Какая плашка нужна на открытой странице. fromUrl: пришли по ссылке с
+// ?from=&back= прямо сейчас, stored: запомненная в этой вкладке раньше.
+// dismissed: закрытая крестиком. Тот же адрес, принесённый перенаправлением, её
+// не воскрешает, а новый переход из раздела, откуда пришли, показывает снова.
+export function handoffFor(o: { fromUrl: Handoff | null; stored: Handoff | null; pathname: string; prevPathname: string | null; dismissed: Handoff | null }): Handoff | null {
+  const h = o.fromUrl ?? o.stored
+  if (!h || isAtHandoffHome(h, o.pathname)) return null
+  const closed = o.dismissed?.from === h.from && o.dismissed.back === h.back
+  if (closed && !(o.fromUrl && o.prevPathname && isAtHandoffHome(h, o.prevPathname))) return null
+  return h
+}
+
 export function handoffReturnHref(h: Handoff, hostname: string): string {
   return `${originFor(h.from, hostname)}${h.back}`
 }
