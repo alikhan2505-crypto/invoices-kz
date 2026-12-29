@@ -43,7 +43,6 @@ const run = (at?: string) => {
     renewedByCard: async () => new Set(),
     sendMail,
     now: () => new Date(clock).getTime(),
-    holdProEmail: false,
     ...extra,
   })
 }
@@ -129,16 +128,31 @@ describe('runPlanExpiry: два напоминания при любом вре�
   })
 })
 
-describe('runPlanExpiry: письмо для Про ждёт решения основателя', () => {
-  it('по умолчанию у Про только колокольчик, Базовому письмо уходит; после решения письмо уходит и Про', async () => {
+describe('runPlanExpiry: письмо владельцу Про', () => {
+  const PRO_KEEPS = 'Счета останутся в кабинете, даже если вы не продлите. КП, АВР и накладные тоже сохранятся, открыть их можно будет после продления.'
+  const BASIC_KEEPS = 'Счета и документы останутся в кабинете, даже если вы не продлите.'
+  it('уходит вместе с Базовым, у каждого свой абзац о документах', async () => {
     setup(owner('pro', { plan: 'pro' }), owner('basic'))
-    extra.holdProEmail = undefined
-    expect(await run(DAY3)).toMatchObject({ emails: 1, emailHeld: 1, emailSkipped: 0, bells: 2, failed: 0 })
-    expect(mails()).toEqual(['basic@example.com: Базовый тариф заканчивается 14 января'])
-    extra.holdProEmail = false
-    expect(await run(DAY2)).toMatchObject({ emails: 1, emailHeld: 0, bells: 0 })
-    expect(mails()[1]).toBe('pro@example.com: Тариф Про заканчивается 14 января')
+    expect(await run(DAY3)).toMatchObject({ emails: 2, emailSkipped: 0, bells: 2, failed: 0 })
+    expect(mails()).toEqual(['pro@example.com: Тариф Про заканчивается 14 января', 'basic@example.com: Базовый тариф заканчивается 14 января'])
+    const [pro, basic] = sendMail.mock.calls.map(c => c[0].html)
+    expect(pro).toContain(PRO_KEEPS)
+    expect(pro).not.toContain(BASIC_KEEPS)
+    expect(basic).toContain(BASIC_KEEPS)
+    expect(basic).not.toContain(PRO_KEEPS)
   })
+  for (const [name, endsUtc, at, last] of [
+    ['в день окончания', '2027-01-14T07:56:00', DAY0, 'Тариф Про заканчивается сегодня'],
+    ['накануне', '2027-01-14T03:30:00', DAY1, 'Тариф Про заканчивается завтра, 14 января'],
+  ]) {
+    it(`за 3 дня и ${name}: два письма, в обоих абзац для Про`, async () => {
+      setup(owner('pro', { plan: 'pro', plan_expires_at: endsUtc }))
+      await run(DAY3)
+      await run(at)
+      expect(mails()).toEqual(['pro@example.com: Тариф Про заканчивается 14 января', `pro@example.com: ${last}`])
+      for (const [mail] of sendMail.mock.calls) expect(mail.html).toContain(PRO_KEEPS)
+    })
+  }
 })
 
 describe('runPlanExpiry: кому не пишем', () => {

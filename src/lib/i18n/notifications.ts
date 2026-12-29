@@ -427,7 +427,7 @@ export const notificationEventTexts: Record<NotificationEventKey, EventTexts> = 
     kk: { label: 'Бақылаудағы контрагент: жаңа тәуекел белгісі', desc: 'Бақылау тізіміндегі БСН бойынша жаңа тәуекел белгісі пайда болса, хат тәулігіне бір реттен жиі келмейді.' },
     en: { label: 'Watched counterparty: a new risk sign', desc: 'An email at most once a day when a BIN on your watch list gets a new risk sign.' },
   },
-  // kk не вычитан (29.12.2026).
+  // kk вычитан основателем 29.12.2026.
   plan_expiring: {
     ru: { label: 'Тариф заканчивается', desc: 'За 3 дня до окончания платного тарифа и в последний день или накануне.' },
     kk: { label: 'Тариф мерзімі аяқталады', desc: 'Ақылы тариф аяқталардан 3 күн бұрын және соңғы күні немесе оның алдындағы күні.' },
