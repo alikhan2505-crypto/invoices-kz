@@ -9,6 +9,8 @@ export const REFRESH_INTERVAL_MS = 10_000
 // Первый сбой подряд повторяем раньше: сразу после возврата в приложение сеть телефона часто ещё не готова.
 const RETRY_MS = 3_000
 const REQUEST_TIMEOUT_MS = 15_000
+// Действие дольше фонового запроса: подтверждение заявки ещё пишет клиенту в мессенджер.
+const ACTION_TIMEOUT_MS = 30_000
 // Возврат в приложение даёт несколько событий подряд: свежий запрос не заменяем, свежие данные не перезапрашиваем.
 const WAKE_KEEP_REQUEST_MS = 3_000
 const WAKE_FRESH_DATA_MS = 1_000
@@ -23,7 +25,9 @@ export class UnauthorizedError extends Error {
 export type AutoRefresh = {
   // Действие человека: фон молчит, пока оно идёт, а после него данные запрашиваются заново.
   // Завершается, когда свежие данные уже на экране (или запрос за ними не удался).
-  act: <R>(action: () => Promise<R>) => Promise<R>
+  // signal отдать в fetch: без связи запрос мог бы висеть минутами, и всё это время фон молчал бы. Обрыв не
+  // значит, что сервер ничего не сделал: что вышло на деле, покажут свежие данные.
+  act: <R>(action: (signal: AbortSignal) => Promise<R>) => Promise<R>
   stop: () => void
 }
 
@@ -115,7 +119,11 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
     if (paused()) return
     const now = Date.now()
     if (!force && current && now - current.startedAt < WAKE_KEEP_REQUEST_MS) return
-    if (!force && !current && now - freshAt < WAKE_FRESH_DATA_MS) return
+    if (!force && !current && now - freshAt < WAKE_FRESH_DATA_MS) {
+      // Таймер мог быть снят уходом в фон: без этого опрос больше не начнётся.
+      schedule()
+      return
+    }
     void request(true)
   }
 
@@ -135,9 +143,12 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
       clearTimeout(timer)
       // Ответ, запрошенный до действия, его результата не знает. Запрос после соседнего действия не трогаем.
       if (current?.background) cancelCurrent()
+      const limit = new AbortController()
+      const timeout = setTimeout(() => limit.abort(), ACTION_TIMEOUT_MS)
       try {
-        return await action()
+        return await action(limit.signal)
       } finally {
+        clearTimeout(timeout)
         if (!stopped && !checkingLogin) await request(false)
         actions--
         schedule()

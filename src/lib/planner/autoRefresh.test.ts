@@ -96,6 +96,53 @@ describe('опрос', () => {
     await answer(1, 'b')
     window.dispatchEvent(new Event('focus'))
     expect(pending).toHaveLength(2)
+    await tick(10_000)
+    expect(pending).toHaveLength(3)
+  })
+
+  // Находка ревью: уход в фон снимал таймер, а возврат к данным моложе секунды его не ставил.
+  const comeBack = () => {
+    setHidden(false)
+    window.dispatchEvent(new Event('pageshow'))
+    window.dispatchEvent(new Event('focus'))
+  }
+
+  it('свернул и вернулся меньше чем через секунду после ответа: опрос продолжается', async () => {
+    start()
+    await answer(0, 'a')
+    await tick(200)
+    setHidden(true)
+    await tick(300)
+    comeBack()
+    expect(pending).toHaveLength(1)
+    await tick(10_000)
+    expect(pending).toHaveLength(2)
+  })
+
+  it('ответ пришёл в скрытую вкладку, вернулся через полсекунды: опрос продолжается', async () => {
+    start()
+    setHidden(true)
+    await answer(0, 'a')
+    await tick(500)
+    comeBack()
+    expect(pending).toHaveLength(1)
+    await tick(10_000)
+    expect(pending).toHaveLength(2)
+  })
+
+  it('действие завершилось в скрытой вкладке, вернулся через полсекунды: опрос продолжается', async () => {
+    start()
+    await answer(0, 'a')
+    const action = refresher!.act(async () => {})
+    setHidden(true)
+    await tick()
+    await answer(1, 'b')
+    await action
+    await tick(500)
+    comeBack()
+    expect(pending).toHaveLength(2)
+    await tick(10_000)
+    expect(pending).toHaveLength(3)
   })
 
   it.each(['pageshow', 'focus', 'online'])('%s сам по себе обновляет сразу', async (type) => {
@@ -239,6 +286,23 @@ describe('действие человека', () => {
     await answer(1, 'после первого')
     await Promise.all([a, b])
     expect(applied.map(x => x.data)).toEqual(['a', 'после обоих'])
+  })
+
+  it('действие зависло без связи: через 30 секунд обрывается, данные свежие, опрос живёт', async () => {
+    start()
+    await answer(0, 'a')
+    const action = refresher!.act(signal => new Promise<string>(r => {
+      signal.addEventListener('abort', () => r('не удалось'), { once: true })
+    }))
+    await tick(29_900)
+    expect(pending).toHaveLength(1)
+    await tick(200)
+    expect(pending).toHaveLength(2)
+    await answer(1, 'b')
+    expect(await action).toBe('не удалось')
+    expect(applied.at(-1)).toEqual({ data: 'b', background: false })
+    await tick(10_000)
+    expect(pending).toHaveLength(3)
   })
 
   it('действие упало или данные после него не пришли: опрос живёт', async () => {

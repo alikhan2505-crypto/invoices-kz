@@ -25,7 +25,7 @@ const booking = (id: string, name: string, startsAt: string) => ({
 
 type Reply = Response | Promise<Response>
 let db: { drafts: ReturnType<typeof draft>[]; bookings: ReturnType<typeof booking>[]; session: number; status: number }
-let override: ((url: string, method: string) => Reply | undefined) | null
+let override: ((url: string, method: string, signal?: AbortSignal | null) => Reply | undefined) | null
 let calls: { url: string; method: string }[]
 let root: Root
 let host: HTMLDivElement
@@ -52,7 +52,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method || 'GET'
     calls.push({ url, method })
-    const special = override?.(url, method)
+    const special = override?.(url, method, init?.signal)
     if (special) return special
     if (url === '/api/planner/session') return json(db.session, { salonName: 'Красавицы' })
     if (url === '/api/planner/login/init') return json(200, { code: 'X', botUsername: 'bot' })
@@ -151,6 +151,67 @@ describe('планировщик обновляется сам', () => {
     db.drafts = [draft('d2', 'Динара')]
     await settle(3_100)
     expect(text()).toContain('Динара')
+  })
+
+  // Находка ревью: новая заявка встаёт первой, её кнопки оказываются под пальцем вместо кнопок прежней.
+  it('нажатие сразу после фоновой вставки заявки не принимается, через полсекунды принимается', async () => {
+    const posts = () => calls.filter(c => c.method === 'POST' && c.url === '/api/planner/booking-drafts').length
+    await settle(10_000)
+    db.drafts = [draft('d2', 'Динара'), ...db.drafts]
+    await settle(10_000)
+    expect(text()).toContain('Динара')
+    await click(byText('button', 'Отклонить'))
+    await click(byText('button', 'Пришёл'))
+    expect(posts()).toBe(0)
+    expect(text()).not.toContain('Укажите сумму визита')
+    await settle(500)
+    await click(byText('button', 'Отклонить'))
+    expect(posts()).toBe(1)
+  })
+
+  it('опрос, который ничего не изменил, нажатию не мешает', async () => {
+    await settle(10_000)
+    await click(byText('button', 'Отклонить'))
+    expect(calls.filter(c => c.method === 'POST' && c.url === '/api/planner/booking-drafts')).toHaveLength(1)
+  })
+
+  it('действие без ответа сервера: через 30 секунд ошибка, кнопки живы, заявки приходят', async () => {
+    override = (_url, method, signal) => (method === 'POST' ? new Promise<Response>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+    }) : undefined)
+    await click(byText('button', 'Подтвердить'))
+    db.drafts = [draft('d2', 'Динара'), ...db.drafts]
+    await settle(30_100)
+    expect(text()).toContain('Не удалось')
+    expect(text()).toContain('Динара')
+    expect([...document.querySelectorAll('button')].some(b => b.disabled)).toBe(false)
+  })
+
+  // NOW это 15:00 в Алматы, через 14 часов там раннее утро 30 декабря. В заявках тоже есть даты, поэтому заголовок таблицы.
+  const dayHeading = () => document.querySelector('table')?.previousElementSibling?.textContent ?? text()
+
+  it('наступил новый день: таблица сама переходит на него, даже если данные не изменились', async () => {
+    db.bookings = [...db.bookings, booking('b2', 'Жанна', '2026-12-30T08:00:00+00:00')]
+    await settle(10_000)
+    expect(dayHeading()).toContain('29 декабря')
+    await settle(14 * 3600_000)
+    expect(dayHeading()).toContain('30 декабря')
+    expect(text()).toContain('Жанна')
+  })
+
+  it('наступил новый месяц: календарь открывает его', async () => {
+    await settle(10_000)
+    expect(text().toLowerCase()).toContain('декабрь 2026')
+    vi.setSystemTime(new Date('2027-01-01T03:00:00Z'))
+    await settle(10_000)
+    expect(text().toLowerCase()).toContain('январь 2027')
+    expect(text()).toContain('1 января')
+  })
+
+  it('день, выбранный человеком, при смене даты не меняется', async () => {
+    await click(byText('button', '28'))
+    await settle(14 * 3600_000)
+    expect(text()).toContain('28 декабря')
   })
 
   it('5xx: прежние данные на экране, потом свежие', async () => {

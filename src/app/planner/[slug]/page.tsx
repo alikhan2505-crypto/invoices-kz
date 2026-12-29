@@ -846,8 +846,11 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   const [messageFor, setMessageFor] = useState<Booking | null>(null)
   const [rescheduleFor, setRescheduleFor] = useState<Booking | null>(null)
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null)
-  const todayKey = dayKey(new Date().toISOString())
-  const [selectedDateKey, setSelectedDateKey] = useState(todayKey)
+  // «Сегодня» сдвигает опрос: экран живёт без перезагрузки и в полночь остался бы на вчерашнем дне.
+  const [todayKey, setTodayKey] = useState(() => dayKey(new Date().toISOString()))
+  // null: человек день не выбирал (или выбрал сегодняшний), таблица идёт за «сегодня».
+  const [pickedDateKey, setPickedDateKey] = useState<string | null>(null)
+  const selectedDateKey = pickedDateKey ?? todayKey
   const [activeTab, setActiveTab] = useState<'schedule' | 'clients' | 'analytics'>('schedule')
   const [clients, setClients] = useState<Client[]>([])
   const [clientsLoaded, setClientsLoaded] = useState(false)
@@ -892,6 +895,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   const refresherRef = useRef<AutoRefresh | null>(null)
   const rootRef = useRef<HTMLElement>(null)
   const restoreScrollRef = useRef<(() => void) | null>(null)
+  const cardsMovedAtRef = useRef(-Infinity)
   const onLoginExpiredRef = useRef(onLoginExpired)
   useEffect(() => { onLoginExpiredRef.current = onLoginExpired })
 
@@ -900,11 +904,13 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     const refresher = startAutoRefresh({
       load: fetchAgenda,
       apply: (data, { background }) => {
+        setTodayKey(dayKey(new Date().toISOString()))
         const next = mergeAgenda(shown, data, { background, nowMs: Date.now() })
         if (next === shown) return
         if (next.nextStep && next.nextStep.key !== shown.nextStep?.key) {
           try { if (localStorage.getItem(`planner_hint_hidden_${next.nextStep.key}`) === '1') setHintHidden(true) } catch { /* приватный режим */ }
         }
+        if (background && shown.loaded) cardsMovedAtRef.current = Date.now()
         shown = next
         if (background) restoreScrollRef.current = holdScroll(rootRef.current)
         setAgenda(next)
@@ -921,7 +927,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   }, [agenda])
 
   // Любое действие с заявкой или записью: пока оно идёт, фон молчит, после него данные свежие.
-  const runAction: RunAction = action => (refresherRef.current ? refresherRef.current.act(action) : action())
+  const runAction: RunAction = action => (refresherRef.current ? refresherRef.current.act(action) : action(new AbortController().signal))
 
   function hideHint() {
     setHintHidden(true)
@@ -935,13 +941,15 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   }
 
   async function decideDraft(id: string, action: 'approve' | 'reject') {
+    if (cardsJustMoved(cardsMovedAtRef.current)) return
     setBusyId(id)
     setError(null)
-    await runAction(async () => {
+    await runAction(async signal => {
       const res = await fetch('/api/planner/booking-drafts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ draftId: id, action }),
+        signal,
       }).catch(() => null)
       if (!res?.ok) {
         const data = await readJson(res)
@@ -955,11 +963,12 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     if (!confirm(t(lang, 'confirmCancelPrompt'))) return
     setBusyId(id)
     setError(null)
-    await runAction(async () => {
+    await runAction(async signal => {
       const res = await fetch(`/api/planner/bookings/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'cancelled' }),
+        signal,
       }).catch(() => null)
       if (!res?.ok) setError((await readJson(res)).error || t(lang, 'cancelFailed'))
     })
@@ -980,6 +989,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   }
 
   async function markVisit(b: Booking, came: boolean) {
+    if (cardsJustMoved(cardsMovedAtRef.current)) return
     setError(null)
     if (came && !(Number(suggestedAmount(b).replace(',', '.')) > 0)) {
       setError(t(lang, 'reconAmountNeeded'))
@@ -987,11 +997,12 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     }
     if (!came && !confirm(t(lang, 'reconNoShowConfirm'))) return
     setBusyId(b.id)
-    await runAction(async () => {
+    await runAction(async signal => {
       const res = await fetch(`/api/planner/bookings/${b.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(came ? { status: 'completed', amount: suggestedAmount(b) } : { status: 'cancelled' }),
+        signal,
       }).catch(() => null)
       if (!res?.ok) setError((await readJson(res)).error || t(lang, 'reconFailed'))
     })
@@ -1195,7 +1206,8 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
               // history as well as upcoming bookings (yellow = past day with
               // bookings, green = today/future with bookings).
               <div className="flex gap-4 items-start flex-wrap lg:flex-nowrap">
-                <MiniCalendar lang={lang} selectedKey={selectedDateKey} onSelect={setSelectedDateKey} byDay={byDay} todayKey={todayKey} />
+                {/* key: с новым месяцем календарь открывается на нём, а не на прошлом. */}
+                <MiniCalendar key={todayKey.slice(0, 7)} lang={lang} selectedKey={selectedDateKey} onSelect={k => setPickedDateKey(k === todayKey ? null : k)} byDay={byDay} todayKey={todayKey} />
                 <div className="flex-1 min-w-0 w-full">
                   <div className="text-xs uppercase tracking-wide plnr-text-3 mb-2">
                     {fmtDay(`${selectedDateKey}T00:00:00+05:00`, lang)}
@@ -1263,7 +1275,12 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
 }
 
 // Действие под защитой самообновления, см. PlannerDashboard.
-type RunAction = <R>(action: () => Promise<R>) => Promise<R>
+type RunAction = <R>(action: (signal: AbortSignal) => Promise<R>) => Promise<R>
+
+// Фон только что вставил или убрал карточку: под пальцем могли оказаться кнопки чужой заявки, а человек целился
+// ещё в прежнюю. Столько после этого кнопки карточек нажатие не принимают.
+const CARDS_MOVED_GUARD_MS = 500
+const cardsJustMoved = (movedAt: number) => Date.now() - movedAt < CARDS_MOVED_GUARD_MS
 
 // Тело ответа с ошибкой; связь оборвалась или пришёл не JSON: пусто, форма покажет свою строку.
 async function readJson(res: Response | null) {
@@ -1423,11 +1440,12 @@ function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, 
     const phone = manualBookingPhone(clientPhone)
     if ('error' in phone) { setError(t(lang, 'phoneIncomplete')); return }
     setSaving(true)
-    await runAction(async () => {
+    await runAction(async signal => {
       const res = await fetch('/api/planner/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ serviceName, masterName, date, time, clientName, clientPhone: phone.phone ?? '' }),
+        signal,
       }).catch(() => null)
       const data = await readJson(res)
       setSaving(false)
@@ -1663,11 +1681,12 @@ function RescheduleModal({ booking, bookings, serviceMinutes, lang, runAction, o
     if (clash) { setError(masterBusyMessage(clash, lang)); return }
     setSaving(true)
     setError(null)
-    await runAction(async () => {
+    await runAction(async signal => {
       const res = await fetch(`/api/planner/bookings/${bookingId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ date, time }),
+        signal,
       }).catch(() => null)
       const data = await readJson(res)
       setSaving(false)
