@@ -151,7 +151,7 @@ export const GUIDES: Guide[] = [
     slug: 'kak-vystavit-schet-ip',
     updated: '2026-10-22',
     relatedTools: ['schet', 'kontragent', 'avr'],
-    relatedGuides: ['schet-na-oplatu-obrazec', 'dokumenty-ip-kazakhstan', 'proverka-kontragenta', 'penya-za-prosrochku'],
+    relatedGuides: ['schet-na-oplatu-obrazec', 'akt-vypolnennyh-rabot-obrazec', 'dokumenty-ip-kazakhstan', 'proverka-kontragenta', 'penya-za-prosrochku'],
     ru: {
       shortTitle: 'Как выставить счёт',
       title: 'Как выставить счёт на оплату ИП: реквизиты и ошибки',

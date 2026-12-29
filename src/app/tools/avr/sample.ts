@@ -40,6 +40,10 @@ export const avrSampleAnchorLabel: Record<ToolLang, string> = {
 export const AVR_GUIDE_SLUG = 'dokumenty-ip-kazakhstan'
 export const avrGuidePath = (lang: ToolLang) => (lang === 'kk' ? `/guides/kk/${AVR_GUIDE_SLUG}` : `/guides/${AVR_GUIDE_SLUG}`)
 
+/** Гайд «Акт выполненных работ: образец Р-1» для ссылки под образцом PDF; ru и kk есть, en ведёт на русский. */
+export const AVR_SAMPLE_GUIDE_SLUG = 'akt-vypolnennyh-rabot-obrazec'
+export const avrSampleGuidePath = (lang: ToolLang) => (lang === 'kk' ? `/guides/kk/${AVR_SAMPLE_GUIDE_SLUG}` : `/guides/${AVR_SAMPLE_GUIDE_SLUG}`)
+
 export const SAMPLE_NUMBER = '1'
 export const SAMPLE_DATE = '15.01.2026'
 export const SAMPLE_CONTRACT_NUMBER = '12'

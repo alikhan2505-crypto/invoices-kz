@@ -15,7 +15,7 @@ import AvrSample, { AvrSampleLink } from './AvrSample'
 import { documentRows } from './calc'
 import { avrDict } from './dict'
 import {
-  AVR_GUIDE_SLUG, avrGuidePath, avrSampleAnchorLabel, avrSampleCopy, buildAvrSampleDoc, SAMPLE_ANCHOR_ID, SAMPLE_CONTRACT_DATE,
+  AVR_GUIDE_SLUG, AVR_SAMPLE_GUIDE_SLUG, avrGuidePath, avrSampleGuidePath, avrSampleAnchorLabel, avrSampleCopy, buildAvrSampleDoc, SAMPLE_ANCHOR_ID, SAMPLE_CONTRACT_DATE,
   SAMPLE_CONTRACT_NUMBER, SAMPLE_CUSTOMER, SAMPLE_DATE, SAMPLE_EXECUTOR, SAMPLE_NUMBER, SAMPLE_ROWS, SAMPLE_TOTAL, SAMPLE_VAT_IF_PAYER,
   SAMPLE_TOTAL_WORDS, SAMPLE_VAT_TYPE,
 } from './sample'
@@ -228,6 +228,13 @@ describe('avr sample: copy on every language', () => {
     expect(avrGuidePath('kk')).toBe('/guides/kk/dokumenty-ip-kazakhstan')
     expect(avrGuidePath('en')).toBe('/guides/dokumenty-ip-kazakhstan')
   })
+
+  it('points the sample card to the act guide (kk has its own, en falls back to ru)', () => {
+    expect(AVR_SAMPLE_GUIDE_SLUG).toBe('akt-vypolnennyh-rabot-obrazec')
+    expect(avrSampleGuidePath('ru')).toBe('/guides/akt-vypolnennyh-rabot-obrazec')
+    expect(avrSampleGuidePath('kk')).toBe('/guides/kk/akt-vypolnennyh-rabot-obrazec')
+    expect(avrSampleGuidePath('en')).toBe('/guides/akt-vypolnennyh-rabot-obrazec')
+  })
 })
 
 describe('ToolSample renders the avr sample into server HTML', () => {
@@ -238,15 +245,15 @@ describe('ToolSample renders the avr sample into server HTML', () => {
           idPrefix: 'avr-sample',
           copy: avrSampleCopy[lang],
           doc: buildAvrSampleDoc(),
-          guide: { href: avrGuidePath(lang), label: avrDict[lang].guideLink },
+          guide: { href: avrSampleGuidePath(lang), label: avrDict[lang].sampleGuideLink },
         }),
       )
       const c = avrSampleCopy[lang]
       expect(html).toContain(c.heading)
       expect(html).toContain(c.ribbon)
       expect(html).toContain('<table')
-      expect(html).toContain(`href="${avrGuidePath(lang)}"`)
-      expect(html).toContain(avrDict[lang].guideLink)
+      expect(html).toContain(`href="${avrSampleGuidePath(lang)}"`)
+      expect(html).toContain(avrDict[lang].sampleGuideLink)
       expect(html).toContain('overflow-x-auto')
       expect(html).toContain('role="region"')
       expect(html).toContain('lang="ru"')
