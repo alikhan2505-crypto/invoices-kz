@@ -96,7 +96,7 @@ export const CRM_SALON_TEXT: Record<Lang, CrmSalonText> = {
     colAmount: 'Сомасы',
     colSource: 'Жазылу',
     colDocument: 'Құжат',
-    sourceAgent: 'ЖИ-агент',
+    sourceAgent: 'AI-агент',
     sourceManual: 'Қолмен',
     noName: 'Аты жоқ',
     select: 'Визитті таңдау',
