@@ -385,6 +385,67 @@ describe('клиент не остаётся в тишине и не слыши�
   })
 })
 
+describe('обещание словами, которых нет ни в одном списке', () => {
+  // Заявку оформить не вышло, а ответ об этом молчит: клиент решит, что всё в порядке.
+  it.each(['Супер, до связи!', 'Алия, всё супер, отдыхайте!', 'Керемет, Алия!', 'Дело сделано, хорошего вечера.'])('имени не хватает, ответ «%s»: клиент узнаёт, что заявки нет', async (vague) => {
+    h.model = (c) => (c.choice === 'tool' ? { tool: PARTIAL } : c.prompt.includes('87773555177') ? vague : 'Какой номер телефона?')
+    await site(ASK_1)
+    await site('87773555177')
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toMatch(/Заявка ещё не оформлена. Напишите, пожалуйста, ваше имя/)
+  })
+  it('база не приняла заявку, ответ об этом молчит', async () => {
+    h.insertFails = true
+    h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'Супер, до связи!')
+    await site(`${ASK_1}. ${ASK_2}`)
+    expect(lastOut()).toMatch(/не получилось/)
+  })
+  it('клиент назвал день и время, контактов нет, ответ намекает на запись: клиент слышит, чего не хватает', async () => {
+    h.model = () => 'Шикарный выбор, хорошего дня!'
+    await site(ASK_1)
+    expect(lastOut()).toBe('Заявка ещё не оформлена. Напишите, пожалуйста, ваше имя и номер телефона.')
+  })
+  it.each(['Ваша заявка у нас.', 'С записью полный порядок!'])('заявки нет, клиент спрашивает о ней, ответ «%s» не уходит', async (lie) => {
+    h.model = () => lie
+    await site('Что с моей записью?')
+    expect(lastOut()).not.toContain(lie)
+    expect(lastOut()).toMatch(/Заявка ещё не оформлена/)
+  })
+  it.each([['Я записана?', 'Всё в порядке, не переживайте!'], ['Моя заявка принята?', 'Да, конечно!'], ['Am I booked?', 'Yes, absolutely!']])('заявки нет, «%s» в ответ «%s»: клиент узнаёт правду', async (ask, vague) => {
+    h.model = () => vague
+    await site(ask)
+    expect(lastOut()).toMatch(/^(Заявка ещё не оформлена|Your request is not ready yet)/)
+  })
+  it.each(['С записью полный порядок!', 'Завтра в 15:00 вас обслужит Лариса!'])('ложь незнакомыми словами вместе с вопросом, «%s»: остаётся только вопрос', async (lie) => {
+    h.model = () => `${lie} Как вас зовут и какой номер телефона?`
+    await site(ASK_1)
+    expect(lastOut()).toBe('Как вас зовут и какой номер телефона?')
+  })
+  it('клиент спросил о другом: ответ не трогаем', async () => {
+    h.model = (c) => (c.prompt.includes('парковка') ? 'Да, парковка во дворе, бесплатная.' : 'Как вас зовут и какой номер телефона?')
+    await site(ASK_1)
+    await site('А парковка у вас есть?')
+    expect(lastOut()).toBe('Да, парковка во дворе, бесплатная.')
+  })
+  it('клиент передумал: не уговариваем', async () => {
+    h.model = (c) => (c.prompt.includes('передумала') ? 'Хорошо, будем рады видеть вас в другой раз.' : 'Как вас зовут и какой номер телефона?')
+    await site(ASK_1)
+    await site('Нет, я передумала')
+    expect(lastOut()).toBe('Хорошо, будем рады видеть вас в другой раз.')
+  })
+  it('обычный ход без обещаний стоит два вызова модели, как и раньше', async () => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: PARTIAL } : 'Отлично! Маникюр завтра в 15:00. Как вас зовут и какой номер телефона?')
+    await site(ASK_1)
+    expect(h.calls).toHaveLength(2)
+  })
+  it('ответ и так честный: добавки нет', async () => {
+    const busy = 'К сожалению, это время занято. Свободно в 16:00 и в 17:00.'
+    h.model = (c) => (c.messages.length === 1 ? { tool: PARTIAL } : busy)
+    await site(ASK_1)
+    expect(lastOut()).toBe(busy)
+  })
+})
+
 describe('перенос и отмена', () => {
   beforeEach(() => {
     h.db.tables.ai_agent_conversations = [{ id: 'cv0', agent_id: 'a1', channel: 'website', external_thread_id: 'v', start_flow_triggered: true, paused_for_human: false }]

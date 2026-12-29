@@ -1,6 +1,6 @@
 import { almatyHm } from '@/lib/planner/bookingConflict'
 import { quotable, type DialogExchange, type UnansweredEntry } from './dialogHistory'
-import { activeRows, type BookingFact, type BookingFacts } from './bookingClaims'
+import { activeRows, ADMITS, REQUESTS, type BookingFact, type BookingFacts } from './bookingClaims'
 import { lastSaidPhone, saidAnyDay, saidAnyTime, type BookingField, type DialogWords } from './bookingGrounding'
 import { phonesIn, plain } from './bookingTime'
 import type { BookingToolInput } from './bookingDrafts'
@@ -69,7 +69,7 @@ export function correctionPrompt(facts: BookingFacts, falseTexts: string[], last
     : !facts.loaded ? 'Узнать состояние заявок сейчас не удалось: не говори ни что заявка есть, ни что её нет.'
     : facts.rows.length ? `В базе сейчас:\n${facts.rows.map(r => `- ${describeRow(r)}: ${STATE_RU[r.state]}.`).join('\n')}`
       : 'В базе НЕТ ни заявки, ни записи этого клиента.'
-  return `Проверка перед отправкой: ответ клиенту НЕ ушёл, в нём неправда: ${falseTexts.map(t => `«${quotable(t)}»`).join('; ')}\n${state}${aboutChange ? '\nПеренести или отменить запись ты не можешь и передать такую просьбу тоже: посоветуй связаться с салоном напрямую.' : ''}\nПерепиши ответ целиком на языке клиента и в том же формате (URGENT, REPLY и остальное). Оставь полезное, убери неправду, ничего не обещай за владельца, если заявки нет, и спроси недостающее. Об этой проверке не упоминай.`
+  return `Проверка перед отправкой: ответ клиенту НЕ ушёл, ${falseTexts.length ? `в нём неправда: ${falseTexts.map(t => `«${quotable(t)}»`).join('; ')}` : 'из него не видно, что заявка ещё не оформлена.'}\n${state}${aboutChange ? '\nПеренести или отменить запись ты не можешь и передать такую просьбу тоже: посоветуй связаться с салоном напрямую.' : ''}\nПерепиши ответ целиком на языке клиента и в том же формате (URGENT, REPLY и остальное). Оставь полезное, убери неправду, ничего не обещай за владельца, если заявки нет, и спроси недостающее. Об этой проверке не упоминай.`
 }
 
 // ── разговор ──
@@ -91,8 +91,9 @@ export function dialogWords(incoming: string, history?: DialogExchange[], unansw
 
 const BOOKING_WORDS = /запис|запиш|заявк|брон|жазыл|жазы[пң]|жаз[аы]|book|appointment|reserv/u
 const ASKS_CONTACTS = /зовут|(?<!\p{L})(?:ваше\s+)?имя|телефон|номер|контакт|аты(?:ңыз|\s)|есім|нөмір|your\s+name|phone|number|contact/u
-const REQUESTS = /\?|(?<!\p{L})(?:напиши|укажи|назови|подскажи|скажи|уточни|пришли|остав|сообщи)(?:те)?(?!\p{L})|(?<!\p{L})(?:нужн|айтыңыз|жазыңыз|жіберіңіз|please|tell\s+me|send\s+me|need)/u
 const ASKS_BACK = /\?|(?<!\p{L})(?:сколько|почему|какой|какая|какие|где|қанша|қайда|неге|how|what|where|why)(?!\p{L})/u
+const DECLINES = /передума|(?<!\p{L})не\s+(?:надо|нужно|хочу|буду|смогу|стоит)|^\W*нет(?!\p{L})|в\s+другой\s+раз|керек\s+емес|never\s*mind|no\s+thank|changed\s+my\s+mind/u
+const ASKS_OWN = /запис(?:ан|али)|(?<!\p{L})мо\p{L}{1,3}\s+(?:запис|заявк|брон)|(?:запис|заявк|брон)\p{L}*\s+(?:прин|оформ|созда|подтв|есть)|my\s+(?:booking|request|appointment|reservation)|am\s+i\s+(?:booked|scheduled)|жазылдым|жазылуым|өтінімім/u
 const ANOTHER = /(?<!\p{L})(?:еще|также|тоже|втор\p{L}*|друг(?:ая|ую|ой)|тағы|another|also|second)(?!\p{L})/u
 
 export const aboutBooking = (w: DialogWords) =>
@@ -107,11 +108,19 @@ export const slotNamed = (w: DialogWords) => saidAnyDay(w) && saidAnyTime(w)
  */
 export function contactsJustGiven(w: DialogWords & { lastToClient: string }, facts: BookingFacts): boolean {
   const incoming = plain(w.client[w.client.length - 1])
-  if (!slotNamed(w)) return false
+  if (!slotNamed(w) || (DECLINES.test(incoming) && phonesIn(incoming).length === 0)) return false
   // Именно просьба: «владелец позвонит на ваш номер» и «спасибо» в ответ это не контакты.
   const asked = plain(w.lastToClient).split(/(?<=[.!?…])\s+|\n+/).some(s => ASKS_CONTACTS.test(s) && REQUESTS.test(s))
   if (asked) return incoming.length <= 200 && !(ASKS_BACK.test(incoming) && phonesIn(incoming).length === 0)
   return phonesIn(incoming).length > 0 && aboutBooking(w) && activeRows(facts).length === 0
+}
+
+/** Клиент двигает запись (дал контакты, назвал день или время) или спрашивает о своей: ответ должен быть ясным. */
+export function bookingStep(w: DialogWords & { lastToClient: string }, facts: BookingFacts): boolean {
+  const incoming = plain(w.client[w.client.length - 1])
+  const only = { client: [incoming], agent: [] }
+  return contactsJustGiven(w, facts) || ASKS_OWN.test(incoming)
+    || (aboutBooking(w) && (saidAnyDay(only) || saidAnyTime(only)) && !ASKS_BACK.test(incoming) && !DECLINES.test(incoming))
 }
 
 /** В новом сообщении клиент просит ещё одну запись, хотя одна уже есть. */
@@ -178,6 +187,12 @@ export function honestReply(lang: FallbackLang, o: { facts: BookingFacts; last: 
 /** Ответ спрашивает то, чего не хватает для заявки. */
 export const asksForDetails = (reply: string) =>
   reply.includes('?') && (ASKS_CONTACTS.test(plain(reply)) || /услуг|врем|(?<!\p{L})(?:день|дат[ау]|час)|қызмет|уақыт|күн|service|time|day|date/u.test(plain(reply)))
+
+/**
+ * Из ответа видно, что дело не закончено: в нём вопрос, просьба или отказ. Нужно там, где заявку
+ * оформить не вышло: «Супер, до связи!» не ложь по словам, но клиент решит, что он записан.
+ */
+export const leavesOpen = (reply: string) => REQUESTS.test(plain(reply)) || ADMITS.test(plain(reply))
 
 /** Там, где записать нельзя вовсе. */
 export function noToolReply(lang: FallbackLang, source: 'comment' | 'dm'): string {

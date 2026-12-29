@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import { dropSentences, findFalseClaims, NO_BOOKING_FACTS, activeRows, type BookingFacts, type ClaimContext, type FalseClaim } from './bookingClaims'
 import {
-  aboutBooking, asksAnother, asksForDetails, contactsJustGiven, correctionPrompt, failedMessage, fallbackLang, honestReply, noToolReply, slotNamed,
+  aboutBooking, asksAnother, asksForDetails, bookingStep, contactsJustGiven, correctionPrompt, failedMessage, fallbackLang, honestReply, leavesOpen, noToolReply, slotNamed,
   type BookingTool, type BookingToolOutcome,
 } from './bookingReply'
 import type { DialogWords } from './bookingGrounding'
@@ -90,7 +90,11 @@ export async function runBookingDialog(o: {
     facts,
     aboutBooking: outcomeNow() !== null || aboutBooking(words),
     newRequestOpen: outcomeNow() ? !outcomeNow()!.created : asksAnother(words),
+    strict: unfinished() || (aboutBooking(words) && activeRows(facts).length === 0),
   })
+  // Клиент записывался в этот ход, а заявки нет: ответ обязан это показать.
+  const unfinished = () => (outcomeNow() ? !outcomeNow()!.created : bookingStep(words, facts) && activeRows(facts).length === 0)
+  const isVague = (text: string | null) => text !== null && unfinished() && !leavesOpen(text)
   const check = (text: string | null) => (text === null ? [] : findFalseClaims(text, context()))
 
   let reply = read(await runTools(await o.ask(messages, 'auto')))
@@ -115,7 +119,7 @@ export async function runBookingDialog(o: {
   }
 
   let change = isChange(claims)
-  if (reply !== null && claims.length > 0) {
+  if (reply !== null && (claims.length > 0 || isVague(reply))) {
     console.error('generateAiReply: reply claims a booking the database does not have -- asking to rewrite')
     try {
       const fixed = read(await o.ask([
@@ -141,6 +145,9 @@ export async function runBookingDialog(o: {
     console.error('generateAiReply: the model insists on a false booking claim -- removing it')
     // Вопрос о недостающем остался: добавлять нечего. Заявка есть или речь о переносе: клиенту нужна правда.
     reply = withoutFalse(reply, claims, honest(), kept => change || !asksForDetails(kept) || (outcomeNow()?.created ?? activeRows(facts).length > 0))
+  } else if (isVague(reply)) {
+    // Слов обещания нет, но и о том, что заявка не оформлена, ни слова: за такой ответ не ручаемся.
+    reply = honest()
   }
   return { replyText: reply, urgent, ...(extracted ? { extractedFields: extracted } : {}) }
 }

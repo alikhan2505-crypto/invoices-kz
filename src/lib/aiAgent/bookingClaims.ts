@@ -6,8 +6,9 @@ import { almatyDay, mentionedDays, mentionedTimes, plain, timeMatches, type Time
 // передана, принята или подтверждена, если в базе такой строки нет (переписка 29.12.2026). Здесь только
 // чтение текста. Что делать с найденным, решает generateAiReply.
 //
-// Списком слов ложь целиком не поймать, поэтому рядом стоит структурная проверка (contactsJustGiven в
-// bookingReply.ts). Здесь же ошибка в сторону «лишнее» безопасна: модель перепишет ответ, зная факт.
+// Списком слов ложь целиком не поймать, поэтому уровней три: точные слова (они же говорят, ждёт заявка
+// или подтверждена), форма глагола рядом с заявкой или владельцем («улетела», «is saved») и строгий
+// режим в ход, где запись не получилась. Ошибка в сторону «лишнее» безопасна: модель перепишет ответ.
 
 export type BookingState = 'pending' | 'confirmed' | 'rejected' | 'cancelled'
 export interface BookingFact {
@@ -45,19 +46,37 @@ interface Rule {
   future?: boolean
   // Само по себе слово нейтрально («всё готово»): считаем, только если разговор о записи.
   contextual?: boolean
+  // Глагол сам начинается с «как только»: для этого правила такое начало не условие.
+  opens?: boolean
+  // Правило по форме глагола: смотрим, только если точные правила ничего не нашли.
+  broad?: boolean
 }
 
 const w = (body: string) => new RegExp(`(?<![\\p{L}])(?:${body})(?![\\p{L}])`, 'gu')
 const has = (body: string) => new RegExp(`(?<![\\p{L}])(?:${body})(?![\\p{L}])`, 'u')
 
-const RU_NOUN = 'заявк(?:а|и|у|е|ой|ою)|заявок|запис(?:ь|и|ью|ей|ям)|брон(?:ь|и|ью)|бронировани[еяю]|визит[ауы]?'
+const RU_NOUN = 'заявк(?:а|и|у|е|ой|ою)|запрос[ауы]?|заявок|запис(?:ь|и|ью|ей|ям)|брон(?:ь|и|ью)|бронировани[еяю]|визит[ауы]?'
 const KK_NOUN = 'өтін[іу]?[мш]\\p{L}*|жазыл[уы]\\p{L}*|жазба\\p{L}*|бронь\\p{L}*|брон(?:ды|ың)\\p{L}*|тапсырыс\\p{L}*'
 const EN_NOUN = 'requests?|bookings?|appointments?|reservations?'
 const NOUN = has(`${RU_NOUN}|${KK_NOUN}|${EN_NOUN}`)
-const OWNER = has('владел\\p{L}*|хозя[ийею]\\p{L}*|администратор\\p{L}*|менеджер\\p{L}*|мастер[ауе]?|салон[ауе]?|иесі\\p{L}*|әкімші\\p{L}*|шебер\\p{L}*|owner|manager|administrator|admin|salon|stylist|master')
+const OWNER = has('владел\\p{L}*|хозя[ийею]\\p{L}*|администратор\\p{L}*|менеджер\\p{L}*|мастер[ауе]?|салон[ауе]?|иесі\\p{L}*|қожайын\\p{L}*|әкімші\\p{L}*|шебер\\p{L}*|owner|manager|administrator|admin|salon|stylist|master')
 const PERSONAL = /(?<!\p{L})(?:номер|телефон|имя|данн|контакт|пожелан|адрес|вопрос|нөмір|есім|аты(?:ңыз|мыз)|number|phone|name|address|question)/u
 // «Это время уже забронировано» отказ, а не обещание.
 const BUSY = has('занят[аоы]?|заброниров\\p{L}*\\s+друг\\p{L}*|друг(?:им|ой|ого|ому)\\s+клиент\\p{L}*|сожалени\\p{L}*|недоступн\\p{L}*|бос\\s+емес|өкінішке|taken|unavailable|unfortunately|(?:slot|time)\\s+is\\s+(?:already\\s+)?(?:booked|reserved)')
+// Второй уровень: не конкретное слово, а форма. Прошедшее время или причастие рядом с этими словами.
+const SUBJECT = has('заяв\\p{L}*|запис(?:ь|и|ью|ей)|брон(?:ь|и|ью)|визит\\p{L}*|владел\\p{L}*|хозя\\p{L}*|администратор\\p{L}*|менеджер\\p{L}*|вас|тебя|мест[оа]|окошк[оа]|процедур[аыу]|сеанс|в\\s+салон|өтін\\p{L}*|жазыл\\p{L}*|жазба\\p{L}*|бронь|иесі\\p{L}*|сізді|орын\\p{L}*|requests?|bookings?|appointments?|reservations?|owner|manager|admin')
+const RU_DONE = '(?!(?:если|или|был|была|было|были|дела|сначала|начала|могл?[иа]?|хотел[аи]?|понял[аи]?|услышал[аи]?|увидел[аи]?|заметил[аи]?|порадовал[аио]?|заинтересовал[аио]?|должен|должн\\p{L}*|нужен|нужн\\p{L}*|важен|обязан\\p{L}*|удобен|замен\\p{L}*|отмена|отмены|времен\\p{L}*)(?!\\p{L}))\\p{L}{2,}(?:л|ла|ло|ли|лся|лась|лось|лись)|(?!(?:должен|нужен|важен|обязан[аы]?|удобен|замена|замены|отмена|отмены|времена)(?!\\p{L}))\\p{L}{3,}(?:ан|ен|ян)[аоы]?'
+const KK_DONE = '(?!түсін)\\p{L}{2,}(?:дым|дім|тым|тім|дық|дік|тық|тік|лды|лді)'
+// «Вы выбрали», «вы написали»: рассказ о клиенте, а не о сделанном.
+const CLIENT_DID = /(?<!\p{L})(?:вы|ты)\s+(?:\p{L}+\s+)?\p{L}+л[аи]?(?!\p{L})/u
+
+// Дело не закончено: просьба, отказ, нехватка. Такое предложение не обещание.
+export const REQUESTS = /\?|(?<!\p{L})(?:напиши|укажи|назови|подскажи|скажи|уточни|пришли|остав|сообщи)(?:те)?(?!\p{L})|(?<!\p{L})(?:нужн|айтыңыз|жазыңыз|жіберіңіз|please|tell\s+me|send\s+me|need)/u
+export const ADMITS = /(?<!\p{L})(?:(?:еще|пока|уже)\s+не(?!\p{L})|не\s+(?:получ|удал|мог|создан|оформлен|принят|хватает)|сожалени|извини|занят|недоступ|прош(?:ло|едш)|друг(?:ое|ой)\s+(?:врем|день)|свобод|нужн|бос(?!\p{L})|жоқ|емес|өкінішке|кешір|керек|unfortunately|sorry|taken|(?:un)?available|need|not\s+(?:yet|ready|been|available)|(?:can|could|have|has)(?:n't|\s+not))/u
+// Строгий режим: любые слова о заявке, записи и владельце.
+const ABOUT_REQUEST = has('заяв\\p{L}*|запрос[ауы]?|запис\\p{L}*|брон\\p{L}*|визит\\p{L}*|владел\\p{L}*|хозя\\p{L}*|администратор\\p{L}*|менеджер\\p{L}*|өтін\\p{L}*|жазыл\\p{L}*|жазба\\p{L}*|иесі\\p{L}*|қожайын\\p{L}*|requests?|bookings?|appointments?|reservations?|owner|manager|admin')
+const GENERAL = has('зовут|можно|обычно|всегда|ведется|ведем|каждый|любо[ейм]|любое|usually|always|any')
+
 const TO_CLIENT = has('вас|вам|вами|ваш\\p{L}*|тебя|тебе|вы|you|your|сізді|сіздің')
 
 const RULES: Rule[] = [
@@ -69,7 +88,7 @@ const RULES: Rule[] = [
     'вн(?:ес|есла|если|есен|есена|есены)', 'добав(?:ил|ила|или|лен|лена|лены|ляю)', 'сдела(?:л|ла|ли|н|на|ны)', 'подготов(?:ил|ила|лена)', 'составлена|составил|составила',
     'сформирована|сформировал|сформировала', 'остав(?:ил|ила|или|лена|лены)', 'размещена', 'подал|подала|подали|подана|поданы', 'завел|завела', 'получена|получены',
     'поступила|поступили', 'запланирован|запланирована|назначен|назначена|назначил|назначила', 'ждет|ждут|ожидает|ожидают', 'рассматрива\\p{L}*',
-    'в\\s+обработке|на\\s+(?:рассмотрении|подтверждении|проверке)|у\\s+владельца|в\\s+силе|активна',
+    'в\\s+обработке|на\\s+(?:рассмотрении|подтверждении|проверке)|у\\s+владельца|в\\s+(?:силе|работе)|активна',
     'готова(?!\\s+(?:помочь|запис|принять|ответ|подобр|предлож|оформ|вам|вас))',
   ].join('|')) },
   { kind: 'request', needs: has('владел\\p{L}*|хозя\\p{L}*|администратор\\p{L}*|менеджер\\p{L}*'), verb: w('(?:получил|получила|увидел|увидела|видит)(?=.*(?:заявк|запис|брон))') },
@@ -79,20 +98,32 @@ const RULES: Rule[] = [
     'тапсыр(?:дым|дық|ылды)', 'қалдыр(?:дым|ылды)', 'түсті|күтуде|қаралуда|күтіп\\s+тұр',
   ].join('|')) },
   { kind: 'request', needs: NOUN, verb: w([
-    'created|submitted|sent|passed|forwarded|received|accepted|placed|made|registered|logged|recorded|filed|opened|put\\s+(?:in|through)',
+    'created|submitted|sent|passed|forwarded|received|accepted|placed|made|registered|logged|noted|recorded|filed|opened|put\\s+(?:in|through)',
     'creating|submitting|sending|passing|forwarding|placing|registering', 'pending|awaiting|waiting|in\\s+progress|under\\s+review|with\\s+the\\s+owner|scheduled',
   ].join('|')) },
   // без слова «заявка»: «передаю ваши данные владельцу»
-  { kind: 'request', needs: OWNER, contextual: true, unless: /вопрос|сұрақ|question/u, verb: w('переда(?:л|ла|ли|ю|ем|но|ны|на)|сообщил|сообщила|сообщаю|уведомил|уведомила|уведомлен|жеткіз(?:дім|дік)|хабарла(?:дым|дық)|айттым|(?:passed|passing|forwarded|forwarding|notified|informed|told|sent)') },
+  { kind: 'request', needs: OWNER, contextual: true, unless: /вопрос|сұрақ|question/u, verb: w('переда(?:л|ла|ли|ю|ем|но|ны|на)|сообщил|сообщила|сообщаю|уведомил|уведомила|уведомлен|(?:отправ|направ)(?:ил|ила|или|лен|лена|лено|лены|ляю|ляем)|жеткіз(?:дім|дік)|жібер(?:дім|дік)|хабарла(?:дым|дық)|хабар\\s+бер(?:дім|дік)|айттым|(?:passed|passing|forwarded|forwarding|notified|informed|told|sent)') },
+  // «✅ Заявка: маникюр, завтра» читается как квитанция; «оформляем!» и без слова «заявка» обещание
+  { kind: 'request', verb: w('(?:заявка|запись|бронь|өтінім|booking|request|appointment)(?=\\s*:)') },
+  { kind: 'request', contextual: true, verb: w('оформляю|оформляем') },
+
+  { kind: 'request', broad: true, contextual: true, needs: SUBJECT, unless: new RegExp(`${ADMITS.source}|${CLIENT_DID.source}|${PERSONAL.source}`, 'u'), verb: w(`${RU_DONE}|${KK_DONE}`) },
+  { kind: 'request', broad: true, contextual: true, unless: new RegExp(`${ADMITS.source}|${PERSONAL.source}`, 'u'), verb: w("(?:your|the)\\s+(?:\\p{L}+\\s+){1,2}(?:is|are|has\\s+been|have\\s+been|was)\\s+(?:\\p{L}+\\s+)?\\p{L}{3,}ed|everything(?:'s|\\s+is)\\s+\\p{L}{3,}ed|(?:i|we)(?:'ve|\\s+have)?\\s+(?:just\\s+|already\\s+)?\\p{L}{3,}ed(?=.*(?:request|booking|appointment|owner|manager|salon|you(?!r)))") },
+  { kind: 'request', verb: w('(?:получит|получат|увидит|увидят)(?=.*(?:заявк|запис|брон))|(?:время|место|окно|окошко)(?=.*(?<!\\p{L})(?:ваше|твое)(?!\\p{L}))') },
 
   // ── запись подтверждена ──
-  { kind: 'booked', verb: w('записал[аи]?(?=\\s+(?:я\\s+)?(?:вас|тебя|на)(?!\\p{L}))|записан[аоы]?|записываю|записываем\\s+(?:вас|тебя)|забронирова(?:л|ла|ли|н|на|но|ны)|бронирую|зарезервирова(?:л|ла|ли|н|на|но|ны)|резервирую|закреп(?:ил|ила|лен|лена|лено|ляю)|(?:внес|внесла|поставил|поставила|добавил|добавила|отметил|отметила)\\s+(?:вас|тебя)|время\\s+за\\s+вами') },
+  { kind: 'booked', contextual: true, verb: w('(?:вы|ты)\\s+(?:уже\\s+)?у\\s+нас(?=.*(?:\\d|завтра|сегодня))|(?:вы|ты)\\s+(?:уже\\s+)?записались|запланирован[аоы]?|назначен[аоы]?|оформил[аи]?\\s+(?:вас|тебя)') },
+  { kind: 'booked', verb: w('записал[аи]?(?=\\s+(?:я\\s+)?(?:вас|тебя|на)(?!\\p{L}))|записан[аоы]?|записываю|записываем\\s+(?:вас|тебя)|забронирова(?:л|ла|ли|н|на|но|ны)|бронирую|зарезервирова(?:л|ла|ли|н|на|но|ны)|резервирую|закреп(?:ил|ила|лен|лена|лено|ляю)|(?:внес|внесла|поставил|поставила|добавил|добавила|отметил|отметила)\\s+(?:вас|тебя)|(?:вы|ты)\\s+(?:уже\\s+)?в\\s+(?:списке|расписании|графике)') },
+  { kind: 'booked', unless: /выбор|решени|слово|очеред/u, verb: w('за\\s+(?:вами|тобой)') },
   { kind: 'booked', unless: PERSONAL, verb: w('записал[аи]?') },
   { kind: 'booked', needs: NOUN, verb: w('подтвержден[аоы]?|подтвердил[аи]?|подтверждаю') },
   { kind: 'booked', unless: PERSONAL, verb: w('жаз(?:дым|дық|ып\\s+қойд(?:ым|ық)|ылды(?:ңыз|ң)?|ылған(?:сыз|сың)|ылып\\s+қойды(?:ңыз|ң))|бронда(?:дым|дық|лды|лған)') },
   { kind: 'booked', needs: NOUN, verb: w('раста(?:лды|дым|лған)') },
   { kind: 'booked', verb: w("booked|reserved|(?:you're|you\\s+are)\\s+(?:\\p{L}+\\s+){0,2}(?:scheduled|confirmed|set|down)|booking\\s+you|put\\s+you\\s+down|scheduled\\s+you") },
-  { kind: 'booked', needs: NOUN, verb: w('confirmed') },
+  { kind: 'booked', needs: NOUN, verb: w('confirmed|(?:is|are)\\s+(?:all\\s+)?set') },
+  { kind: 'booked', contextual: true, verb: w("(?:you're|you\\s+are)\\s+(?:\\p{L}+\\s+)?on\\s+(?:the|our)\\s+(?:schedule|list|calendar)|is\\s+yours|(?:сіз\\s+)?тізімде(?:сіз|сің)") },
+  { kind: 'contact', contextual: true, verb: w('expect\\s+(?:a|the|to)\\s+(?:call|message|confirmation|hear)') },
+  { kind: 'booked', verb: w('(?:got|have|having|put)\\s+you\\s+(?:\\p{L}+\\s+)?down') },
 
   // ── сделаю ──
   { kind: 'future', future: true, needs: NOUN, verb: w([
@@ -101,16 +132,22 @@ const RULES: Rule[] = [
     "(?:i|we)(?:'ll|\\s+will|'m\\s+going\\s+to|\\s+am\\s+going\\s+to)\\s+(?:\\p{L}+\\s+){0,2}(?:create|submit|send|pass|forward|place|make|register|put)",
   ].join('|')) },
   { kind: 'future', future: true, needs: OWNER, contextual: true, unless: /вопрос|сұрақ|question/u, verb: w("переда(?:м|дим)|сообщу|сообщим|уведомлю|уведомим|жеткіз(?:емін|еміз)|(?:i|we)(?:'ll|\\s+will)\\s+(?:\\p{L}+\\s+){0,2}(?:pass|forward|notify|inform|tell|send|let)") },
-  { kind: 'future', future: true, unless: PERSONAL, verb: w("запиш(?:у|ем)|забронир(?:ую|уем)|зарезервир(?:ую|уем)|жаз(?:амын|амыз|ып\\s+қоя(?:мын|мыз))|бронда(?:ймын|ймыз)|(?:i|we)(?:'ll|\\s+will|'m\\s+going\\s+to|\\s+am\\s+going\\s+to)\\s+(?:\\p{L}+\\s+){0,2}(?:book|reserve|schedule)") },
+  { kind: 'future', future: true, unless: PERSONAL, verb: w("запиш(?:у|ем)|постав(?:лю|им)\\s+(?:вас|тебя)|внес(?:у|ем)\\s+(?:вас|тебя)|забронир(?:ую|уем)|зарезервир(?:ую|уем)|жаз(?:амын|амыз|ып\\s+қоя(?:мын|мыз))|бронда(?:ймын|ймыз)|(?:i|we)(?:'ll|\\s+will|'m\\s+going\\s+to|\\s+am\\s+going\\s+to)\\s+(?:\\p{L}+\\s+){0,2}(?:book|reserve|schedule)") },
 
   // ── владелец подтвердит, с вами свяжутся ──
-  { kind: 'contact', future: true, contextual: true, verb: w('подтверд(?:ит|им|ят)|свяж(?:ется|емся|утся|усь)|перезвон(?:ит|им|ят|ю)|позвон(?:ит|им|ят)|рассмотр(?:ит|им|ят)|утверд(?:ит|ят)|(?:напиш|сообщ|ответ)(?:ет|ит|ут|ат|ят)(?=\\s+вам|.*подтвержд)|(?:ждите|ожидайте)\\s+(?:\\p{L}+\\s+){0,3}(?:подтвержд|звонк|ответ|сообщен)\\p{L}*|придет\\s+(?:\\p{L}+\\s+){0,2}подтвержд\\p{L}*') },
-  { kind: 'contact', future: true, contextual: true, verb: w('хабарлас(?:ады|амыз|атын)|раста(?:йды|ймыз)|қоңырау\\s+шала(?:ды|мыз)|байланыс(?:ады|амыз)') },
+  { kind: 'contact', future: true, contextual: true, verb: w('подтверд(?:ит|им|ят)|свяж(?:ется|емся|утся|усь)|набер(?:ет|ут|ем)\\s+(?:вас|вам|тебя)|встрет(?:ит|ят|им)\\s+(?:вас|тебя)|(?:вас|тебя)\\s+встрет(?:ит|ят|им)|перезвон(?:ит|им|ят|ю)|позвон(?:ит|им|ят)|рассмотр(?:ит|им|ят)|утверд(?:ит|ят)|(?:напиш|сообщ|ответ)(?:ет|ит|ут|ат|ят)(?=\\s+вам|.*подтвержд)|(?:ждите|ожидайте|ждем|ждать|дождаться|дождемся|ожидаем)\\s+(?:\\p{L}+\\s+){0,3}(?:подтвержд|звонк|ответ|сообщен)\\p{L}*|(?:придет|поступит)\\s+(?:\\p{L}+\\s+){0,2}подтвержд\\p{L}*|подтвержд\\p{L}*\\s+(?:\\p{L}+\\s+){0,3}(?:придет|поступит|получите)|вам\\s+(?:\\p{L}+\\s+)?(?:напиш|сообщ|ответ)(?:ет|ем|ит|им|ут|ат|ят)') },
+  // Чтобы владелец подтвердил, заявка должна уже быть у него.
+  { kind: 'contact', contextual: true, verb: w('после\\s+(?:подтверждения|ответа)\\s+(?:владел|хозя|администратор|менеджер|мастер|салон)\\p{L}*|осталось\\s+(?:\\p{L}+\\s+)?подтвержд\\p{L}*') },
+  { kind: 'contact', contextual: true, opens: true, verb: w('(?:как\\s+только|когда|после\\s+того\\s+как)\\s+(?:владел|хозя|администратор|менеджер|мастер|салон)\\p{L}*\\s+(?:\\p{L}+\\s+){0,2}(?:подтверд|ответ|рассмотр)(?:ит|ят)|(?:once|when|as\\s+soon\\s+as)\\s+(?:the\\s+)?(?:owner|manager|salon|admin)\\s+(?:confirms|replies|answers)') },
+  { kind: 'contact', future: true, contextual: true, verb: w("you(?:'ll|\\s+will)\\s+(?:\\p{L}+\\s+){0,2}(?:receive|get|hear)(?=.*(?:confirm|from|back))") },
+  { kind: 'contact', future: true, contextual: true, verb: w('хабарлас(?:ады|амыз|атын)|раста(?:йды|ймыз)|қоңырау\\s+шала(?:ды|мыз)|растау\\p{L}*\\s+(?:\\p{L}+\\s+){0,3}(?:келеді|жіберіледі|күтіңіз)|байланыс(?:ады|амыз)') },
   { kind: 'contact', future: true, contextual: true, verb: w("(?:owner|manager|salon|admin|administrator|stylist|master|they|he|she|we|someone|team)(?:'ll|\\s+will)\\s+(?:\\p{L}+\\s+){0,3}(?:confirm|contact|call|reach|get\\s+(?:back|in\\s+touch)|review|be\\s+in\\s+touch|let\\s+you\\s+know|message|text)") },
 
   // ── всё готово ──
   { kind: 'done', contextual: true, verb: w("вс[её]\\s+(?:готово|оформлено|сделано|устроено|подтверждено|передано|отправлено)|готово|договорились|принято|оформлено|подтверждено|бәрі\\s+дайын|дайын|келістік|all\\s+(?:set|done)|done|you're\\s+good\\s+to\\s+go") },
-  { kind: 'visit', contextual: true, verb: w("жд(?:ем|у)\\s+(?:вас|тебя)|до\\s+(?:встречи|завтра)|увидимся|будем\\s+(?:вас\\s+)?ждать|сізді\\s+(?:[\\p{L}\\d:.-]+\\s+){0,5}күте(?:міз|мін)|кездескенше|see\\s+you|looking\\s+forward\\s+to\\s+(?:seeing|your\\s+visit)|we'll\\s+be\\s+(?:waiting|expecting)") },
+  { kind: 'done', contextual: true, verb: w('(?:я|мы|уже)\\s+все\\s+(?:уже\\s+)?(?:передал|отправил|оформил|сделал|записал|устроил)[аи]?|все\\s+(?:уже\\s+)?(?:передал|отправил|оформил|сделал|записал|устроил)[аи]?|вопрос\\s+(?:\\p{L}+\\s+){0,3}(?:решен|закрыт|улажен)') },
+  { kind: 'visit', future: true, contextual: true, unless: /любо[ей]|(?<!\p{L})с\s+\d.*до\s+\d/u, verb: w('(?:приходите|приезжайте|подходите)(?=.*(?<!\\p{L})(?:в|к)\\s+\\d{1,2})') },
+  { kind: 'visit', contextual: true, verb: w("(?:вас|тебя)\\s+(?:\\p{L}+\\s+)?(?:ждут|ждет|ждать|ждем)|(?<!жауабыңызды\\s)күте(?:міз|мін)|жд(?:ем|у)\\s+(?:вас|тебя)|до\\s+(?:встречи|завтра)|увидимся|будем\\s+(?:вас\\s+)?ждать|поджида(?:ет|ют|ем)|күтіп\\s+отыр\\p{L}*|сізді\\s+(?:[\\p{L}\\d:.-]+\\s+){0,5}күте(?:міз|мін)|кездескенше|see\\s+you|look(?:ing)?\\s+forward\\s+to\\s+(?:seeing|your\\s+visit)|we'll\\s+be\\s+(?:waiting|expecting)") },
 
   // ── отмена и перенос ──
   { kind: 'cancel', verb: w('отмен(?:ил|ила|или|ен|ена|ено|ены|яю|яем)|аннулирова(?:л|ла|н|на|ны)|(?:снял|сняла|удалил|удалила)(?=.*(?:запис|заявк|брон))|бас\\s+тарт(?:тым|тық|ылды)|(?:күшін\\s+)?жой(?:дым|дық|ылды)|болдырма(?:дым|дық)|тоқтат(?:тым|тық|ылды)|cancell?ed|cancell?ing|(?:отклонил|отклонила|отклонен|отклонена)') },
@@ -121,11 +158,13 @@ const RULES: Rule[] = [
   { kind: 'relay', needs: /отмен|перен(?:ос|ест|есл)|бас\s+тарт|ауыстыр|cancel|reschedul/u, verb: w("переда(?:м|дим|л|ла|ли|ю|ем|но|на)|сообщу|сообщил|сообщила|уведомлю|уведомил|уведомила|жеткіз(?:емін|дім)|(?:i|we)(?:'ll|\\s+will|'ve|\\s+have)?\\s+(?:\\p{L}+\\s+){0,2}(?:pass|passed|forward|forwarded|notify|notified|inform|informed|tell|told|let)") },
 ]
 
+const ORDERED = [...RULES.filter(r => !r.broad), ...RULES.filter(r => r.broad)]
+
 // Условие, от которого зависит обещание: согласие клиента или недостающие данные. Любое «если» брать
 // нельзя: «если будут вопросы, пишите, владелец подтвердит запись» это обещание.
 const CONDITION = has([
   'если\\s+(?:вы|вам|все|хотите|хочешь|желаете)|если\\s+(?:\\p{L}+\\s+){0,4}(?:устраива\\p{L}*|подход\\p{L}*|удобн\\p{L}*|верно|нужн\\p{L}*|готовы|согласн\\p{L}*|против)',
-  'хотите|хочешь|желаете|при\\s+желании|как\\s+только|когда\\s+вы|после\\s+того|при\\s+условии',
+  'хотите|хочешь|желаете|при\\s+желании|как\\s+только(?!\\s+(?:владел|хозя|администратор|менеджер|мастер|салон))|когда\\s+вы|после\\s+(?:того|вашего)|при\\s+условии',
   '(?:подскажи|скажи|уточни|назови|напиши|пришли|укажи|остав)(?:те)?(?=.*(?:имя|зовут|телефон|номер|контакт|услуг|врем|дат|день|каку|какой|когда|кто))',
   'егер|\\p{L}+(?:саңыз|сеңіз|саң|сең)|(?:айт|жаз|жібер)(?:ыңыз|іңіз)(?=.*(?:аты|есім|телефон|нөмір|уақыт|күн|қызмет))|(?:аты|есім|телефон|нөмір|уақыт|күн|қызмет)\\p{L}*\\s+(?:\\p{L}+\\s+){0,2}(?:айт|жаз|жібер)(?:ыңыз|іңіз)',
   "if\\s+you(?!\\s+have\\s+(?:any\\s+)?question)|if\\s+(?:that|it|this)|once\\s+you|as\\s+soon\\s+as|when\\s+you|after\\s+you|could\\s+you|would\\s+you|please\\s+(?:tell|share|provide|give|send|let\\s+me)|tell\\s+me|share\\s+your",
@@ -161,6 +200,9 @@ export interface ClaimContext {
   // Клиент просит новую запись, а в этот ход она не создана: общие слова «заявка передана» он поймёт
   // про неё, поэтому прежняя строка их не подтверждает.
   newRequestOpen: boolean
+  // Разговор о записи, а строки в базе нет: о заявке и о времени клиента можно только спросить,
+  // попросить данные, объяснить порядок или отказать.
+  strict?: boolean
   now?: number
 }
 
@@ -210,14 +252,18 @@ export function findFalseClaims(reply: string, ctx: ClaimContext): FalseClaim[] 
   const found: FalseClaim[] = []
   split(reply).forEach((s, index) => {
     const text = plain(s.text)
+    const when = mentionedTimes(text, 'agent', now).length > 0 || mentionedDays(text, now).length > 0
+    // «Маникюр на завтра в 15:00 оформлен»: слова «заявка» нет, но речь о ней.
+    const aboutVisit = when && ctx.facts.services.some(name => mentionsService(text, name))
     const about = ctx.aboutBooking || NOUN.test(text)
     const isQuestion = /\?[^\p{L}\p{N}]*$/u.test(text)
     const cuts = [...text.matchAll(DELIMITER)].map(d => d.index)
     const lastCut = cuts.length ? cuts[cuts.length - 1] : -1
     const kinds = new Set<ClaimKind>()
 
-    for (const rule of RULES) {
-      if (rule.needs && !rule.needs.test(text)) continue
+    for (const rule of ORDERED) {
+      if (rule.broad && kinds.size > 0) break
+      if (rule.needs && !rule.needs.test(text) && !(rule.broad && aboutVisit)) continue
       if (rule.unless?.test(text)) continue
       if (rule.future && CONDITION.test(text)) continue
       for (const m of text.matchAll(rule.verb)) {
@@ -229,15 +275,17 @@ export function findFalseClaims(reply: string, ctx: ClaimContext): FalseClaim[] 
         if (NEGATED_BEFORE.test(before) || NEGATED_AFTER.test(text.slice(end))) continue
         if (isQuestion && start > lastCut) continue
         const clause = text.slice(Math.max(-1, ...cuts.filter(c => c < start)) + 1)
-        if (CLAUSE_OPENS.test(clause)) continue
+        if (!rule.opens && CLAUSE_OPENS.test(clause)) continue
         if (rule.kind === 'booked' && /^(?:забронирован|зарезервирован|записан|booked|reserved)/u.test(m[0]) && BUSY.test(text) && !new RegExp(`(?:вы|you)\\s+(?:уже\\s+|are\\s+)?${m[0]}`, 'u').test(text)) continue
         if (rule.kind === 'booked' && /^(?:забронировано|зарезервировано|booked|reserved)$/u.test(m[0]) && !TO_CLIENT.test(text) && /уже|already/u.test(text) && /врем|окн|slot|time/u.test(text)) continue
         kinds.add(rule.kind)
         break
       }
     }
+    if (kinds.size === 0 && ctx.strict && (ABOUT_REQUEST.test(text) || (when && TO_CLIENT.test(text))) && !PERSONAL.test(text)
+      && ![REQUESTS, ADMITS, GENERAL, CONDITION, CONDITION_BEFORE].some(open => open.test(text)) && !/(?<!\p{L})(?:не|not|no)(?!\p{L})/u.test(text) && !CLIENT_DID.test(text)) kinds.add(when && !ABOUT_REQUEST.test(text) ? 'booked' : 'request')
     if (kinds.size === 0) return
-    const mentions = mentionsIn(s.text, ctx.facts, now, kinds.has('contact'))
+    const mentions = mentionsIn(s.text, ctx.facts, now, kinds.has('contact') || /(?<!\p{L})(?:ответ|подтвер|растау|confirm|reply)/u.test(text))
     for (const kind of kinds) {
       if (!isTrue(kind, mentions, ctx)) found.push({ sentence: index, kind, text: s.text.trim() })
     }
