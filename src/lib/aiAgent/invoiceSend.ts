@@ -24,6 +24,8 @@ import { resolveInvoiceVatType, knpForNewInvoice } from '@/lib/invoiceTax'
 // a complete input becomes a draft, auto-sent only per canAutoSend
 // (active agent + 5 human-approved drafts -- in training everything
 // waits in the review queue alongside the reply itself).
+// 'draft_pending' означает только созданный черновик: пока так же назывались ошибка и нехватка данных,
+// модель читала их как «создано» (та же ошибка, что в записи, № 47).
 export function buildInvoiceToolExecutor(
   supabase: SupabaseClient,
   agent: { id: string; status: string },
@@ -36,7 +38,7 @@ export function buildInvoiceToolExecutor(
         .eq('id', conversationId).single()
       const norm = normalizeToolInput(raw, { name: conv?.collected_name, phone: conv?.collected_phone })
       const validated = validateDraftInput(norm.items)
-      if (!validated.ok) return { outcome: 'draft_pending' as const, error: validated.error }
+      if (!validated.ok) return { created: false, outcome: 'not_created' as const, error: validated.error }
 
       // The customer is an untrusted party in this conversation, and the
       // model can be talked into a price. Re-check every line against the
@@ -51,14 +53,14 @@ export function buildInvoiceToolExecutor(
       if (agentOwner?.user_id) {
         const catalog = await loadAgentCatalog(supabase, agentOwner.user_id, storePinFor(agentOwner))
         const priced = checkCatalogPricing(validated.items, catalog)
-        if (!priced.ok) return { outcome: 'draft_pending' as const, error: priced.error }
+        if (!priced.ok) return { created: false, outcome: 'not_created' as const, error: priced.error }
         // Тот же каталог решает, товар это или услуга (накладная выписывается только по товарам).
         draftItems = tagItemTypes(validated.items, catalog)
       }
       const missing: ('customer_name' | 'customer_phone')[] = []
       if (!norm.customerName) missing.push('customer_name')
       if (!norm.customerPhone) missing.push('customer_phone')
-      if (missing.length > 0) return { outcome: 'draft_pending' as const, missing }
+      if (missing.length > 0) return { created: false, outcome: 'not_created' as const, missing }
       const { count } = await supabase.from('ai_agent_invoice_drafts')
         .select('id', { count: 'exact', head: true })
         .eq('agent_id', agent.id)
@@ -75,8 +77,8 @@ export function buildInvoiceToolExecutor(
         autoSend: auto,
       })
       return created.sent
-        ? { outcome: 'sent' as const, total: validated.total }
-        : { outcome: 'draft_pending' as const, total: validated.total }
+        ? { created: true, outcome: 'sent' as const, total: validated.total }
+        : { created: true, outcome: 'draft_pending' as const, total: validated.total }
     },
   }
 }
