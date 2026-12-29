@@ -90,6 +90,40 @@ function busyForModel(c: MasterConflict): string {
   return `у мастера ${c.masterName} уже есть запись ${almatyHm(c.startsAt)}–${almatyHm(c.endsAt)}`
 }
 
+// Клиент пишет очередью («запишите на 15:00», следом «к Динаре»): второй запрос видит оба сообщения и
+// снова зовёт инструмент. Та же запись (диалог, время, услуга, имя, телефон), которая ещё ждёт
+// владельца, дополняется, а не создаётся второй раз. Другое имя, услуга или время это другая запись:
+// «меня и дочку на 15:00» должны остаться двумя. Два запроса, вставляющие одновременно, это не ловит:
+// для них нужен уникальный индекс в базе.
+async function findRepeatedBookingDraft(
+  supabase: SupabaseClient,
+  args: { conversationId: string; serviceName: string; masterName?: string; startsAt: string; customerName: string; customerPhone: string; notes?: string },
+): Promise<string | null> {
+  const { data: pending } = await supabase
+    .from('ai_agent_booking_drafts')
+    .select('id, service_name, master_name, customer_name, customer_phone, notes')
+    .eq('conversation_id', args.conversationId)
+    .eq('starts_at', args.startsAt)
+    .eq('status', 'pending_approval')
+  const same = (a: string | null, b: string) => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase()
+  const digits = (s: string | null) => (s ?? '').replace(/\D/g, '').slice(-10)
+  const found = (pending || []).find(d =>
+    same(d.service_name, args.serviceName) && same(d.customer_name, args.customerName) && digits(d.customer_phone) === digits(args.customerPhone))
+  if (!found) return null
+
+  const master = args.masterName || found.master_name
+  const notes = args.notes || found.notes
+  if (master === found.master_name && notes === found.notes) return found.id
+  // Условие на статус: владелец мог решить черновик прямо сейчас, тогда создаётся новый.
+  const { data: updated } = await supabase
+    .from('ai_agent_booking_drafts')
+    .update({ master_name: master, notes })
+    .eq('id', found.id)
+    .eq('status', 'pending_approval')
+    .select('id')
+  return updated && updated.length > 0 ? found.id : null
+}
+
 export async function createBookingDraft(supabase: SupabaseClient, args: {
   agentId: string
   conversationId: string
@@ -101,6 +135,9 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
   customerPhone: string
   notes?: string
 }): Promise<string> {
+  const repeated = await findRepeatedBookingDraft(supabase, args)
+  if (repeated) return repeated
+
   const { data: draft, error } = await supabase.from('ai_agent_booking_drafts').insert({
     agent_id: args.agentId,
     conversation_id: args.conversationId,

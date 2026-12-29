@@ -81,6 +81,26 @@ export function buildInvoiceToolExecutor(
   }
 }
 
+// Клиент пишет очередью, и соседний запрос мог только что создать этот же счёт: те же позиции в том же
+// диалоге за последние две минуты. Второй черновик не нужен, а при автоотправке клиент получил бы два
+// настоящих счёта. Любое отличие в позициях это другой счёт. Одновременную вставку это не ловит.
+const REPEATED_INVOICE_MS = 2 * 60_000
+const itemsKey = (items: DraftItem[]) => JSON.stringify(items.map(i => [i.name, i.qty, i.unitPrice]))
+
+async function findRepeatedInvoiceDraft(
+  supabase: SupabaseClient,
+  args: { conversationId: string; items: DraftItem[] },
+): Promise<{ draftId: string; sent: boolean } | null> {
+  const { data: recent } = await supabase
+    .from('ai_agent_invoice_drafts')
+    .select('id, status, items')
+    .eq('conversation_id', args.conversationId)
+    .in('status', ['pending_approval', 'sending', 'auto_sent', 'approved_sent'])
+    .gte('created_at', new Date(Date.now() - REPEATED_INVOICE_MS).toISOString())
+  const found = (recent || []).find(d => Array.isArray(d.items) && itemsKey(d.items as DraftItem[]) === itemsKey(args.items))
+  return found ? { draftId: found.id, sent: found.status === 'auto_sent' || found.status === 'approved_sent' } : null
+}
+
 // Creates the draft row; when autoSend, immediately issues+sends the
 // invoice. Split so the review route can approve a pending draft later
 // through the same sendInvoiceForDraft.
@@ -94,6 +114,11 @@ export async function createDraft(supabase: SupabaseClient, args: {
   source: 'ai_tool' | 'flow_step'
   autoSend: boolean
 }): Promise<{ draftId: string; sent: boolean }> {
+  if (args.source === 'ai_tool') {
+    const repeated = await findRepeatedInvoiceDraft(supabase, args)
+    if (repeated) return repeated
+  }
+
   const { data: draft, error } = await supabase.from('ai_agent_invoice_drafts').insert({
     agent_id: args.agentId,
     conversation_id: args.conversationId,

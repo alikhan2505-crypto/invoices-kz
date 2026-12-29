@@ -507,7 +507,6 @@ export async function POST(req: NextRequest) {
               externalId: msg.mid,
               fromUsername,
               incomingText: transcribedText,
-              voice: true,
               replyTarget,
             })
           }

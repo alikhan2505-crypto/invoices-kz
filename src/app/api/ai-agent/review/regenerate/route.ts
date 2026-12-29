@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { generateAiReply } from '@/lib/instagramAiReply'
 import { buildBusinessContextLine, buildCatalogBlock, AgentTone, AgentGoal } from '@/lib/aiAgent/promptContext'
 import { loadAgentCatalog, storePinFor } from '@/lib/aiAgent/catalogContext'
-import { pairConversationHistory } from '@/lib/aiAgent/telegram'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from '@/lib/aiAgent/dialogHistory'
 import { debitAiAgentWallet, hasAiAgentBudget } from '@/lib/aiAgent/wallet'
 import { getActivePlan } from '@/lib/plan'
 
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
   // row first, then the draft).
   const { data: questionRow } = await supabase
     .from('ai_agent_messages')
-    .select('text')
+    .select('id, text, created_at')
     .eq('conversation_id', conversation.id)
     .eq('direction', 'inbound')
     .lte('created_at', message.created_at)
@@ -95,48 +95,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'insufficient_balance' }, { status: 402 })
   }
 
-  // Conversation history, rebuilt with the SAME pairing rule as the pipeline
-  // that produced the draft (inbound paired with the next *sent* outbound --
-  // the pending draft itself is not 'sent', so it's naturally excluded, and
-  // the triggering inbound stays unpaired rather than leaking into history).
-  // Telegram and WhatsApp mirror telegramWebhookHandler.ts /
-  // whatsappWebhookHandler.ts (same pairConversationHistory helper),
-  // Instagram mirrors webhookHandler.ts's dm branch -- review-queue drafts
-  // are DM-shaped on all three channels (see ../route.ts's send handler).
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
-  if (conversation.channel === 'telegram' || conversation.channel === 'whatsapp') {
-    const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 0 ? agent.history_pairs : 5
-    if (historyPairs > 0) {
-      const { data: historyRows } = await supabase
-        .from('ai_agent_messages')
-        .select('direction, text, status, is_ai_generated, created_at')
-        .eq('conversation_id', conversation.id)
-        .order('created_at', { ascending: false })
-        .limit(Math.min(historyPairs * 4, 80))
-      const pairs = pairConversationHistory((historyRows || []).slice().reverse(), historyPairs)
-      if (pairs.length > 0) conversationHistory = pairs
-    }
-  } else {
-    const { data: historyRows } = await supabase
+  // Та же история, что собирал живой канал для этого черновика (dialogHistory.ts): последние строки до
+  // вопроса, вместе с тем, на что ответил шаблон, сценарий или никто. Сам черновик и всё, что пришло
+  // после вопроса, не попадает. Возраст сообщений считается от вопроса, а не от нажатия кнопки.
+  // Instagram живьём не признаёт глубину 0 (webhookHandler.ts), здесь так же.
+  const minPairs = conversation.channel === 'instagram' ? 1 : 0
+  const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= minPairs ? agent.history_pairs : 5
+  let history: DialogHistory = {}
+  if (historyPairs > 0) {
+    const { data: newestRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(`id, ${DIALOG_HISTORY_COLUMNS}`)
       .eq('conversation_id', conversation.id)
-      .order('created_at', { ascending: true })
-      .limit(20)
-    const pairs: { incoming: string; reply: string }[] = []
-    let pendingIncoming: string | null = null
-    for (const row of historyRows || []) {
-      if (row.direction === 'inbound') {
-        pendingIncoming = row.text
-      } else if (row.direction === 'outbound' && row.status === 'sent' && row.is_ai_generated && pendingIncoming) {
-        // Same is_ai_generated gate as pairConversationHistory (telegram.ts)
-        // and webhookHandler.ts's own Instagram branch -- see their comments.
-        pairs.push({ incoming: pendingIncoming, reply: row.text })
-        pendingIncoming = null
-      }
-    }
-    const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 1 ? agent.history_pairs : 5
-    if (pairs.length > 0) conversationHistory = pairs.slice(-historyPairs)
+      .lte('created_at', questionRow.created_at)
+      .neq('id', questionRow.id)
+      .order('created_at', { ascending: false })
+      .limit(Math.min(historyPairs * 4, 80))
+    history = await resolveDialogHistory(supabase, agent.id, (newestRows || []).slice().reverse(), {
+      maxPairs: historyPairs, now: new Date(questionRow.created_at).getTime(),
+    })
   }
 
   let replyText: string
@@ -151,7 +128,7 @@ export async function POST(req: NextRequest) {
       incomingText: questionRow.text,
       fromUsername: conversation.customer_handle || 'клиент',
       source: 'dm',
-      conversationHistory,
+      ...history,
       businessContextLine: buildBusinessContextLine({
         name: agent.name,
         tone: agent.tone as AgentTone,

@@ -22,6 +22,23 @@ export interface FlowConversationRef {
 
 export const FLOW_STALE_TEXT = 'Этот сценарий уже неактуален'
 
+// Строка шага сценария в переписке. У сайта и API она и есть доставка, у остальных каналов пишется
+// после успешной отправки: без неё модель не знала, что клиента уже поприветствовали и о чём спросили
+// («да» в ответ на «Хотите записаться?»), а владелец не видел шаг в «Диалогах». is_ai_generated: false,
+// модели этот текст как её собственный не приписывается (dialogHistory.ts).
+export async function insertFlowStepRow(supabase: SupabaseClient, conversationId: string, step: FlowStep): Promise<boolean> {
+  const { error } = await supabase.from('ai_agent_messages').insert({
+    conversation_id: conversationId,
+    direction: 'outbound',
+    text: step.text,
+    is_ai_generated: false,
+    status: 'sent',
+    buttons: step.buttons.length > 0 ? step.buttons.map((b, i) => ({ label: b.label, payload: `btn:${step.id}:${i}` })) : null,
+  })
+  if (error) console.error('ai-agent: flow step row insert failed for conversation', conversationId, ':', error.message)
+  return !error
+}
+
 // Phase 3 «счёт из чата», channel-generic twin of
 // telegramWebhookHandler.ts's maybeExecuteInvoiceStep: after an 'invoice'
 // step's own text is delivered, creates an invoice draft from the step's

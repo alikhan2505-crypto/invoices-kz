@@ -22,6 +22,7 @@ import { sendTelegramBotMessage, sendTelegramBotPhoto, TELEGRAM_CAPTION_MAX, sen
 import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
 import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { parseFlowDefinition, isTerminalStep, firstStep, findFlowTriggerMatch, resolveFlowButtonClick, type FlowStep } from './flow'
+import { insertFlowStepRow } from './flowEngine'
 import { agentCanReply, agentReplyState, storesInboundOnly } from './planGate'
 import { handleInboundWithoutReply } from './lapsedInbound'
 
@@ -445,6 +446,11 @@ async function maybeExecuteInvoiceStep(
   step: FlowStep,
 ): Promise<void> {
   if (step.kind !== 'invoice' || !step.invoiceItem) return
+  // Как sendIntoConversation у остальных каналов: отправили и записали, чтобы модель знала, о чём спросили.
+  const say = async (text: string) => {
+    await sendTelegramBotMessage(conn.botToken, chatId, text)
+    await insertFlowStepRow(supabase, conversationId, { id: step.id, text, buttons: [] })
+  }
   try {
     const { data: conv } = await supabase.from('ai_agent_conversations')
       .select('collected_name, collected_phone')
@@ -452,7 +458,7 @@ async function maybeExecuteInvoiceStep(
     const customerName = conv?.collected_name?.trim() || ''
     const customerPhone = conv?.collected_phone?.trim() || ''
     if (!customerName || !customerPhone) {
-      await sendTelegramBotMessage(conn.botToken, chatId, 'Чтобы выставить счёт, напишите, пожалуйста, ваше имя и номер телефона одним сообщением.')
+      await say('Чтобы выставить счёт, напишите, пожалуйста, ваше имя и номер телефона одним сообщением.')
       return
     }
     const validated = validateDraftInput([{ name: step.invoiceItem.name, qty: 1, unitPrice: step.invoiceItem.unitPrice }])
@@ -477,7 +483,7 @@ async function maybeExecuteInvoiceStep(
       autoSend: auto,
     })
     if (!created.sent) {
-      await sendTelegramBotMessage(conn.botToken, chatId, 'Счёт готовится — как только владелец подтвердит, ссылка на оплату придёт сюда.')
+      await say('Счёт готовится — как только владелец подтвердит, ссылка на оплату придёт сюда.')
     }
   } catch (err: any) {
     console.error('ai-agent telegram webhook: invoice step failed:', err?.message || err)
@@ -505,6 +511,7 @@ async function startTelegramFlow(
     await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
   }
 
+  if (stepDelivered) await insertFlowStepRow(supabase, conversationId, entryStep)
   // Never issue an invoice whose introductory step text failed to reach
   // the customer -- a bare payment link with no context (finding M5).
   if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversationId, chatId, entryStep)
@@ -570,6 +577,7 @@ export async function handleTelegramStart(conn: TelegramTenantConnection, params
     await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
   }
 
+  if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, entryStep)
   if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversation.id, params.chatId, entryStep)
 
   if (isTerminalStep(entryStep)) {
@@ -661,6 +669,7 @@ export async function handleTelegramFlowCallback(
       console.error('ai-agent telegram webhook: flow step send failed:', err.message)
       await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
     }
+    if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, nextStepToSend)
     if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversation.id, params.chatId, nextStepToSend)
     if (isTerminalStep(nextStepToSend)) {
       await supabase.from('ai_agent_conversations').update({ active_flow_id: null, active_step_id: null }).eq('id', conversation.id)

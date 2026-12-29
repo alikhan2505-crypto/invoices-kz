@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { promisesInvoice } from './aiAgent/invoiceDrafts'
 import { promisesBooking } from './aiAgent/bookingDrafts'
-import { unansweredPromptBlock, type UnansweredEntry } from './aiAgent/dialogHistory'
+import { exchangePromptText, historyPromptNotes, quotable, unansweredPromptBlock, type DialogExchange, type UnansweredEntry } from './aiAgent/dialogHistory'
 
 // Phase 3 «счёт из чата»: the one tool the multi-tenant agent pipelines
 // may enable (see the invoiceTool param below). Schema mirrors
@@ -70,7 +70,7 @@ export async function generateAiReply(params: {
   // doesn't re-greet someone it already has an ongoing conversation with.
   // Only ever populated for source: 'dm' -- a comment thread under a post
   // isn't a continuous conversation the same way.
-  conversationHistory?: { incoming: string; reply: string }[]
+  conversationHistory?: DialogExchange[]
   // Сообщения клиента после последнего ответа модели (на них ответил сценарий, шаблон, сотрудник
   // или никто), см. aiAgent/dialogHistory.ts. Нет таких: промпт прежний до байта.
   unanswered?: UnansweredEntry[]
@@ -158,10 +158,10 @@ export async function generateAiReply(params: {
   const longGap = typeof params.historyGapHours === 'number' && params.historyGapHours >= REGREET_GAP_HOURS
   const historyBlock = params.conversationHistory?.length
     ? `\n\nПредыдущая переписка с этим же человеком (от старых сообщений к новым):\n${params.conversationHistory
-        .map(h => `Клиент: "${h.incoming}"\nТы уже ответил(а): "${h.reply}"`)
+        .map(exchangePromptText)
         .join('\n\n')}\n\n${longGap
         ? 'С последнего сообщения прошло больше 12 часов — это фактически новое обращение, можно естественно поприветствовать клиента как вернувшегося (например «Здравствуйте, с возвращением!»), но опирайся на контекст выше и не повторяй старые ответы дословно.'
-        : 'Не здоровайся заново и не повторяй то, что уже сказал(а) выше — продолжай диалог естественно, как живой человек, помнящий контекст.'}`
+        : 'Не здоровайся заново и не повторяй то, что уже сказал(а) выше — продолжай диалог естественно, как живой человек, помнящий контекст.'}${historyPromptNotes(params.conversationHistory)}`
     : ''
 
   // Comments are public -- anyone reading the post sees them, so a long
@@ -201,9 +201,9 @@ export async function generateAiReply(params: {
   // a placeholder string sitting where a real quote usually goes.
   const messageLine = params.image
     ? (params.incomingText && params.incomingText !== '[Фото]'
-        ? `Пользователь ${params.fromUsername} прислал(а) фото с подписью: "${params.incomingText}"`
+        ? `Пользователь ${params.fromUsername} прислал(а) фото с подписью: "${quotable(params.incomingText)}"`
         : `Пользователь ${params.fromUsername} прислал(а) фото без подписи.`)
-    : `Пользователь ${params.fromUsername} написал: "${params.incomingText}"`
+    : `Пользователь ${params.fromUsername} написал: "${quotable(params.incomingText)}"`
 
   const textContent = `${params.businessContextLine} ${contextLine}${historyBlock}${unansweredPromptBlock(params.unanswered)}
 

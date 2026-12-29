@@ -17,8 +17,8 @@ import { scheduleBudgetDepletedAlert } from './budgetAlert'
 import { findTemplateMatch, mergeCollectedData, findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './webhookHandler'
 import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
 import { isGreetingOnly } from './greeting'
-import { findFlowTriggerMatch, type FlowStep } from './flow'
-import { startFlow, handleFlowButtonClick, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
+import { findFlowTriggerMatch } from './flow'
+import { startFlow, handleFlowButtonClick, insertFlowStepRow, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
 import { sendIntoConversation } from './channelSend'
 import { agentReplyState, storesInboundOnly } from './planGate'
 import { handleInboundWithoutReply } from './lapsedInbound'
@@ -62,21 +62,7 @@ export async function loadWebsiteConnection(widgetKey: string): Promise<WebsiteT
 // column only this channel ever populates); the widget's own poll renders
 // them as real HTML buttons, with no platform button-count limit.
 function makeWebsiteFlowSender(conversationId: string): FlowStepSender {
-  return async (step: FlowStep) => {
-    const { error } = await supabase.from('ai_agent_messages').insert({
-      conversation_id: conversationId,
-      direction: 'outbound',
-      text: step.text,
-      is_ai_generated: false,
-      status: 'sent',
-      buttons: step.buttons.length > 0 ? step.buttons.map((b, i) => ({ label: b.label, payload: `btn:${step.id}:${i}` })) : null,
-    })
-    if (error) {
-      console.error('ai-agent website widget: flow step send failed:', error.message)
-      return false
-    }
-    return true
-  }
+  return step => insertFlowStepRow(supabase, conversationId, step)
 }
 
 interface WebsiteIncomingParams {
@@ -164,22 +150,25 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
     return
   }
 
-  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
-  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
-  if (isFirstMessage && isGreetingOnly(params.text)) {
+  // Диалог ведёт человек: бот молчит целиком, стартовый сценарий тоже. Проверка стоит до него: диалог
+  // мог достаться человеку раньше, чем сценарий успел сработать (Про кончался, отвечал сам владелец).
+  if (conversation.paused_for_human) return
+
+  const runStartFlow = async (): Promise<boolean> => {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
       .eq('agent_id', conn.agentId)
       .eq('is_start', true)
       .maybeSingle()
-    if (startFlowRow) {
-      await startFlow(supabase, conversationRef, startFlowRow, makeWebsiteFlowSender(conversation.id))
-      return
-    }
+    if (!startFlowRow) return false
+    await startFlow(supabase, conversationRef, startFlowRow, makeWebsiteFlowSender(conversation.id))
+    return true
   }
 
-  if (conversation.paused_for_human) return
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  if (isFirstMessage && isGreetingOnly(params.text) && await runStartFlow()) return
 
   if (findStopPhraseMatch(params.text, Array.isArray(agent.stop_phrases) ? agent.stop_phrases : [])) {
     const { data: claimed } = await supabase.from('ai_agent_conversations')
@@ -289,6 +278,9 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
     extractedFields = result.extractedFields
   } catch (err: any) {
     console.error('ai-agent website widget: AI reply generation failed for', params.externalId, ':', err.message)
+    // Модель не ответила на первый же вопрос: лучше кнопки сценария, чем тишина. Вопрос остаётся
+    // в истории неотвеченным, модель ответит на него со следующим сообщением.
+    if (isFirstMessage) await runStartFlow()
     return
   }
 

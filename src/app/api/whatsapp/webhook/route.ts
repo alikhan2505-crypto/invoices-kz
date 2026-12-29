@@ -254,7 +254,6 @@ export async function POST(req: NextRequest) {
               from: msg.from,
               customerHandle,
               incomingText: transcribedText,
-              voice: true,
             })
             continue
           }

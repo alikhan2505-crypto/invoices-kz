@@ -22,11 +22,11 @@ import { createNotification } from '@/lib/notifications'
 import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
-import { findStopPhraseMatch } from './stopPhrases'
+import { findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './stopPhrases'
 import { triggerMatches } from '@/lib/triggerMatch'
-import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
+import { PHOTO_PLACEHOLDER, UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { findFlowTriggerMatch, type FlowStep } from './flow'
-import { startFlow, handleFlowButtonClick, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
+import { startFlow, handleFlowButtonClick, insertFlowStepRow, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
 import { agentCanReply, agentReplyState, storesInboundOnly } from './planGate'
 import { handleInboundWithoutReply } from './lapsedInbound'
 import {
@@ -65,16 +65,18 @@ export async function markTokenExpiredIfUnauthorized(connectionId: string, err: 
 // Shared by every flow entry point below -- wraps this connection's own
 // sendInstagramFlowStep with the same error-handling shape this file's
 // other send call sites use.
-function makeInstagramFlowSender(conn: TenantConnection, recipientId: string): FlowStepSender {
+function makeInstagramFlowSender(conn: TenantConnection, recipientId: string, conversationId: string): FlowStepSender {
   return async (step: FlowStep) => {
     try {
       await sendInstagramFlowStep(recipientId, step, { igUserId: conn.externalAccountId, accessToken: conn.accessToken })
-      return true
     } catch (err: any) {
       console.error('ai-agent webhook: flow step send failed:', err.message)
       await markTokenExpiredIfUnauthorized(conn.connectionId, err)
       return false
     }
+    // Шаг уже у клиента: сбой записи доставку не отменяет.
+    await insertFlowStepRow(supabase, conversationId, step)
+    return true
   }
 }
 
@@ -209,9 +211,6 @@ interface TenantIncomingParams {
   // set for source: 'comment' (a comment can't carry an attachment from the
   // commenter).
   media?: { kind: 'image'; base64: string; mediaType: string }
-  // Текст получен расшифровкой голосового. Нужен только стартовому сценарию: на первое голосовое
-  // он запускается всегда, как и на фото (решение по голосовым отдельное).
-  voice?: boolean
   // Что писать в журнал входящих, если оно отличается от текста для конвейера
   // (нажатие «готового вопроса»: в журнале подпись кнопки, в конвейер идёт
   // payload-слово).
@@ -323,31 +322,36 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
     return
   }
 
-  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
-  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
-  // Первое фото, голосовое или вложение без текста по-прежнему запускает сценарий всегда.
-  if (isFirstMessage && (params.media || params.voice || params.attachmentOnly || isGreetingOnly(params.incomingText))) {
+  // Диалог ведёт человек: бот молчит целиком, стартовый сценарий тоже. Проверка стоит до него: диалог
+  // мог достаться человеку раньше, чем сценарий успел сработать (Про кончался, отвечал сам владелец).
+  // Applies to BOTH comment and dm sources -- unlike the invoice tool, a
+  // stop-phrase request is legitimate under a public comment too.
+  if (conversation.paused_for_human) return
+
+  const runStartFlow = async (): Promise<boolean> => {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
       .eq('agent_id', conn.agentId)
       .eq('is_start', true)
       .maybeSingle()
-    if (startFlowRow) {
-      await startFlow(
-        supabase,
-        { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget },
-        startFlowRow,
-        makeInstagramFlowSender(conn, params.replyTarget),
-      )
-      return
-    }
+    if (!startFlowRow) return false
+    await startFlow(
+      supabase,
+      { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget },
+      startFlowRow,
+      makeInstagramFlowSender(conn, params.replyTarget, conversation.id),
+    )
+    return true
   }
 
-  // Operator-takeover gate. Applies to BOTH comment and dm sources --
-  // unlike the invoice tool, a stop-phrase request is legitimate under a
-  // public comment too.
-  if (conversation.paused_for_human) return
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  // Голосовое приходит сюда расшифровкой и судится по тексту. Фото с подписью отдаём ИИ, фото без
+  // подписи и вложение без текста запускают сценарий, как и раньше.
+  const nothingAsked = params.attachmentOnly
+    || (params.media ? params.incomingText === PHOTO_PLACEHOLDER : isGreetingOnly(params.incomingText))
+  if (isFirstMessage && nothingAsked && await runStartFlow()) return
 
   if (findStopPhraseMatch(params.incomingText, Array.isArray(agent.stop_phrases) ? agent.stop_phrases : [])) {
     // Conditional claim -- see telegramWebhookHandler.ts's identical block for rationale.
@@ -558,7 +562,7 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
         supabase,
         { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget },
         matchedFlow,
-        makeInstagramFlowSender(conn, params.replyTarget),
+        makeInstagramFlowSender(conn, params.replyTarget, conversation.id),
       )
       return
     }
@@ -660,12 +664,16 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
       // redelivery will never retry this -- without a fallback here, a
       // failed AI call on a photo would silently swallow the customer's
       // message forever, which is exactly the failure this feature exists
-      // to eliminate. Plain text/voice messages keep the pre-existing
-      // silent-return behavior; that's out of scope for this fix. A photo
+      // to eliminate. Plain text/voice messages past the first one keep the
+      // pre-existing silent-return behavior; that's out of scope for this fix. A photo
       // is always source: 'dm' (see TenantIncomingParams.media), never
       // 'comment', so sendDirectMessage is always the right send here.
       await sendDirectMessage(params.replyTarget, UNSUPPORTED_MEDIA_REPLY_TEXT, { igUserId: conn.externalAccountId, accessToken: conn.accessToken }).catch(() => {})
+      return
     }
+    // Модель не ответила на первый же вопрос: лучше кнопки сценария, чем тишина. Вопрос остаётся
+    // в истории неотвеченным, модель ответит на него со следующим сообщением.
+    if (isFirstMessage) await runStartFlow()
     return
   }
 
@@ -828,12 +836,7 @@ export function findTemplateMatch(text: string, templates: { id: string; trigger
 // «количество человек») never fires «человек» -- a match pauses the bot for
 // that customer until the owner releases it. Re-exported here so every
 // existing import keeps working.
-export { findStopPhraseMatch }
-
-// Shared fixed acknowledgement sent (or, in test-chat's stateless preview,
-// shown) on a stop-phrase match -- one copy instead of four, now that all
-// three tenant handlers plus test-chat/route.ts use it.
-export const STOP_PHRASE_ACK_TEXT = 'Передаю ваш вопрос менеджеру, он ответит здесь в ближайшее время.'
+export { findStopPhraseMatch, STOP_PHRASE_ACK_TEXT }
 
 interface InstagramFlowClickParams {
   externalId: string
@@ -878,7 +881,7 @@ export async function handleInstagramFlowButtonClick(conn: TenantConnection, par
   if (conversation.paused_for_human) return
 
   const conversationRef = { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget }
-  const result = await handleFlowButtonClick(supabase, conversationRef, params.clickedPayload, makeInstagramFlowSender(conn, params.replyTarget))
+  const result = await handleFlowButtonClick(supabase, conversationRef, params.clickedPayload, makeInstagramFlowSender(conn, params.replyTarget, conversation.id))
   if (result.outcome === 'stale') {
     await sendDirectMessage(params.replyTarget, FLOW_STALE_TEXT, { igUserId: conn.externalAccountId, accessToken: conn.accessToken }).catch((err: any) => {
       console.error('ai-agent webhook: stale-click reply failed:', err.message)
