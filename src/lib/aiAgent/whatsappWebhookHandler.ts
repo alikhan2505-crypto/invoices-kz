@@ -8,7 +8,9 @@ import { buildAgentReplyContext } from './replyContext'
 import { loadAgentCatalog } from './catalogContext'
 import { pickProductPhoto } from './productPhoto'
 import { buildInvoiceToolExecutor } from './invoiceSend'
-import { buildBookingToolExecutor } from './bookingSend'
+import { buildBookingToolExecutor, loadBookingFacts } from './bookingSend'
+import { modelDownReply } from './bookingReply'
+import { sendIntoConversation } from './channelSend'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
 import { isConversationRateLimited } from './rateLimit'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
@@ -18,11 +20,12 @@ import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
 import { findTemplateMatch, mergeCollectedData, findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './webhookHandler'
-import { pairConversationHistory } from './telegram'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
+import { isGreetingOnly } from './greeting'
 import { sendWhatsAppImage, sendWhatsAppMessage, sendWhatsAppFlowStep, WhatsAppApiError } from '@/lib/whatsapp'
-import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
+import { PHOTO_PLACEHOLDER, UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { findFlowTriggerMatch, type FlowStep } from './flow'
-import { startFlow, handleFlowButtonClick, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
+import { startFlow, handleFlowButtonClick, insertFlowStepRow, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
 import { agentCanReply, agentReplyState, storesInboundOnly } from './planGate'
 import { handleInboundWithoutReply } from './lapsedInbound'
 
@@ -60,16 +63,18 @@ async function markWhatsAppTokenExpiredIfUnauthorized(connectionId: string, err:
 // Shared by every flow entry point below (start / trigger-match / button
 // click) -- wraps this connection's own sendWhatsAppFlowStep with the same
 // error-handling shape handleWhatsAppIncoming's other send call sites use.
-function makeWhatsAppFlowSender(conn: WhatsAppTenantConnection, to: string): FlowStepSender {
+function makeWhatsAppFlowSender(conn: WhatsAppTenantConnection, to: string, conversationId: string): FlowStepSender {
   return async (step: FlowStep) => {
     try {
       await sendWhatsAppFlowStep(conn.phoneNumberId, to, step, conn.accessToken)
-      return true
     } catch (err: any) {
       console.error('ai-agent whatsapp webhook: flow step send failed:', err.message)
       await markWhatsAppTokenExpiredIfUnauthorized(conn.connectionId, err)
       return false
     }
+    // Шаг уже у клиента: сбой записи доставку не отменяет.
+    await insertFlowStepRow(supabase, conversationId, step)
+    return true
   }
 }
 
@@ -274,26 +279,34 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
     return
   }
 
-  if (isFirstMessage) {
+  // Диалог ведёт человек: бот молчит целиком, стартовый сценарий тоже. Проверка стоит до него: диалог
+  // мог достаться человеку раньше, чем сценарий успел сработать (Про кончался, отвечал сам владелец).
+  // See telegramWebhookHandler.ts's identical block for rationale.
+  if (conversation.paused_for_human) return
+
+  const runStartFlow = async (): Promise<boolean> => {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
       .eq('agent_id', conn.agentId)
       .eq('is_start', true)
       .maybeSingle()
-    if (startFlowRow) {
-      await startFlow(
-        supabase,
-        { id: conversation.id, agent_id: conn.agentId, channel: 'whatsapp', external_thread_id: params.from },
-        startFlowRow,
-        makeWhatsAppFlowSender(conn, params.from),
-      )
-      return
-    }
+    if (!startFlowRow) return false
+    await startFlow(
+      supabase,
+      { id: conversation.id, agent_id: conn.agentId, channel: 'whatsapp', external_thread_id: params.from },
+      startFlowRow,
+      makeWhatsAppFlowSender(conn, params.from, conversation.id),
+    )
+    return true
   }
 
-  // Operator-takeover gate -- see telegramWebhookHandler.ts's identical block for rationale.
-  if (conversation.paused_for_human) return
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  // Голосовое приходит сюда расшифровкой и судится по тексту. Фото с подписью отдаём ИИ (вопрос в
+  // подписи и на снимке), фото без подписи запускает сценарий, как и раньше.
+  const nothingAsked = params.media ? params.incomingText === PHOTO_PLACEHOLDER : isGreetingOnly(params.incomingText)
+  if (isFirstMessage && nothingAsked && await runStartFlow()) return
 
   if (findStopPhraseMatch(params.incomingText, Array.isArray(agent.stop_phrases) ? agent.stop_phrases : [])) {
     // Conditional claim -- see telegramWebhookHandler.ts's identical block for rationale.
@@ -373,7 +386,7 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
         supabase,
         { id: conversation.id, agent_id: conn.agentId, channel: 'whatsapp', external_thread_id: params.from },
         matchedFlow,
-        makeWhatsAppFlowSender(conn, params.from),
+        makeWhatsAppFlowSender(conn, params.from, conversation.id),
       )
       return
     }
@@ -382,12 +395,12 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
   // Prior exchanges with this number, so the model doesn't re-greet someone
   // mid-conversation -- same depth/pairing rule as the Telegram path.
   const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 0 ? agent.history_pairs : 5
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (historyPairs > 0) {
     const { data: historyRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
       .order('created_at', { ascending: false })
       .limit(Math.min(historyPairs * 4, 80))
@@ -398,8 +411,7 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
     if (historyRows && historyRows[0]) {
       historyGapHours = (Date.now() - new Date(historyRows[0].created_at).getTime()) / 3_600_000
     }
-    const pairs = pairConversationHistory((historyRows || []).slice().reverse(), historyPairs)
-    if (pairs.length > 0) conversationHistory = pairs
+    history = await resolveDialogHistory(supabase, conn.agentId, (historyRows || []).slice().reverse(), { maxPairs: historyPairs, currentExternalId: params.externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -456,7 +468,7 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
       incomingText: params.incomingText,
       fromUsername: params.customerHandle,
       source: 'dm',
-      conversationHistory,
+      ...history,
       historyGapHours,
       image: params.media?.kind === 'image' ? { base64: params.media.base64, mediaType: params.media.mediaType } : undefined,
       businessContextLine: replyContext.businessContextLine + knownPhoneLine,
@@ -464,6 +476,7 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
       ...(salonInfo
         ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
         : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) }),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true, bookingFacts: () => loadBookingFacts(supabase, conversation.id) } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent
@@ -475,10 +488,17 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
       // redelivery will never retry this -- without a fallback here, a
       // failed AI call on a photo would silently swallow the customer's
       // message forever, which is exactly the failure this feature exists
-      // to eliminate. Plain text/voice messages keep the pre-existing
-      // silent-return behavior; that's out of scope for this fix.
+      // to eliminate. Plain text/voice messages past the first one keep the
+      // pre-existing silent-return behavior; that's out of scope for this fix.
       await sendWhatsAppMessage(conn.phoneNumberId, params.from, UNSUPPORTED_MEDIA_REPLY_TEXT, { accessToken: conn.accessToken }).catch(() => {})
+      return
     }
+    // Модель не ответила на первый же вопрос: лучше кнопки сценария, чем тишина. Вопрос остаётся
+    // в истории неотвеченным, модель ответит на него со следующим сообщением.
+    if (isFirstMessage && await runStartFlow()) return
+    // Агент салона не оставляет клиента с просьбой о записи в тишине: сценария нет, говорим как есть.
+    // В обучении без ведома владельца клиенту не уходит ничего.
+    if (agent.salon_site_id && agent.status !== 'training') await sendIntoConversation(supabase, { id: conversation.id, agent_id: conn.agentId, channel: 'whatsapp', external_thread_id: params.from }, modelDownReply(params.incomingText))
     return
   }
 
@@ -604,7 +624,7 @@ export async function handleWhatsAppFlowButtonClick(conn: WhatsAppTenantConnecti
   if (conversation.paused_for_human) return
 
   const conversationRef = { id: conversation.id, agent_id: conn.agentId, channel: 'whatsapp', external_thread_id: params.from }
-  const result = await handleFlowButtonClick(supabase, conversationRef, params.clickedPayload, makeWhatsAppFlowSender(conn, params.from))
+  const result = await handleFlowButtonClick(supabase, conversationRef, params.clickedPayload, makeWhatsAppFlowSender(conn, params.from, conversation.id))
   if (result.outcome === 'stale') {
     await sendWhatsAppMessage(conn.phoneNumberId, params.from, FLOW_STALE_TEXT, { accessToken: conn.accessToken }).catch((err: any) => {
       console.error('ai-agent whatsapp webhook: stale-click reply failed:', err.message)

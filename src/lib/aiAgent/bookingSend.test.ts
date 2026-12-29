@@ -64,11 +64,12 @@ beforeEach(() => {
 describe('create_booking_draft: мастер занят', () => {
   const salon = { siteId: 's1', services: ['Маникюр'], masters: ['Лариса'], serviceMinutes: { 'маникюр': 90 } }
   const input = { service_name: 'Маникюр', master_name: 'Лариса', requested_date: '2027-01-15', requested_time: '16:00' }
+  const words = { lines: [{ from: 'client' as const, text: 'Запишите к Ларисе на маникюр 15 января в 16:00' }] }
 
   it('время мастера занято: черновика нет, модель получает ошибку с занятым интервалом без имени клиента', async () => {
     h.conflict = busy
-    const out = await buildBookingToolExecutor(fakeSupabase(), { id: 'a1' }, 'c1', salon).execute(input)
-    expect(out).toMatchObject({ outcome: 'draft_pending' })
+    const out = await buildBookingToolExecutor(fakeSupabase(), { id: 'a1' }, 'c1', salon).execute(input, words)
+    expect(out).toMatchObject({ created: false, outcome: 'not_created', reason: 'busy' })
     expect((out as { error?: string }).error).toContain('15:00–16:30')
     expect((out as { error?: string }).error).not.toContain('Салтанат')
     expect(h.inserts.filter((i) => i.table === 'ai_agent_booking_drafts')).toHaveLength(0)
@@ -76,8 +77,8 @@ describe('create_booking_draft: мастер занят', () => {
   })
 
   it('время свободно: черновик создаётся как раньше', async () => {
-    const out = await buildBookingToolExecutor(fakeSupabase(), { id: 'a1' }, 'c1', salon).execute(input)
-    expect(out).toMatchObject({ outcome: 'draft_pending', draftId: 'ai_agent_booking_drafts-new' })
+    const out = await buildBookingToolExecutor(fakeSupabase(), { id: 'a1' }, 'c1', salon).execute(input, words)
+    expect(out).toMatchObject({ created: true, outcome: 'created', draftId: 'ai_agent_booking_drafts-new' })
   })
 })
 

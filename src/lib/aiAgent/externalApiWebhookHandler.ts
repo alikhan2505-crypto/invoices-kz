@@ -6,7 +6,8 @@ import { buildAgentReplyContext } from './replyContext'
 import { loadAgentCatalog } from './catalogContext'
 import { pickProductPhoto } from './productPhoto'
 import { buildInvoiceToolExecutor } from './invoiceSend'
-import { buildBookingToolExecutor } from './bookingSend'
+import { buildBookingToolExecutor, loadBookingFacts } from './bookingSend'
+import { modelDownReply } from './bookingReply'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
 import { isConversationRateLimited } from './rateLimit'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
@@ -16,9 +17,10 @@ import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
 import { findTemplateMatch, mergeCollectedData, findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './webhookHandler'
-import { pairConversationHistory } from './telegram'
-import { findFlowTriggerMatch, type FlowStep } from './flow'
-import { startFlow, handleFlowButtonClick, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
+import { isGreetingOnly } from './greeting'
+import { findFlowTriggerMatch } from './flow'
+import { startFlow, handleFlowButtonClick, insertFlowStepRow, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
 import { sendIntoConversation } from './channelSend'
 import { hashApiKey } from './externalApi'
 import { agentReplyState, storesInboundOnly } from './planGate'
@@ -61,21 +63,7 @@ export async function loadExternalApiConnection(apiKey: string): Promise<Externa
 // column the website widget uses), for the caller's own system to render
 // however it wants when it polls GET .../external/messages.
 function makeExternalApiFlowSender(conversationId: string): FlowStepSender {
-  return async (step: FlowStep) => {
-    const { error } = await supabase.from('ai_agent_messages').insert({
-      conversation_id: conversationId,
-      direction: 'outbound',
-      text: step.text,
-      is_ai_generated: false,
-      status: 'sent',
-      buttons: step.buttons.length > 0 ? step.buttons.map((b, i) => ({ label: b.label, payload: `btn:${step.id}:${i}` })) : null,
-    })
-    if (error) {
-      console.error('ai-agent external api: flow step send failed:', error.message)
-      return false
-    }
-    return true
-  }
+  return step => insertFlowStepRow(supabase, conversationId, step)
 }
 
 interface ExternalApiIncomingParams {
@@ -159,20 +147,25 @@ export async function handleExternalApiIncoming(conn: ExternalApiConnection, par
     return
   }
 
-  if (isFirstMessage) {
+  // Диалог ведёт человек: бот молчит целиком, стартовый сценарий тоже. Проверка стоит до него: диалог
+  // мог достаться человеку раньше, чем сценарий успел сработать (Про кончался, отвечал сам владелец).
+  if (conversation.paused_for_human) return
+
+  const runStartFlow = async (): Promise<boolean> => {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
       .eq('agent_id', conn.agentId)
       .eq('is_start', true)
       .maybeSingle()
-    if (startFlowRow) {
-      await startFlow(supabase, conversationRef, startFlowRow, makeExternalApiFlowSender(conversation.id))
-      return
-    }
+    if (!startFlowRow) return false
+    await startFlow(supabase, conversationRef, startFlowRow, makeExternalApiFlowSender(conversation.id))
+    return true
   }
 
-  if (conversation.paused_for_human) return
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  if (isFirstMessage && isGreetingOnly(params.text) && await runStartFlow()) return
 
   if (findStopPhraseMatch(params.text, Array.isArray(agent.stop_phrases) ? agent.stop_phrases : [])) {
     const { data: claimed } = await supabase.from('ai_agent_conversations')
@@ -211,20 +204,19 @@ export async function handleExternalApiIncoming(conn: ExternalApiConnection, par
   }
 
   const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 0 ? agent.history_pairs : 5
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (historyPairs > 0) {
     const { data: historyRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
       .order('created_at', { ascending: false })
       .limit(Math.min(historyPairs * 4, 80))
     if (historyRows && historyRows[0]) {
       historyGapHours = (Date.now() - new Date(historyRows[0].created_at).getTime()) / 3_600_000
     }
-    const pairs = pairConversationHistory((historyRows || []).slice().reverse(), historyPairs)
-    if (pairs.length > 0) conversationHistory = pairs
+    history = await resolveDialogHistory(supabase, conn.agentId, (historyRows || []).slice().reverse(), { maxPairs: historyPairs, currentExternalId: externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -263,19 +255,26 @@ export async function handleExternalApiIncoming(conn: ExternalApiConnection, par
       incomingText: params.text,
       fromUsername: params.customerName?.trim() || params.externalUserId,
       source: 'dm',
-      conversationHistory,
+      ...history,
       historyGapHours,
       businessContextLine: replyContext.businessContextLine,
       collectFieldsToExtract: buildCollectFieldsToExtract(Array.isArray(agent.collect_fields) ? agent.collect_fields : undefined),
       ...(salonInfo
-        ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
+        ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo, { name: params.customerName }) }
         : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) }),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true, bookingFacts: () => loadBookingFacts(supabase, conversation.id) } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent
     extractedFields = result.extractedFields
   } catch (err: any) {
     console.error('ai-agent external api: AI reply generation failed:', err.message)
+    // Модель не ответила на первый же вопрос: лучше кнопки сценария, чем тишина. Вопрос остаётся
+    // в истории неотвеченным, модель ответит на него со следующим сообщением.
+    if (isFirstMessage && await runStartFlow()) return
+    // Агент салона не оставляет клиента с просьбой о записи в тишине: сценария нет, говорим как есть.
+    // В обучении без ведома владельца клиенту не уходит ничего.
+    if (agent.salon_site_id && agent.status !== 'training') await sendIntoConversation(supabase, conversationRef, modelDownReply(params.text))
     return
   }
 

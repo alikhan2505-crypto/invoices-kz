@@ -5,7 +5,7 @@
 
 export type BookingValidation =
   | { ok: true; serviceName: string; masterName?: string; startsAt: string }
-  | { ok: false; error: string }
+  | { ok: false; error: string; past?: true }
 
 // Kazakhstan is a single fixed UTC+5 offset country-wide since March 2024
 // (see src/app/api/ai-agent/analytics/route.ts's own comment) -- a constant
@@ -78,7 +78,7 @@ export function validateBookingInput(raw: BookingToolInput): BookingValidation {
   // 15 minutes is slack for reply latency/clock skew, not for "earlier
   // today".
   if (startsAt.getTime() < Date.now() - 15 * 60 * 1000) {
-    return { ok: false, error: 'Указанное время уже прошло' }
+    return { ok: false, error: 'Указанное время уже прошло', past: true }
   }
 
   const masterName = typeof raw.master_name === 'string' && raw.master_name.trim()
@@ -96,31 +96,4 @@ export function normalizeBookingToolInput(
   const customerPhone = (typeof raw.customer_phone === 'string' && raw.customer_phone.trim()) || collected.phone?.trim() || ''
   const notes = typeof raw.notes === 'string' ? raw.notes.trim().slice(0, 500) : ''
   return { customerName, customerPhone, notes }
-}
-
-// Same hard-won lesson as promisesInvoice (invoiceDrafts.ts, a real
-// incident live 2026-09-07): a model can write "Записал(а) вас на
-// пятницу в 15:00" without ever calling create_booking_draft -- a
-// promise with no draft behind it is worse than a refusal, since
-// everyone believes the booking exists when the owner has never even
-// seen it. Forces one retry with tool_choice:'tool' when this matches
-// and no tool was actually called that turn.
-// зап(ис|иш): "записать/запись/записан" mutates its final root consonant
-// с→ш in the 1st-person-singular/plural future ("запишу", "запишем") --
-// а plain "запис..." prefix silently misses that very common phrasing.
-const BOOKING_NOUN = /зап(?:ис|иш)[а-яё]*|брон[ьяи][а-яё]*|appointment|booking/i
-// No \b after a Cyrillic run -- confirmed empirically that JS regex \b is
-// defined purely in terms of \w (ASCII-only without the u flag), so it
-// silently never matches at a Cyrillic/non-word boundary at all (the same
-// blind spot invoiceDrafts.ts's own COMMIT_VERB has for отправит\b et al,
-// found here 18.09.2026 -- not fixed there yet, flagged separately, out of
-// scope for this file). Plain substring alternation, same as every other
-// Cyrillic pattern in this file.
-const COMMIT_VERB = /записал[аи]?|записываю|запишу|запишем|забронировал[аи]?|забронирую|забронируем|бронирую|подтвержда[юе]|i'?ve\s+booked|booked\s+you|you'?re\s+booked|i'?ll\s+book|we'?ll\s+book/i
-const CONDITIONAL = /чтобы|если|нужно уточнить|подскажи|скажи|уточни|которы|\?|please\s+tell|could\s+you/i
-
-export function promisesBooking(replyText: string): boolean {
-  return replyText
-    .split(/(?<=[.!?…])\s+|\n+/)
-    .some((s) => BOOKING_NOUN.test(s) && COMMIT_VERB.test(s) && !CONDITIONAL.test(s))
 }

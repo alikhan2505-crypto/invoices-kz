@@ -24,6 +24,8 @@ import { resolveInvoiceVatType, knpForNewInvoice } from '@/lib/invoiceTax'
 // a complete input becomes a draft, auto-sent only per canAutoSend
 // (active agent + 5 human-approved drafts -- in training everything
 // waits in the review queue alongside the reply itself).
+// 'draft_pending' означает только созданный черновик: пока так же назывались ошибка и нехватка данных,
+// модель читала их как «создано» (та же ошибка, что в записи, № 47).
 export function buildInvoiceToolExecutor(
   supabase: SupabaseClient,
   agent: { id: string; status: string },
@@ -36,7 +38,7 @@ export function buildInvoiceToolExecutor(
         .eq('id', conversationId).single()
       const norm = normalizeToolInput(raw, { name: conv?.collected_name, phone: conv?.collected_phone })
       const validated = validateDraftInput(norm.items)
-      if (!validated.ok) return { outcome: 'draft_pending' as const, error: validated.error }
+      if (!validated.ok) return { created: false, outcome: 'not_created' as const, error: validated.error }
 
       // The customer is an untrusted party in this conversation, and the
       // model can be talked into a price. Re-check every line against the
@@ -51,14 +53,14 @@ export function buildInvoiceToolExecutor(
       if (agentOwner?.user_id) {
         const catalog = await loadAgentCatalog(supabase, agentOwner.user_id, storePinFor(agentOwner))
         const priced = checkCatalogPricing(validated.items, catalog)
-        if (!priced.ok) return { outcome: 'draft_pending' as const, error: priced.error }
+        if (!priced.ok) return { created: false, outcome: 'not_created' as const, error: priced.error }
         // Тот же каталог решает, товар это или услуга (накладная выписывается только по товарам).
         draftItems = tagItemTypes(validated.items, catalog)
       }
       const missing: ('customer_name' | 'customer_phone')[] = []
       if (!norm.customerName) missing.push('customer_name')
       if (!norm.customerPhone) missing.push('customer_phone')
-      if (missing.length > 0) return { outcome: 'draft_pending' as const, missing }
+      if (missing.length > 0) return { created: false, outcome: 'not_created' as const, missing }
       const { count } = await supabase.from('ai_agent_invoice_drafts')
         .select('id', { count: 'exact', head: true })
         .eq('agent_id', agent.id)
@@ -75,10 +77,30 @@ export function buildInvoiceToolExecutor(
         autoSend: auto,
       })
       return created.sent
-        ? { outcome: 'sent' as const, total: validated.total }
-        : { outcome: 'draft_pending' as const, total: validated.total }
+        ? { created: true, outcome: 'sent' as const, total: validated.total }
+        : { created: true, outcome: 'draft_pending' as const, total: validated.total }
     },
   }
+}
+
+// Клиент пишет очередью, и соседний запрос мог только что создать этот же счёт: те же позиции в том же
+// диалоге за последние две минуты. Второй черновик не нужен, а при автоотправке клиент получил бы два
+// настоящих счёта. Любое отличие в позициях это другой счёт. Одновременную вставку это не ловит.
+const REPEATED_INVOICE_MS = 2 * 60_000
+const itemsKey = (items: DraftItem[]) => JSON.stringify(items.map(i => [i.name, i.qty, i.unitPrice]))
+
+async function findRepeatedInvoiceDraft(
+  supabase: SupabaseClient,
+  args: { conversationId: string; items: DraftItem[] },
+): Promise<{ draftId: string; sent: boolean } | null> {
+  const { data: recent } = await supabase
+    .from('ai_agent_invoice_drafts')
+    .select('id, status, items')
+    .eq('conversation_id', args.conversationId)
+    .in('status', ['pending_approval', 'sending', 'auto_sent', 'approved_sent'])
+    .gte('created_at', new Date(Date.now() - REPEATED_INVOICE_MS).toISOString())
+  const found = (recent || []).find(d => Array.isArray(d.items) && itemsKey(d.items as DraftItem[]) === itemsKey(args.items))
+  return found ? { draftId: found.id, sent: found.status === 'auto_sent' || found.status === 'approved_sent' } : null
 }
 
 // Creates the draft row; when autoSend, immediately issues+sends the
@@ -94,6 +116,11 @@ export async function createDraft(supabase: SupabaseClient, args: {
   source: 'ai_tool' | 'flow_step'
   autoSend: boolean
 }): Promise<{ draftId: string; sent: boolean }> {
+  if (args.source === 'ai_tool') {
+    const repeated = await findRepeatedInvoiceDraft(supabase, args)
+    if (repeated) return repeated
+  }
+
   const { data: draft, error } = await supabase.from('ai_agent_invoice_drafts').insert({
     agent_id: args.agentId,
     conversation_id: args.conversationId,

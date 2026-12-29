@@ -13,6 +13,9 @@ export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 // OpenAI Whisper's own per-file limit.
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
+// Текст входящего, который маршруты вебхуков ставят для фото без подписи.
+export const PHOTO_PLACEHOLDER = '[Фото]'
+
 // One shared, polite reply for anything the pipeline doesn't handle (video,
 // documents, stickers, location, an oversized/corrupt file, or a download/
 // transcription failure) -- sent directly by the webhook route, free (no AI

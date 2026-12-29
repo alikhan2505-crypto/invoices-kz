@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateBookingInput, normalizeBookingToolInput, resolveAgainstList, promisesBooking, resolveKzDateTime } from './bookingDrafts'
+import { validateBookingInput, normalizeBookingToolInput, resolveAgainstList, resolveKzDateTime } from './bookingDrafts'
 
 // Fixed future date so date-in-the-past rejection tests stay stable
 // regardless of when the suite runs.
@@ -74,20 +74,5 @@ describe('resolveKzDateTime', () => {
   it('returns null on a malformed date or time', () => {
     expect(resolveKzDateTime('25.09.2026', '15:00')).toBeNull()
     expect(resolveKzDateTime('2026-09-25', '25:00')).toBeNull()
-  })
-})
-
-describe('promisesBooking', () => {
-  it('flags a first-person past/present/future commitment with no question attached', () => {
-    expect(promisesBooking('Записала вас на пятницу в 15:00.')).toBe(true)
-    expect(promisesBooking('Бронирую время на маникюр.')).toBe(true)
-    expect(promisesBooking('Хорошо, я вас запишу.')).toBe(true)
-  })
-  it('does not flag a question or conditional phrasing, even with a commit verb present', () => {
-    expect(promisesBooking('На какое время вас записать?')).toBe(false)
-    expect(promisesBooking('Если хотите, я запишу вас на удобное время.')).toBe(false)
-  })
-  it('does not flag unrelated text', () => {
-    expect(promisesBooking('Маникюр стоит 8000 тенге.')).toBe(false)
   })
 })

@@ -120,3 +120,8 @@ export function matchesStopPhrase(text: string, phrase: string): boolean {
 export function findStopPhraseMatch(text: string, phrases: string[]): boolean {
   return phrases.some(p => typeof p === 'string' && matchesStopPhrase(text, p))
 }
+
+// Shared fixed acknowledgement sent (or, in test-chat's stateless preview,
+// shown) on a stop-phrase match -- one copy instead of four, now that all
+// three tenant handlers plus test-chat/route.ts use it.
+export const STOP_PHRASE_ACK_TEXT = 'Передаю ваш вопрос менеджеру, он ответит здесь в ближайшее время.'

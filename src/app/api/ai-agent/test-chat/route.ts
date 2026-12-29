@@ -4,6 +4,9 @@ import { generateAiReply } from '@/lib/instagramAiReply'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from '@/lib/aiAgent/wallet'
 import { findStopPhraseMatch, findTemplateMatch, STOP_PHRASE_ACK_TEXT } from '@/lib/aiAgent/webhookHandler'
 import { buildAgentReplyContext, pickPreviewChannel } from '@/lib/aiAgent/replyContext'
+import { NO_BOOKING_FACTS } from '@/lib/aiAgent/bookingClaims'
+import { buildDialogHistory } from '@/lib/aiAgent/dialogHistory'
+import { isGreetingOnly } from '@/lib/aiAgent/greeting'
 import { findFlowTriggerMatch, parseFlowDefinition, firstStep, flowStepPreviewText } from '@/lib/aiAgent/flow'
 import { getActivePlan } from '@/lib/plan'
 
@@ -49,14 +52,15 @@ const MAX_RAW_HISTORY_ENTRIES = 60
 // just without any channel send or DB persistence.
 //
 // Since 15.10.2026 it walks the SAME tiers, in the same order, as a live
-// channel (see whatsappWebhookHandler.ts): start flow on the first message ->
-// stop phrase -> template -> flow trigger -> wallet check -> AI reply built
+// channel (see whatsappWebhookHandler.ts): start flow on a first message that
+// is only a greeting -> stop phrase -> template -> flow trigger -> wallet check -> AI reply built
 // with the shared replyContext.ts builder (catalog, delivery, shop links,
 // salon). Before, it skipped templates/flows, ignored the wallet (live
 // channels answered with the canned text while the test chat showed a real
 // AI answer) and prompted without the catalog or delivery. Still not
 // mirrored: the invoice/booking tools -- they create real drafts in the
-// database, which a browser-only preview must not do.
+// database, which a browser-only preview must not do. A salon agent still
+// gets its reply checked for booking promises (bookingFacts below).
 //
 // `source` tells the panel what produced the reply (and whether it was paid).
 export async function POST(req: NextRequest) {
@@ -82,36 +86,33 @@ export async function POST(req: NextRequest) {
     .maybeSingle()
   if (!agent) return NextResponse.json({ error: 'not_found' }, { status: 404 })
 
-  // Pair the client transcript into the {incoming, reply} exchanges
-  // generateAiReply expects -- same pairing walk as webhookHandler.ts's DM
-  // history fetch (an inbound followed by the next agent reply forms a
-  // pair), then capped to the agent's configured history_pairs.
-  const rawHistory: { role: string; text: string }[] = Array.isArray(history)
+  // Та же сборка истории, что у живых каналов (dialogHistory.ts). source приходит из браузера,
+  // поэтому своим ответом модель считает только явное 'ai', всё остальное для неё чужой текст.
+  const rawHistory: { role: string; text: string; source?: unknown }[] = Array.isArray(history)
     ? history
-        .filter((h: unknown): h is { role: string; text: string } =>
+        .filter((h: unknown): h is { role: string; text: string; source?: unknown } =>
           !!h && typeof h === 'object'
           && typeof (h as any).role === 'string'
           && typeof (h as any).text === 'string')
         .slice(-MAX_RAW_HISTORY_ENTRIES)
     : []
-  const pairs: { incoming: string; reply: string }[] = []
-  let pendingIncoming: string | null = null
-  for (const h of rawHistory) {
-    if (h.role === 'user') {
-      pendingIncoming = h.text.slice(0, MAX_MESSAGE_LEN)
-    } else if (h.role === 'agent' && pendingIncoming) {
-      pairs.push({ incoming: pendingIncoming, reply: h.text.slice(0, MAX_MESSAGE_LEN) })
-      pendingIncoming = null
-    }
-  }
   const pairsCap = Number.isInteger(agent.history_pairs) && agent.history_pairs > 0
     ? agent.history_pairs
     : DEFAULT_HISTORY_PAIRS
-  const conversationHistory = pairs.slice(-pairsCap)
+  const dialog = buildDialogHistory(
+    rawHistory.filter(h => h.role === 'user' || h.role === 'agent').map(h => ({
+      direction: h.role === 'user' ? 'inbound' : 'outbound',
+      text: h.text.slice(0, MAX_MESSAGE_LEN),
+      status: 'sent',
+      is_ai_generated: h.source === 'ai',
+    })),
+    { maxPairs: pairsCap },
+  )
 
   // Live channels fire the agent's start flow on a customer's very first
-  // message; an empty transcript is that moment here.
-  if (rawHistory.length === 0) {
+  // message when it is only a greeting (greeting.ts); an empty transcript is
+  // that moment here.
+  if (rawHistory.length === 0 && isGreetingOnly(message)) {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('definition')
@@ -181,8 +182,10 @@ export async function POST(req: NextRequest) {
       incomingText: message,
       fromUsername: 'Клиент',
       source: 'dm',
-      conversationHistory: conversationHistory.length > 0 ? conversationHistory : undefined,
+      ...dialog,
       businessContextLine: replyContext.businessContextLine,
+      // Агент салона: инструмента записи здесь нет, и строк в базе у этого чата нет. Обещать запись нельзя.
+      ...(agent.salon_site_id ? { bookingFacts: async () => ({ ...NO_BOOKING_FACTS, services: replyContext.salonInfo?.services ?? [] }) } : {}),
     })
     replyText = result.replyText
   } catch (err: any) {

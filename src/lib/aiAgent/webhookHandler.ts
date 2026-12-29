@@ -8,10 +8,14 @@ import { sendTemplateReply } from './templateButtonReply'
 import { pickProductPhoto } from './productPhoto'
 import { generateAiReply } from '@/lib/instagramAiReply'
 import { buildCollectFieldsToExtract } from './promptContext'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
+import { isGreetingOnly } from './greeting'
 import { buildAgentReplyContext } from './replyContext'
 import { loadAgentCatalog } from './catalogContext'
 import { buildInvoiceToolExecutor } from './invoiceSend'
-import { buildBookingToolExecutor } from './bookingSend'
+import { buildBookingToolExecutor, loadBookingFacts } from './bookingSend'
+import { modelDownReply } from './bookingReply'
+import { sendIntoConversation } from './channelSend'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
 import { isConversationRateLimited } from './rateLimit'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
@@ -20,11 +24,11 @@ import { createNotification } from '@/lib/notifications'
 import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
-import { findStopPhraseMatch } from './stopPhrases'
+import { findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './stopPhrases'
 import { triggerMatches } from '@/lib/triggerMatch'
-import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
+import { PHOTO_PLACEHOLDER, UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { findFlowTriggerMatch, type FlowStep } from './flow'
-import { startFlow, handleFlowButtonClick, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
+import { startFlow, handleFlowButtonClick, insertFlowStepRow, FLOW_STALE_TEXT, type FlowStepSender } from './flowEngine'
 import { agentCanReply, agentReplyState, storesInboundOnly } from './planGate'
 import { handleInboundWithoutReply } from './lapsedInbound'
 import {
@@ -63,16 +67,18 @@ export async function markTokenExpiredIfUnauthorized(connectionId: string, err: 
 // Shared by every flow entry point below -- wraps this connection's own
 // sendInstagramFlowStep with the same error-handling shape this file's
 // other send call sites use.
-function makeInstagramFlowSender(conn: TenantConnection, recipientId: string): FlowStepSender {
+function makeInstagramFlowSender(conn: TenantConnection, recipientId: string, conversationId: string): FlowStepSender {
   return async (step: FlowStep) => {
     try {
       await sendInstagramFlowStep(recipientId, step, { igUserId: conn.externalAccountId, accessToken: conn.accessToken })
-      return true
     } catch (err: any) {
       console.error('ai-agent webhook: flow step send failed:', err.message)
       await markTokenExpiredIfUnauthorized(conn.connectionId, err)
       return false
     }
+    // Шаг уже у клиента: сбой записи доставку не отменяет.
+    await insertFlowStepRow(supabase, conversationId, step)
+    return true
   }
 }
 
@@ -318,28 +324,36 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
     return
   }
 
-  if (isFirstMessage) {
+  // Диалог ведёт человек: бот молчит целиком, стартовый сценарий тоже. Проверка стоит до него: диалог
+  // мог достаться человеку раньше, чем сценарий успел сработать (Про кончался, отвечал сам владелец).
+  // Applies to BOTH comment and dm sources -- unlike the invoice tool, a
+  // stop-phrase request is legitimate under a public comment too.
+  if (conversation.paused_for_human) return
+
+  const runStartFlow = async (): Promise<boolean> => {
     const { data: startFlowRow } = await supabase
       .from('ai_agent_flows')
       .select('id, definition')
       .eq('agent_id', conn.agentId)
       .eq('is_start', true)
       .maybeSingle()
-    if (startFlowRow) {
-      await startFlow(
-        supabase,
-        { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget },
-        startFlowRow,
-        makeInstagramFlowSender(conn, params.replyTarget),
-      )
-      return
-    }
+    if (!startFlowRow) return false
+    await startFlow(
+      supabase,
+      { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget },
+      startFlowRow,
+      makeInstagramFlowSender(conn, params.replyTarget, conversation.id),
+    )
+    return true
   }
 
-  // Operator-takeover gate. Applies to BOTH comment and dm sources --
-  // unlike the invoice tool, a stop-phrase request is legitimate under a
-  // public comment too.
-  if (conversation.paused_for_human) return
+  // Стартовый сценарий только на пустое приветствие: если клиент сразу спросил, сообщение идёт
+  // обычным путём ниже и на него отвечает ИИ (greeting.ts).
+  // Голосовое приходит сюда расшифровкой и судится по тексту. Фото с подписью отдаём ИИ, фото без
+  // подписи и вложение без текста запускают сценарий, как и раньше.
+  const nothingAsked = params.attachmentOnly
+    || (params.media ? params.incomingText === PHOTO_PLACEHOLDER : isGreetingOnly(params.incomingText))
+  if (isFirstMessage && nothingAsked && await runStartFlow()) return
 
   if (findStopPhraseMatch(params.incomingText, Array.isArray(agent.stop_phrases) ? agent.stop_phrases : [])) {
     // Conditional claim -- see telegramWebhookHandler.ts's identical block for rationale.
@@ -550,7 +564,7 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
         supabase,
         { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget },
         matchedFlow,
-        makeInstagramFlowSender(conn, params.replyTarget),
+        makeInstagramFlowSender(conn, params.replyTarget, conversation.id),
       )
       return
     }
@@ -561,47 +575,31 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
   // own history fetch (instagram/webhook/route.ts's handleIncoming), just
   // reshaped for this schema: ai_agent_messages stores one row per
   // inbound/outbound message rather than one row per exchange, so rows are
-  // paired up here (inbound followed by the next *sent* outbound reply --
-  // a still-pending or skipped draft was never actually seen by the
-  // customer, so it doesn't count as "already said"). The current turn's
-  // own just-inserted inbound row naturally never forms a pair (nothing
-  // outbound follows it yet), so it doesn't need to be excluded separately.
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  // paired up in dialogHistory.ts, shared with the other channels.
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (params.source === 'dm') {
-    const { data: historyRows } = await supabase
+    const { data: newestRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(20)
+    // Последние двадцать строк, а не первые: иначе в длинном диалоге модель помнила бы только его
+    // начало и не видела свежий вопрос без ответа.
+    const historyRows = (newestRows || []).slice().reverse()
     // historyRows' own last element is THIS turn's just-inserted inbound row
     // (see the comment above) -- the one before it is the most recent PRIOR
     // message, which is what decides whether a "с возвращением" greeting
     // reads as natural (see instagramAiReply.ts's REGREET_GAP_HOURS).
-    if (historyRows && historyRows.length >= 2) {
+    if (historyRows.length >= 2) {
       historyGapHours = (Date.now() - new Date(historyRows[historyRows.length - 2].created_at).getTime()) / 3_600_000
-    }
-    const pairs: { incoming: string; reply: string }[] = []
-    let pendingIncoming: string | null = null
-    for (const row of historyRows || []) {
-      if (row.direction === 'inbound') {
-        pendingIncoming = row.text
-      } else if (row.direction === 'outbound' && row.status === 'sent' && row.is_ai_generated && pendingIncoming) {
-        // is_ai_generated gates this the same way pairConversationHistory
-        // (telegram.ts) does for the other 3 channels -- see its comment for
-        // why: an invoice-link/payment-confirmation/template send is real,
-        // delivered text, but not something the model itself composed, so it
-        // must not be replayed into the model's own context as its own words.
-        pairs.push({ incoming: pendingIncoming, reply: row.text })
-        pendingIncoming = null
-      }
     }
     // Depth is owner-configurable per agent (Контроль / "Глубина памяти
     // диалога", ai_agents.history_pairs, default 5) -- more pairs = better
     // context but a costlier prompt on every reply.
     const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 1 ? agent.history_pairs : 5
-    if (pairs.length > 0) conversationHistory = pairs.slice(-historyPairs)
+    history = await resolveDialogHistory(supabase, conn.agentId, historyRows, { maxPairs: historyPairs, currentExternalId: params.externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -647,7 +645,7 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
       incomingText: params.incomingText,
       fromUsername: params.fromUsername,
       source: params.source,
-      conversationHistory,
+      ...history,
       historyGapHours,
       image: params.media?.kind === 'image' ? { base64: params.media.base64, mediaType: params.media.mediaType } : undefined,
       businessContextLine: replyContext.businessContextLine,
@@ -657,6 +655,7 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
             ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
             : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) })
         : {}),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true, ...(params.source === 'dm' ? { bookingFacts: () => loadBookingFacts(supabase, conversation.id) } : {}) } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent
@@ -668,12 +667,19 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
       // redelivery will never retry this -- without a fallback here, a
       // failed AI call on a photo would silently swallow the customer's
       // message forever, which is exactly the failure this feature exists
-      // to eliminate. Plain text/voice messages keep the pre-existing
-      // silent-return behavior; that's out of scope for this fix. A photo
+      // to eliminate. Plain text/voice messages past the first one keep the
+      // pre-existing silent-return behavior; that's out of scope for this fix. A photo
       // is always source: 'dm' (see TenantIncomingParams.media), never
       // 'comment', so sendDirectMessage is always the right send here.
       await sendDirectMessage(params.replyTarget, UNSUPPORTED_MEDIA_REPLY_TEXT, { igUserId: conn.externalAccountId, accessToken: conn.accessToken }).catch(() => {})
+      return
     }
+    // Модель не ответила на первый же вопрос: лучше кнопки сценария, чем тишина. Вопрос остаётся
+    // в истории неотвеченным, модель ответит на него со следующим сообщением.
+    if (isFirstMessage && await runStartFlow()) return
+    // Агент салона не оставляет клиента с просьбой о записи в тишине: сценария нет, говорим как есть.
+    // В обучении без ведома владельца клиенту не уходит ничего.
+    if (agent.salon_site_id && agent.status !== 'training' && params.source === 'dm') await sendIntoConversation(supabase, { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget }, modelDownReply(params.incomingText))
     return
   }
 
@@ -836,12 +842,7 @@ export function findTemplateMatch(text: string, templates: { id: string; trigger
 // «количество человек») never fires «человек» -- a match pauses the bot for
 // that customer until the owner releases it. Re-exported here so every
 // existing import keeps working.
-export { findStopPhraseMatch }
-
-// Shared fixed acknowledgement sent (or, in test-chat's stateless preview,
-// shown) on a stop-phrase match -- one copy instead of four, now that all
-// three tenant handlers plus test-chat/route.ts use it.
-export const STOP_PHRASE_ACK_TEXT = 'Передаю ваш вопрос менеджеру, он ответит здесь в ближайшее время.'
+export { findStopPhraseMatch, STOP_PHRASE_ACK_TEXT }
 
 interface InstagramFlowClickParams {
   externalId: string
@@ -886,7 +887,7 @@ export async function handleInstagramFlowButtonClick(conn: TenantConnection, par
   if (conversation.paused_for_human) return
 
   const conversationRef = { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget }
-  const result = await handleFlowButtonClick(supabase, conversationRef, params.clickedPayload, makeInstagramFlowSender(conn, params.replyTarget))
+  const result = await handleFlowButtonClick(supabase, conversationRef, params.clickedPayload, makeInstagramFlowSender(conn, params.replyTarget, conversation.id))
   if (result.outcome === 'stale') {
     await sendDirectMessage(params.replyTarget, FLOW_STALE_TEXT, { igUserId: conn.externalAccountId, accessToken: conn.accessToken }).catch((err: any) => {
       console.error('ai-agent webhook: stale-click reply failed:', err.message)

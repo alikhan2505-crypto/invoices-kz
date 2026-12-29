@@ -8,7 +8,9 @@ import { loadAgentCatalog } from './catalogContext'
 import { pickProductPhoto } from './productPhoto'
 import { buildInvoiceToolExecutor, createDraft } from './invoiceSend'
 import { validateDraftInput, canAutoSend } from './invoiceDrafts'
-import { buildBookingToolExecutor } from './bookingSend'
+import { buildBookingToolExecutor, loadBookingFacts } from './bookingSend'
+import { modelDownReply } from './bookingReply'
+import { sendIntoConversation } from './channelSend'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
 import { isConversationRateLimited } from './rateLimit'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
@@ -18,9 +20,11 @@ import { AI_AGENT_DIALOGS_URL, AI_AGENT_REVIEW_URL } from './links'
 import { exitTrainingIfDue } from './trainingExit'
 import { scheduleBudgetDepletedAlert } from './budgetAlert'
 import { findTemplateMatch, mergeCollectedData, findStopPhraseMatch, STOP_PHRASE_ACK_TEXT } from './webhookHandler'
-import { sendTelegramBotMessage, sendTelegramBotPhoto, TELEGRAM_CAPTION_MAX, sendTelegramFlowStep, answerTelegramCallbackQuery, pairConversationHistory, TelegramApiError } from './telegram'
+import { sendTelegramBotMessage, sendTelegramBotPhoto, TELEGRAM_CAPTION_MAX, sendTelegramFlowStep, answerTelegramCallbackQuery, TelegramApiError } from './telegram'
+import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
 import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { parseFlowDefinition, isTerminalStep, firstStep, findFlowTriggerMatch, resolveFlowButtonClick, type FlowStep } from './flow'
+import { insertFlowStepRow } from './flowEngine'
 import { agentCanReply, agentReplyState, storesInboundOnly } from './planGate'
 import { handleInboundWithoutReply } from './lapsedInbound'
 
@@ -266,20 +270,19 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
   // (default 5); rows are fetched newest-first with slack for unpaired
   // drafts/skips, then re-ascended for the pairing walk.
   const historyPairs = typeof agent.history_pairs === 'number' && agent.history_pairs >= 0 ? agent.history_pairs : 5
-  let conversationHistory: { incoming: string; reply: string }[] | undefined
+  let history: DialogHistory = {}
   let historyGapHours: number | null = null
   if (historyPairs > 0) {
     const { data: historyRows } = await supabase
       .from('ai_agent_messages')
-      .select('direction, text, status, is_ai_generated, created_at')
+      .select(DIALOG_HISTORY_COLUMNS)
       .eq('conversation_id', conversation.id)
       .order('created_at', { ascending: false })
       .limit(Math.min(historyPairs * 4, 80))
     if (historyRows && historyRows[0]) {
       historyGapHours = (Date.now() - new Date(historyRows[0].created_at).getTime()) / 3_600_000
     }
-    const pairs = pairConversationHistory((historyRows || []).slice().reverse(), historyPairs)
-    if (pairs.length > 0) conversationHistory = pairs
+    history = await resolveDialogHistory(supabase, conn.agentId, (historyRows || []).slice().reverse(), { maxPairs: historyPairs, currentExternalId: params.externalId })
   }
 
   // Anti-abuse ceiling (security audit 2026-09-04): every reply below costs
@@ -325,7 +328,7 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
       incomingText: params.incomingText,
       fromUsername: params.fromHandle,
       source: 'dm',
-      conversationHistory,
+      ...history,
       historyGapHours,
       image: params.media?.kind === 'image' ? { base64: params.media.base64, mediaType: params.media.mediaType } : undefined,
       businessContextLine: replyContext.businessContextLine,
@@ -333,6 +336,7 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
       ...(salonInfo
         ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
         : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) }),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true, bookingFacts: () => loadBookingFacts(supabase, conversation.id) } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent
@@ -347,6 +351,9 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
       // to eliminate. Plain text/voice messages keep the pre-existing
       // silent-return behavior; that's out of scope for this fix.
       await sendTelegramBotMessage(conn.botToken, params.chatId, UNSUPPORTED_MEDIA_REPLY_TEXT).catch(() => {})
+    } else if (agent.salon_site_id && agent.status !== 'training') {
+      // Агент салона не оставляет клиента с просьбой о записи в тишине. В обучении без владельца не пишем.
+      await sendIntoConversation(supabase, { id: conversation.id, agent_id: conn.agentId, channel: 'telegram', external_thread_id: params.chatId }, modelDownReply(params.incomingText))
     }
     return
   }
@@ -445,6 +452,11 @@ async function maybeExecuteInvoiceStep(
   step: FlowStep,
 ): Promise<void> {
   if (step.kind !== 'invoice' || !step.invoiceItem) return
+  // Как sendIntoConversation у остальных каналов: отправили и записали, чтобы модель знала, о чём спросили.
+  const say = async (text: string) => {
+    await sendTelegramBotMessage(conn.botToken, chatId, text)
+    await insertFlowStepRow(supabase, conversationId, { id: step.id, text, buttons: [] })
+  }
   try {
     const { data: conv } = await supabase.from('ai_agent_conversations')
       .select('collected_name, collected_phone')
@@ -452,7 +464,7 @@ async function maybeExecuteInvoiceStep(
     const customerName = conv?.collected_name?.trim() || ''
     const customerPhone = conv?.collected_phone?.trim() || ''
     if (!customerName || !customerPhone) {
-      await sendTelegramBotMessage(conn.botToken, chatId, 'Чтобы выставить счёт, напишите, пожалуйста, ваше имя и номер телефона одним сообщением.')
+      await say('Чтобы выставить счёт, напишите, пожалуйста, ваше имя и номер телефона одним сообщением.')
       return
     }
     const validated = validateDraftInput([{ name: step.invoiceItem.name, qty: 1, unitPrice: step.invoiceItem.unitPrice }])
@@ -477,7 +489,7 @@ async function maybeExecuteInvoiceStep(
       autoSend: auto,
     })
     if (!created.sent) {
-      await sendTelegramBotMessage(conn.botToken, chatId, 'Счёт готовится — как только владелец подтвердит, ссылка на оплату придёт сюда.')
+      await say('Счёт готовится — как только владелец подтвердит, ссылка на оплату придёт сюда.')
     }
   } catch (err: any) {
     console.error('ai-agent telegram webhook: invoice step failed:', err?.message || err)
@@ -505,6 +517,7 @@ async function startTelegramFlow(
     await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
   }
 
+  if (stepDelivered) await insertFlowStepRow(supabase, conversationId, entryStep)
   // Never issue an invoice whose introductory step text failed to reach
   // the customer -- a bare payment link with no context (finding M5).
   if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversationId, chatId, entryStep)
@@ -570,6 +583,7 @@ export async function handleTelegramStart(conn: TelegramTenantConnection, params
     await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
   }
 
+  if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, entryStep)
   if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversation.id, params.chatId, entryStep)
 
   if (isTerminalStep(entryStep)) {
@@ -661,6 +675,7 @@ export async function handleTelegramFlowCallback(
       console.error('ai-agent telegram webhook: flow step send failed:', err.message)
       await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
     }
+    if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, nextStepToSend)
     if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversation.id, params.chatId, nextStepToSend)
     if (isTerminalStep(nextStepToSend)) {
       await supabase.from('ai_agent_conversations').update({ active_flow_id: null, active_step_id: null }).eq('id', conversation.id)
