@@ -2,10 +2,15 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { almatyHm } from '@/lib/planner/bookingConflict'
 import { activeRows, asksForDetails, dropSentences, findFalseClaims, isKazakh, mentionsIn, NO_BOOKING_FACTS, tellsTruth, type BookingFact, type BookingFacts, type ClaimContext, type FalseClaim, type Mentions } from './bookingClaims'
 import type { BookingToolInput } from './bookingDrafts'
-import { clientTexts, currentText, lastSaidPhone, mentionsService, type DialogWords } from './bookingGrounding'
-import { admitsNoChange, correctionPrompt, failedMessage, fallbackLang, honestReply, leavesOpen, noToolReply, salonPhoneLine, type BookingTool, type FallbackLang, type BookingToolOutcome, type FailedCall } from './bookingReply'
+import { clientTexts, currentText, lastSaidPhone, mentionsService, saidName, type DialogWords } from './bookingGrounding'
+import { leftover } from './bookingLeftover'
+import {
+  admitsNoChange, correctionPrompt, deniesRow, failedMessage, fallbackLang, honestReply, leavesOpen, leftText, MOVE_MESSAGE, noToolReply, refusesWithOffer, salonPhoneLine, saysRefusal, tellsPending,
+  type BookingTool, type FallbackLang, type BookingToolOutcome, type FailedCall,
+} from './bookingReply'
 import { almatyDay, phonesIn, plain, writtenPhones } from './bookingTime'
-import { readTurn, type Turn } from './bookingTurn'
+import { splitSentences } from './sentences'
+import { missingFromDialog, openFrom, readTurn, type Turn } from './bookingTurn'
 
 // Ход агента салона целиком: ответ модели, вызовы инструмента, принудительный вызов и последняя
 // проверка. Клиенту отсюда не может уйти обещание, за которым нет строки в базе: что бы модель ни
@@ -33,13 +38,15 @@ const samePhone = (a: string, b: string) => phonesIn(a)[0]?.slice(-10) === phone
  * уходит один, если в нём ответ на вопрос клиента, иначе уходит один запасной.
  */
 function settle(o: {
-  reply: string; claims: FalseClaim[]; vague: boolean; enough: (kept: string) => boolean; honest: string; lang: FallbackLang
-  words: DialogWords; turn: Turn; failed: boolean; context: string; said: string[]
+  reply: string; claims: FalseClaim[]; vague: boolean; enough: (kept: string) => boolean; honest: (kept: string) => string; lang: FallbackLang
+  words: DialogWords; turn: Turn; change: boolean; failed: boolean; context: string; said: string[]
 }): string {
-  const { reply, claims, honest, lang, turn } = o
+  const { reply, claims, lang, turn } = o
   if (claims.length === 0 && !o.vague) return reply
   const kept = dropSentences(reply, new Set(claims.map(c => c.sentence)))
-  const answers = kept !== '' && !turn.change && (turn.asksInfo || /[\d₸]/.test(kept))
+  const honest = o.honest(kept)
+  // «Я записана?» и просьба о переносе: сам ответ негоден, остаётся только то, что о другом.
+  const answers = kept !== '' && (o.change ? turn.asksBesides : turn.asksInfo || (!turn.own && /[\d₸]/.test(kept)))
   const kazakh = isKazakh(reply) || isKazakh(recentWords(o.words))
   const text = claims.length > 0 && o.enough(kept) ? kept
     : kazakh ? (answers && turn.asksInfo && !o.failed ? kept : honest)
@@ -79,10 +86,13 @@ export async function runBookingDialog(o: {
   const { words } = o
   const facts: BookingFacts = { ...o.facts, rows: [...o.facts.rows] }
   const turn = readTurn(words, facts)
+  const before = activeRows(facts)
   const messages = [...o.baseMessages]
   const created: BookingFact[] = []
   // Строка появилась в этот ход, а не нашлась прежняя.
   let isNew = false
+  // Модель хотела оформить новую заявку вместо переноса прежней.
+  let moveTried = false
   let failed: FailedCall[] = []
   let toolCalls = 0
   let calls = 0
@@ -133,6 +143,27 @@ export async function runBookingDialog(o: {
     return before?.outcome.message !== outcome.message
   }
 
+  // Вторая запись из этого же сообщения, под которую строки всё ещё нет.
+  const left = () => (isNew ? leftover(words.lines[words.lines.length - 1], facts, activeRows(facts), Date.now()) : null)
+  const leftReady = () => {
+    const l = left()
+    return !!l && missingFromDialog(words, openFrom(l)).length === 0
+  }
+  const leftLine = () => {
+    const l = left()
+    return l ? [leftText(l).service, leftText(l).details, l.name].filter(Boolean).join(', ') : ''
+  }
+  // Другое время для своей же записи: вторая заявка только запутает владельца.
+  const isMove = (input: BookingToolInput): boolean => {
+    if (turn.change) return !turn.separate
+    const now = askedIn(input)
+    if (turn.separate || !now.date || !now.time) return false
+    return before.some(r => {
+      const old = askedBy(r)
+      return sameRequest({ ...now, date: '', time: '' }, old) && (now.date !== old.date || now.time !== old.time)
+    }) && !before.some(r => sameRequest(now, askedBy(r)))
+  }
+
   const runTools = async (first: Anthropic.Message): Promise<Anthropic.Message | null> => {
     let message = first
     while (message.stop_reason === 'tool_use') {
@@ -140,18 +171,24 @@ export async function runBookingDialog(o: {
       if (!call || call.type !== 'tool_use') return message
       const input = (call.input ?? {}) as BookingToolInput
       let outcome: BookingToolOutcome
+      const move = isMove(input)
+      if (move) {
+        moveTried = true
+        toolCalls++
+      }
       try {
-        outcome = await o.tool.execute(input, words)
+        outcome = move ? { created: false, outcome: 'not_created', reason: 'invalid', message: MOVE_MESSAGE } : await o.tool.execute(input, words)
       } catch (err) {
         log('booking tool executor failed', err)
         const error = 'Внутренняя ошибка, оформить заявку сейчас не получилось.'
         outcome = { created: false, outcome: 'not_created', error, reason: 'internal', message: failedMessage(error) }
       }
-      const useful = record(input, outcome)
-      const { created: ok, outcome: name, message: explain, ...rest } = outcome
+      const useful = !move && record(input, outcome)
+      const { created: ok, outcome: name, ...rest } = outcome
+      const explain = outcome.message + (ok && left() ? ` Но в этом же сообщении клиент просил ещё одну запись: ${leftLine()}. Она НЕ создана. ${leftReady() ? 'Вызови инструмент ещё раз для неё.' : 'Спроси недостающее.'}` : '')
       messages.push(
         { role: 'assistant', content: message.content },
-        { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify({ created: ok, outcome: name, message: explain, ...('fact' in rest ? {} : rest) }) }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify({ created: ok, outcome: name, ...('fact' in rest ? {} : rest), message: explain }) }] },
       )
       // Что с заявкой, известно и без модели: ответит honestReply.
       if (calls >= MAX_MODEL_CALLS) return null
@@ -171,18 +208,26 @@ export async function runBookingDialog(o: {
       const { service, date, time } = askedIn(failed[failed.length - 1].input)
       return { open: mentionsIn(`${service} ${date} ${time}`, facts, Date.now(), false), pending: true }
     }
-    return isNew ? { open: null, pending: false } : { open: turn.open, pending: !!turn.open }
+    const open = isNew ? left() : moveTried ? null : turn.open
+    return { open, pending: !!open }
   }
+  const isMoving = () => turn.change || moveTried
   // Клиент записывался в этот ход, а заявки нет: ответ обязан это показать.
-  const unfinished = () => failed.length > 0 || (!isNew && turn.step && (activeRows(facts).length === 0 || !!turn.open))
+  const unfinished = () => failed.length > 0 || !!left() || (!isNew && !isMoving() && turn.step && (activeRows(facts).length === 0 || !!turn.open))
   const context = (): ClaimContext => {
     const { open, pending } = openNow()
     return {
-      facts, open, newRequestOpen: pending, change: turn.change, aboutBooking: toolCalls > 0 || turn.about || turn.change,
-      strict: unfinished(), asked: turn.asked,
+      facts, open, newRequestOpen: pending, change: isMoving(), aboutBooking: toolCalls > 0 || turn.about || turn.change,
+      strict: unfinished(), asked: turn.asked, client: clientTexts(words), openName: isNew ? left()?.name : turn.open?.left?.name,
     }
   }
-  const isVague = (text: string | null) => text !== null && (turn.change ? !admitsNoChange(text) : unfinished() && !leavesOpen(text))
+  // О второй записи сказано отдельно: она не оформлена или о ней спрашивают.
+  const tellsLeft = (text: string) => {
+    const l = left()
+    return !l || splitSentences(text).some(s => leavesOpen(s.text) && (l.services.some(x => mentionsService(s.text, x)) || (!!l.name && saidName(l.name, [s.text]) !== '') || /втор|друг(?:ая|ую)|second|other|екінші/iu.test(s.text)))
+  }
+  const isVague = (text: string | null) => text !== null
+    && (isMoving() ? !admitsNoChange(text) : asksState(turn, facts, isNew || failed.length > 0) ? hidesState(text, facts) : unfinished() && (!leavesOpen(text) || !tellsLeft(text)))
   const check = (text: string | null) => (text === null ? [] : findFalseClaims(text, context()))
 
   let reply = read(await runTools(await ask(messages, 'auto')))
@@ -191,7 +236,8 @@ export async function runBookingDialog(o: {
   // Инструмент не вызван, а день, время и контакты уже есть или модель что-то пообещала: заявка должна
   // появиться сейчас. Без дня и времени вызывать нечего, проверка ниже просто уберёт обещание. Отказ,
   // «подумаю» и просьба о переносе согласием не считаются, что бы модель ни написала.
-  if (toolCalls === 0 && reply !== null && turn.slot && !turn.refuses && !turn.change && !isChange(claims)) {
+  const asksOwnRow = turn.own && !turn.open && activeRows(facts).length > 0
+  if (toolCalls === 0 && reply !== null && turn.slot && !turn.refuses && !turn.change && !asksOwnRow && !isChange(claims)) {
     // «Вы записаны», когда заявка ещё ждёт владельца: новую создавать не нужно.
     const confirmed = { ...facts, rows: facts.rows.map(r => (r.state === 'pending' ? { ...r, state: 'confirmed' as const } : r)) }
     const promised = findFalseClaims(reply, { ...context(), facts: confirmed }).length > 0
@@ -208,14 +254,27 @@ export async function runBookingDialog(o: {
     }
   }
 
-  let change = turn.change || isChange(claims)
+  // Оформлена одна запись из двух, а для второй всё известно: модель зовёт инструмент ещё раз.
+  if (reply !== null && failed.length === 0 && leftReady() && calls <= MAX_MODEL_CALLS - 2) {
+    console.error('generateAiReply: one of two requested bookings is missing -- forcing the tool call')
+    try {
+      const had = toolCalls
+      const forced = await runTools(await ask(messages, 'force'))
+      if (toolCalls > had) reply = read(forced)
+    } catch (err) {
+      log('forced second booking failed', err)
+    }
+    claims = check(reply)
+  }
+
+  let change = isMoving() || isChange(claims)
   if (reply !== null && calls < MAX_MODEL_CALLS && (claims.length > 0 || isVague(reply))) {
     console.error('generateAiReply: reply claims a booking the database does not have -- asking to rewrite')
     try {
       const fixed = read(await ask([
         ...messages,
         { role: 'assistant', content: raw },
-        { role: 'user', content: correctionPrompt(facts, [...new Set(claims.map(c => c.text))], failed, { change, open: openNow().pending }) },
+        { role: 'user', content: correctionPrompt(facts, [...new Set(claims.map(c => c.text))], failed, { change, open: openNow().pending, own: turn.own, left: leftLine() }) },
       ], 'none'))
       if (fixed !== null) {
         reply = fixed
@@ -228,7 +287,9 @@ export async function runBookingDialog(o: {
   }
 
   const lang = fallbackLang(recentWords(words))
-  const honest = () => honestReply(lang, { facts, words, change, refuses: turn.refuses, open: isNew ? null : turn.open, failures: failed, created })
+  const honest = (kept = '') => honestReply(lang, {
+    facts, words, change, refuses: turn.refuses, open: isNew ? null : turn.open, failures: failed, created, left: left(), refused: saysRefusal(kept), told: created.length === 1 && tellsTruth(kept, context()),
+  })
   if (reply === null) {
     if (toolCalls === 0) throw new Error('AI reply generation returned no text')
     return { replyText: honest(), urgent, ...(extracted ? { extractedFields: extracted } : {}) }
@@ -237,12 +298,21 @@ export async function runBookingDialog(o: {
   // Вопрос о недостающем или отказ остался: добавлять нечего. Иначе клиенту нужна правда.
   const hasRow = created.length > 0 || (failed.length === 0 && !turn.open && activeRows(facts).length > 0)
   // Одна строка, и ответ о ней уже говорит: повторять то же словами кода незачем.
-  const told = (kept: string) => created.length < 2 && failed.length === 0 && tellsTruth(kept, context())
+  const told = (kept: string) => created.length < 2 && failed.length === 0 && tellsTruth(kept, context()) && tellsLeft(kept) && !(asksState(turn, facts, isNew) && hidesState(kept, facts))
+  const busy = failed.some(f => f.outcome.reason === 'busy' || f.outcome.reason === 'past')
   reply = settle({
-    reply, claims, vague: isVague(reply), honest: honest(), lang, words, turn, failed: failed.length > 0, context: o.context,
-    said: change ? said : said.slice(-1), enough: kept => (change ? admitsNoChange(kept) : hasRow ? told(kept) : asksForDetails(kept)),
+    reply, claims, vague: isVague(reply), honest, lang, words, turn, change, failed: failed.length > 0, context: o.context,
+    said: change ? said : said.slice(-1), enough: kept => (change ? admitsNoChange(kept) : hasRow ? told(kept) : asksForDetails(kept) || (busy && refusesWithOffer(kept))),
   })
   return { replyText: reply, urgent, ...(extracted ? { extractedFields: extracted } : {}) }
+}
+
+// «Я записана?» «Да!»: заявка ещё ждёт владельца или её нет вовсе, а ответ этого не говорит.
+const asksState = (turn: Turn, facts: BookingFacts, changed: boolean) => turn.own && facts.loaded && !changed
+function hidesState(text: string, facts: BookingFacts): boolean {
+  const rows = activeRows(facts)
+  if (rows.length === 0) return !deniesRow(text)
+  return rows.every(r => r.state === 'pending') && !tellsPending(text)
 }
 
 /**
@@ -254,7 +324,7 @@ export function removeBookingPromises(reply: string, words: DialogWords, o: { fa
   const turn = readTurn(words, facts)
   // Базу прочитали: ответ проверяется так же строго, как в живом канале.
   const strict = !!o.facts && turn.step && (activeRows(facts).length === 0 || !!turn.open)
-  const claims = findFalseClaims(reply, { facts, aboutBooking: turn.about || turn.change, newRequestOpen: !!turn.open, open: turn.open, change: turn.change, strict, asked: turn.asked })
+  const claims = findFalseClaims(reply, { facts, aboutBooking: turn.about || turn.change, newRequestOpen: !!turn.open, open: turn.open, change: turn.change, strict, asked: turn.asked, client: clientTexts(words), openName: turn.open?.left?.name })
   const lang = fallbackLang(o.facts ? recentWords(words) : currentText(words))
   const change = turn.change || isChange(claims)
   // Строка есть или речь об отмене: базу прочитали, значит, правду сказать можно.
@@ -262,9 +332,9 @@ export function removeBookingPromises(reply: string, words: DialogWords, o: { fa
   // Контакты названы, а оформить нечем: просить их снова незачем.
   const honest = !known && (o.unavailable || turn.contacts) ? noToolReply(lang, o.unavailable ?? 'dm')
     : honestReply(lang, { facts, words, change, refuses: turn.refuses, open: turn.open })
-  const vague = !!o.facts && !o.unavailable && (turn.change ? !admitsNoChange(reply) : strict && !leavesOpen(reply))
+  const vague = !!o.facts && !o.unavailable && (turn.change ? !admitsNoChange(reply) : asksState(turn, facts, false) ? hidesState(reply, facts) : strict && !leavesOpen(reply))
   return settle({
-    reply, claims, vague, honest, lang, words, turn, failed: false, context: o.context ?? '', said: [reply],
+    reply, claims, vague, honest: () => honest, lang, words, turn, change, failed: false, context: o.context ?? '', said: [reply],
     enough: kept => (change ? admitsNoChange(kept) : !o.unavailable && asksForDetails(kept)),
   })
 }

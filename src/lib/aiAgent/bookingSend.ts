@@ -36,10 +36,12 @@ export function buildBookingToolExecutor(
   const notCreated = (error: string, reason: 'busy' | 'past' | 'invalid'): BookingToolOutcome =>
     ({ created: false, outcome: 'not_created', error, reason, message: failedMessage(error) })
   return {
-    loadFacts: () => loadBookingFacts(supabase, conversationId, salonInfo.services),
+    loadFacts: () => loadBookingFacts(supabase, conversationId, salonInfo.services, salonInfo.masters),
     execute: async (raw: BookingToolInput, words: DialogWords): Promise<BookingToolOutcome> => {
       const saidPhone = lastSaidPhone(clientTexts(words))
-      const { input, missing: unsaid } = groundBookingInput(raw, words, salonInfo.services)
+      const facts = await loadBookingFacts(supabase, conversationId, salonInfo.services, salonInfo.masters)
+      const since = Math.max(-Infinity, ...facts.rows.map(r => (r.createdAt ? new Date(r.createdAt).getTime() : -Infinity)))
+      const { input, missing: unsaid, confirm, forOther } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since })
 
       const { data: conv } = await supabase
         .from('ai_agent_conversations')
@@ -57,13 +59,18 @@ export function buildBookingToolExecutor(
       // already reach the customer on. Explicit/previously-collected values
       // still win -- this is only the last resort.
       const whatsappPhone = conv?.channel === 'whatsapp' && conv?.external_thread_id ? `+${conv.external_thread_id}` : undefined
-      const norm = normalizeBookingToolInput(input, { name: conv?.collected_name || known?.name, phone: saidPhone || conv?.collected_phone || whatsappPhone })
+      const norm = normalizeBookingToolInput(input, { name: forOther ? null : conv?.collected_name || known?.name, phone: saidPhone || conv?.collected_phone || whatsappPhone })
       // Ошибка в дате важнее нехватки контактов: просить телефон для прошедшего времени незачем.
       const validated = validateBookingInput(input)
-      if (unsaid.length === 0 && !validated.ok) return notCreated(`${validated.error}.`, validated.past ? 'past' : 'invalid')
+      if (unsaid.length === 0 && !confirm && !validated.ok) return notCreated(`${validated.error}.`, validated.past ? 'past' : 'invalid')
       const missing: BookingField[] = [...unsaid]
       if (!norm.customerName) missing.push('customer_name')
       if (!norm.customerPhone) missing.push('customer_phone')
+      if (confirm) {
+        const asked = validateBookingInput({ ...input, service_name: input.service_name ?? '-', requested_date: raw.requested_date, requested_time: raw.requested_time })
+        if (!asked.ok) return notCreated(`${asked.error}.`, asked.past ? 'past' : 'invalid')
+        return { created: false, outcome: 'not_created', missing, confirm: asked.startsAt, message: missingMessage(missing, salonInfo.services, asked.startsAt) }
+      }
       if (missing.length > 0 || !validated.ok) return { created: false, outcome: 'not_created', missing, message: missingMessage(missing, salonInfo.services) }
 
       const serviceName = resolveAgainstList(validated.serviceName, salonInfo.services)
@@ -72,7 +79,7 @@ export function buildBookingToolExecutor(
       // Владелец эту запись уже подтвердил, а инструмент вызван снова («спасибо», «всё верно?»): второй
       // заявки не нужно. Ещё не решённую заявку узнаёт createBookingDraft.
       const startsAt = validated.startsAt
-      const existing = (await loadBookingFacts(supabase, conversationId, salonInfo.services)).rows.find(f =>
+      const existing = facts.rows.find(f =>
         f.state === 'confirmed' && new Date(f.startsAt).getTime() === new Date(startsAt).getTime()
         && f.service.toLowerCase() === serviceName.toLowerCase() && (f.customerName ?? '').trim().toLowerCase() === norm.customerName.toLowerCase())
       if (existing) return { created: true, outcome: 'created', draftId: null, fact: existing, message: 'Такая запись уже есть и подтверждена владельцем, новая заявка не нужна.' }
@@ -115,7 +122,7 @@ const FACTS_PAST_MS = 24 * 60 * 60 * 1000
  * важнее состояния заявки: владелец мог потом отменить её или сдвинуть. Прошедшие (больше суток) не
  * нужны. Сбой чтения не мешает ответу, но и обещать агенту тогда ничего нельзя (loaded: false).
  */
-export async function loadBookingFacts(supabase: SupabaseClient, conversationId: string, services: string[] = []): Promise<BookingFacts> {
+export async function loadBookingFacts(supabase: SupabaseClient, conversationId: string, services: string[] = [], masters: string[] = []): Promise<BookingFacts> {
   try {
     const [drafts, bookings] = await Promise.all([
       supabase.from('ai_agent_booking_drafts')
@@ -144,10 +151,10 @@ export async function loadBookingFacts(supabase: SupabaseClient, conversationId:
         state: d.status === 'confirmed' ? 'confirmed' : d.status === 'rejected' ? 'rejected' : 'pending', createdAt: d.created_at,
       })
     }
-    return { rows: rows.filter(r => new Date(r.startsAt).getTime() > Date.now() - FACTS_PAST_MS), services, loaded: true }
+    return { rows: rows.filter(r => new Date(r.startsAt).getTime() > Date.now() - FACTS_PAST_MS), services, masters, loaded: true }
   } catch (err) {
     console.error('ai-agent booking facts: load failed for conversation', conversationId, ':', err instanceof Error ? err.message : err)
-    return { rows: [], services, loaded: false }
+    return { rows: [], services, masters, loaded: false }
   }
 }
 

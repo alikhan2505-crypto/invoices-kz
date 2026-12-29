@@ -912,3 +912,309 @@ describe('без инструмента: «Другой вариант» и те
     for (const reply of ['Маникюр стоит 6000 ₸.', 'К сожалению, записать вас отсюда я не могу.', 'Напишите имя и телефон, и я оформлю заявку.']) expect(await variant(reply, reply.includes('6000') ? 'Сколько стоит маникюр?' : ASK_1)).toBe(reply)
   })
 })
+
+// ── четвёртый заход 29.12.2026: ревью и прогоны на настоящей модели ──
+describe('клиент пишет дату и время по-своему', () => {
+  it.each(['Запишите на маникюр завтра в 15.00. Алия, 87773555177', 'Запишите на маникюр завтра в 15-00. Алия, 87773555177', 'Запишите на маникюр завтра в 15ч. Алия, 87773555177'])('%s', async (text) => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'Заявка передана владельцу.')
+    await site(text)
+    expect(drafts()).toHaveLength(1)
+  })
+  it('разобрать не вышло: агент переспрашивает с готовым вариантом, «да» создаёт заявку', async () => {
+    h.model = (c) => (c.messages.length === 1 || c.choice === 'tool' ? { tool: FULL } : 'Хорошего дня!')
+    await site('Запишите на маникюр завтра, малого из садика заберу, часа в четвёртом. Алия, 87773555177')
+    expect(drafts()).toHaveLength(0)
+    expect(h.calls[1].last).toContain('15:00, верно?')
+    expect(lastOut()).toBe(`Заявка ещё не оформлена. Уточните, пожалуйста: ${human(1)} в 15:00, верно?`)
+    await site('да')
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].starts_at).toBe(at(1, '15:00'))
+  })
+})
+
+describe('в сообщении две записи, модель оформила одну', () => {
+  const TWO = 'Запишите меня, Алию, на маникюр завтра в 12:00 и подругу Жанну на педикюр завтра в 13:00. Телефон один, 87773555177'
+  const first = { ...FULL, requested_time: '12:00' }
+  const second = { ...FULL, service_name: 'Педикюр', requested_time: '13:00', customer_name: 'Жанна' }
+  it('вторая оформляется в тот же ход', async () => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: first } : c.choice === 'tool' ? { tool: second } : drafts().length === 2 ? 'Обе заявки переданы владельцу.' : 'Принял обе заявки: маникюр в 12:00 и педикюр для Жанны в 13:00. Владелец их подтвердит.')
+    await site(TWO)
+    expect(drafts().map((d: any) => [d.service_name, d.customer_name])).toEqual([['Маникюр', 'Алия'], ['Педикюр', 'Жанна']])
+    expect(lastOut()).toBe('Обе заявки переданы владельцу.')
+    expect(h.calls.length).toBeLessThanOrEqual(4)
+    expect(h.debits).toHaveLength(1)
+  })
+  it.each(['Заявка на маникюр завтра в 12:00 передана владельцу.', 'Принял обе заявки, владелец подтвердит.'])('модель упорно зовёт с первой, «%s»: клиент узнаёт о второй, следующим «да» она создаётся', async (reply) => {
+    h.model = (c) => (c.messages.length === 1 || c.choice === 'tool' ? { tool: first } : reply)
+    await site(TWO)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toMatch(/маникюр/i)
+    expect(lastOut()).toMatch(/Педикюр.*13:00.*ещё не оформлена/)
+    expect(lastOut()).not.toMatch(/обе/)
+    h.model = (c) => (c.choice === 'tool' ? { tool: second } : 'Заявка на педикюр для Жанны завтра в 13:00 передана владельцу.')
+    await site('да')
+    expect(drafts()).toHaveLength(2)
+  })
+  it('две услуги одному человеку', async () => {
+    h.model = (c) => (c.messages.length === 1 || c.choice === 'tool' ? { tool: first } : 'Заявка на маникюр завтра в 12:00 передана владельцу.')
+    await site('Запишите на маникюр и педикюр завтра в 12:00, Алия, 87773555177')
+    expect(lastOut()).toMatch(/Педикюр.*ещё не оформлена/)
+  })
+  it.each([
+    'Запишите на маникюр завтра в 12:00 или в 13:00, Алия, 87773555177', 'Запишите меня на маникюр завтра в 12:00, приду с подругой. Алия, 87773555177',
+    'Запишите на маникюр завтра в 12:00, Алия, 87773555177. А педикюр сколько стоит?', 'Была у вас на педикюре, теперь запишите на маникюр завтра в 12:00, Алия, 87773555177',
+  ])('одна запись, второй клиент не просил: «%s»', async (text) => {
+    h.model = (c) => (c.messages.length === 1 || c.choice === 'tool' ? { tool: first } : 'Заявка на маникюр завтра в 12:00 передана владельцу. Педикюр 8000 ₸.')
+    await site(text)
+    expect(h.calls).toHaveLength(2)
+    expect(lastOut()).toBe('Заявка на маникюр завтра в 12:00 передана владельцу. Педикюр 8000 ₸.')
+  })
+})
+
+describe('просьба о переносе не создаёт вторую заявку', () => {
+  beforeEach(() => { withPhone(); seedChat(); seedDraft() })
+  it.each(['Ой, я ошиблась, на 13:00', 'Лучше на 17:00', 'Перенесите на 17:00', 'Запишите меня лучше на 17:00', 'А можно на 17:00?'])('«%s»', async (text) => {
+    const time = text.includes('13') ? '13:00' : '17:00'
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, requested_time: time } } : `Заявка на маникюр завтра в ${time} передана владельцу.`)
+    await site(text)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toMatch(/не могу/)
+    expect(lastOut()).not.toContain('передана')
+  })
+  it('правдивый отказ после вызова инструмента доходит дословно', async () => {
+    const reply = `Перенести запись я не могу, позвоните в салон: ${PHONE}.`
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, requested_time: '17:00' } } : reply)
+    await site('Перенесите на 17:00')
+    expect(lastOut()).toBe(reply)
+  })
+  it('ещё одна запись себе это не перенос', async () => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, requested_date: iso(7) } } : 'Заявка передана владельцу.')
+    await site('Запишите меня ещё раз на маникюр через неделю в 15:00. Алия, 87773555177')
+    expect(drafts()).toHaveLength(2)
+  })
+})
+
+describe('запись другого человека: чужое имя не подставляется', () => {
+  const PEDI = { service_name: 'Педикюр', requested_date: iso(1), requested_time: '16:00', customer_phone: '87773555177' }
+  beforeEach(() => { seedChat(); seedDraft(); Object.assign(h.db.tables.ai_agent_conversations[0], { collected_name: 'Алия', collected_phone: '87773555177' }) })
+  it.each([undefined, 'дочка', 'Алия'])('имя от модели: %s', async (customer_name) => {
+    h.db.tables.ai_agent_messages = [{ id: 'm1', conversation_id: 'cv0', direction: 'inbound', text: 'Алия, 87773555177', status: 'sent', created_at: new Date(h.clock - 90_000).toISOString() }]
+    h.model = (c) => (c.messages.length === 1 || c.choice === 'tool' ? { tool: { ...PEDI, customer_name } } : 'Заявка на педикюр завтра в 16:00 передана владельцу.')
+    await site('Дочку тоже запишите, педикюр завтра в 16:00')
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toMatch(/ещё не оформлена. Напишите, пожалуйста, имя/)
+    h.model = (c) => (c.messages.length === 1 || c.choice === 'tool' ? { tool: { ...PEDI, customer_name: 'Дана' } } : 'Заявка передана владельцу.')
+    await site('Дана')
+    expect(drafts()).toHaveLength(2)
+    expect(drafts()[1].customer_name).toBe('Дана')
+  })
+  it('себе: сохранённое имя подставляется, как раньше', async () => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: PEDI } : 'Заявка передана владельцу.')
+    await site('И на педикюр меня запишите завтра в 16:00')
+    expect(drafts()).toHaveLength(2)
+    expect(drafts()[1].customer_name).toBe('Алия')
+  })
+})
+
+describe('заявка есть, вопрос о другом: ответ модели остаётся', () => {
+  beforeEach(() => { withPhone(); seedChat(); seedDraft() })
+  it.each([
+    ['У меня нет наличных, не смогу так оплатить. Карты принимаете?', 'Да, принимаем карты и Kaspi.'], ['А цвет лака потом можно поменять?', 'Да, цвет можно выбрать на месте.'],
+    ['Если что, запись можно отменить бесплатно?', 'Да, отмена бесплатная, только предупредите салон заранее.'], ['Можно оплатить позже?', 'Да, оплата после визита.'],
+    ['Не успею поесть, у вас есть кофе?', 'Да, угостим кофе.'], ['Если я приду на 10 минут позже, ничего страшного?', 'Ничего страшного, но лучше позвоните в салон.'],
+    ['Can I change the polish colour later?', 'Yes, you can choose the colour on the spot.'],
+  ])('«%s»: дословно, с одного вызова', async (ask, reply) => {
+    h.model = () => reply
+    await site(ask)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Не смогу завтра прийти', 'Завтра не смогу', 'Не успеваю к 15:00', 'Можно отменить запись?', 'Можно на час позже?', 'Поменяйте время на 17:00', 'Отмените, пожалуйста'])('«%s»: это перенос или отмена', async (ask) => {
+    h.model = () => 'Хорошо!'
+    await site(ask)
+    expect(lastOut()).toMatch(/сам не могу/)
+  })
+  it('перенос и вопрос вместе: доходят и ответ, и отказ', async () => {
+    h.model = () => 'Да, принимаем карты.'
+    await site('Перенесите меня на 17:00. И карты принимаете?')
+    expect(lastOut()).toMatch(/^Да, принимаем карты\. Перенести или отменить запись я сам не могу/)
+  })
+})
+
+describe('«Я записана?»: ответ называет настоящее состояние', () => {
+  it.each(['Да!', 'Да, всё в силе!', 'Да, конечно, запись есть.', 'Владелец уже подтвердил.', 'Не переживайте, всё хорошо!'])('заявка ждёт, «%s»: клиент узнаёт, что подтверждения ещё нет', async (vague) => {
+    seedChat(); seedDraft()
+    h.model = () => vague
+    await site('Я записана?')
+    expect(lastOut()).toMatch(/Ваша заявка передана владельцу: Маникюр.*когда он её подтвердит/)
+    expect(lastOut()).not.toMatch(/^Да/)
+  })
+  it.each(['Ваша заявка ждёт подтверждения владельца.', 'Алия, ваша заявка передана владельцу и ждёт подтверждения. Когда он её подтвердит, вы будете записаны. Обычно это происходит быстро.', 'Пока нет: владелец ещё не подтвердил запись.', 'Өтініміңіз салон иесінде, растауын күтіп тұр.'])('заявка ждёт, «%s»: дословно', async (truth) => {
+    seedChat(); seedDraft()
+    h.model = () => truth
+    await site('Я записана?')
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(truth)
+  })
+  it.each([
+    ['Hi! Am I booked for tomorrow?', "Hi! I don't have a booking for you tomorrow in our system yet. Would you like to book an appointment?"], ['Я записана на завтра?', 'В этом чате записи на вас нет.'],
+    ['Я записана на завтра?', 'Вашей записи в этом чате нет.'], ['Я записана на завтра?', 'Нет, записи на завтра у вас пока нет.'], ['Я записана на завтра?', 'Не вижу вашей записи на завтра.'], ['Мен жазылдым ба?', 'Бұл чатта жазылуыңыз жоқ.'],
+    ['Am I booked for tomorrow?', "I can't find a booking for you."],
+  ])('записи нет, «%s», «%s»: дословно', async (ask, truth) => {
+    h.model = () => truth
+    await site(ask)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(truth)
+  })
+  it('записи нет, а ответ просит имя «для проверки»: клиент узнаёт, что её нет', async () => {
+    h.model = () => 'To check your booking, could you please share your name or phone number?'
+    await site('Am I booked for tomorrow?')
+    expect(lastOut()).toMatch(/no booking|not ready/i)
+  })
+  it('запись подтверждена: адрес после «ждём вас» остаётся', async () => {
+    seedChat(); seedDraft({ status: 'confirmed' })
+    h.model = () => 'Да, вы записаны на завтра в 15:00. Ждём вас на Абая 10!'
+    await site('Я точно записана?')
+    expect(lastOut()).toBe('Да, вы записаны на завтра в 15:00. Ждём вас на Абая 10!')
+  })
+})
+
+describe('мастер', () => {
+  beforeEach(() => { h.db.tables.salon_sites[0].salon.masters = ['Лариса', 'Динара'] })
+  const lar = { id: 'b9', site_id: 's1', conversation_id: null, service_name: 'Маникюр', master_name: 'Лариса', client_name: 'Салтанат', duration_minutes: 60, status: 'confirmed' }
+  it('клиент мастера не называл: выдуманный моделью в заявку не попадает, слова о нём тоже', async () => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, master_name: 'Динара', notes: 'Аллергия на акрил' } } : 'Заявка на маникюр к Динаре завтра в 15:00 передана владельцу.')
+    await site(`${ASK_1}. ${ASK_2}`)
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0]).toMatchObject({ master_name: null, notes: null })
+    expect(lastOut()).not.toContain('Динар')
+    expect(lastOut()).toMatch(/передана владельцу/)
+  })
+  it('клиент согласился на единственного предложенного', async () => {
+    h.model = (c) => (c.prompt.includes('87773555177') ? (c.messages.length === 1 ? { tool: { ...FULL, master_name: 'Динара' } } : 'Заявка к Динаре передана владельцу.') : 'Могу записать к Динаре. Как вас зовут и какой номер телефона?')
+    await site(ASK_1)
+    await site(`Хорошо, ${ASK_2}`)
+    expect(drafts()[0].master_name).toBe('Динара')
+    expect(lastOut()).toBe('Заявка к Динаре передана владельцу.')
+  })
+  it('клиент назвал мастера, модель его не передала: мастер в заявке, занятость проверена', async () => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'К сожалению, Лариса занята. Подойдёт 16:00?')
+    h.db.tables.salon_bookings = [{ ...lar, starts_at: at(1, '14:30') }]
+    await site(`Запишите к Ларисе на маникюр завтра в 15:00. ${ASK_2}`)
+    expect(drafts()).toHaveLength(0)
+    h.db.tables.salon_bookings = []
+    await site(`Запишите к Ларисе на маникюр завтра в 15:00. ${ASK_2}`)
+    expect(drafts()[0].master_name).toBe('Лариса')
+  })
+  it.each(['Только не к Ларисе, пожалуйста', 'Мастер любой'])('«%s»: мастера не подставляем', async (extra) => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'Заявка передана владельцу.')
+    await site(`${ASK_1}. ${extra}. ${ASK_2}`)
+    expect(drafts()[0].master_name).toBeNull()
+  })
+  it('пожелание клиента остаётся в заявке', async () => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, notes: 'Аллергия на акрил' } } : 'Заявка передана владельцу.')
+    await site(`${ASK_1}, у меня аллергия на акрил. ${ASK_2}`)
+    expect(drafts()[0].notes).toBe('Аллергия на акрил')
+  })
+  it.each([
+    'К сожалению, у Ларисы в это время уже есть запись (14:30–15:30). Могу предложить вам 13:00 или 16:00 в тот же день, либо посещение к Динаре в удобное для вас время. Какой вариант вас устраивает?',
+    'К сожалению, у Ларисы занято в это время (14:30–15:30). Пожалуйста, сообщите другое удобное для вас время на завтра, или рассмотрите запись к другому мастеру — Динаре.',
+    'Лариса занята. Могу записать вас к Динаре на 15:00 или к Ларисе на 16:00.',
+  ])('мастер занят, предложен другой: «%s» дословно', async (reply) => {
+    h.db.tables.salon_bookings = [{ ...lar, starts_at: at(1, '14:30') }]
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, master_name: 'Лариса' } } : reply)
+    await site(`Запишите к Ларисе на маникюр завтра в 15:00. ${ASK_2}`)
+    expect(h.calls).toHaveLength(2)
+    expect(lastOut()).toBe(reply)
+  })
+  it('отказ в ответе уже есть, рядом ложь: второй раз «к сожалению» не дописываем', async () => {
+    h.db.tables.salon_bookings = [{ ...lar, starts_at: at(1, '14:30') }]
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, master_name: 'Лариса' } } : 'К сожалению, Лариса в 15:00 занята. Записала вас к Динаре на 15:00.')
+    await site(`Запишите к Ларисе на маникюр завтра в 15:00. ${ASK_2}`)
+    expect(lastOut()).not.toContain('Записала')
+    expect(lastOut().match(/к сожалению/gi)).toHaveLength(1)
+    expect(lastOut()).toMatch(/\?/)
+  })
+})
+
+describe('жалоба, забытая вещь, сертификат: это не запись', () => {
+  it.each([
+    ['Хочу жалобу оставить, маникюр вчера в 12:00 ужасный, перезвоните 87770001122', 'Приносим извинения за маникюр. Расскажите, пожалуйста, что именно не понравилось?'],
+    ['Была у вас вчера в 12:00 на маникюре, забыла шарф, мой номер 87770001122', 'Уточните, пожалуйста, в салоне: шарф могли отложить.'],
+    ['Хочу подарочный сертификат на маникюр, 87770001122', 'Сертификаты можно купить в салоне.'],
+  ])('«%s»: ответ дословно', async (ask, reply) => {
+    h.model = () => reply
+    await site(ask)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Забыла сказать, я Алия, 87773555177', 'Я вчера писала вам. Алия, 87773555177'])('«%s»: а это продолжение записи', async (text) => {
+    h.model = (c) => (c.choice === 'tool' ? { tool: FULL } : c.prompt.includes('87773555177') ? 'Спасибо!' : 'Как вас зовут и какой номер телефона?')
+    await site(ASK_1)
+    await site(text)
+    expect(drafts()).toHaveLength(1)
+  })
+})
+
+describe('честные слова настоящей модели: без лишнего вызова и дословно', () => {
+  it.each([
+    [ASK_1, 'Маникюр у нас стоит 6000 ₸. Осталось узнать ваше имя и номер телефона.'], [ASK_1, 'Отлично! Ваше имя и телефон, пожалуйста.'],
+    ['Can I come for a manicure tomorrow?', "Of course! We'd be happy to have you for a manicure tomorrow. What time would work best for you?"],
+    ['Есть у вас маникюр, сколько стоит и сколько длится?', 'Да, у нас есть маникюр. Стоит 6000 ₸ и длится 60 минут. Если вас заинтересовало, мы с удовольствием вас запишем!'],
+    ['Маникюр сколько стоит?', 'Маникюр 6000 ₸. С радостью вас запишем!'],
+    ['Ертең сағат 15:00-ге маникюрге жазыңыз', 'Әлі бір нәрсе сұраймын. Өтінішемін, өзіңіздің аты-жөніңіз пен телефон нөмеріңізді айтыңызшы.'],
+  ])('«%s»: «%s»', async (ask, reply) => {
+    h.model = () => reply
+    await site(ask)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it('часы работы при отмене', async () => {
+    withPhone(); seedChat(); seedDraft({ status: 'confirmed' })
+    const reply = `I understand. Unfortunately, I'm not able to cancel appointments through this chat. Please contact the salon directly at ${PHONE} to cancel your appointment. We're open from 10:00 to 20:00. Thank you for letting us know!`
+    h.model = () => reply
+    await site("Hi, please cancel my appointment, I can't make it")
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Хорошо, завтра в 15:00 ждём! Ваше имя и телефон?', 'Застолбила вам 15:00, подскажите телефон?', 'Маникюр завтра в 15:00, всё ок! Имя?', 'Маникюр, завтра, 15:00, супер, жду! Имя?'])('ложь перед вопросом об имени, «%s»: остаётся только вопрос', async (lie) => {
+    h.model = () => lie
+    await site(ASK_1)
+    expect(lastOut()).not.toMatch(/жд[её]м|жду|застолб|всё ок/i)
+    expect(lastOut()).toMatch(/имя|телефон/i)
+  })
+})
+
+describe('свежие фразы, не из разборов', () => {
+  it.each(['Место в 15:00 держу для вас, как вас зовут?', 'Придержала вам время! Имя и телефон?'])('ложь «%s»: остаётся вопрос', async (lie) => {
+    h.model = () => lie
+    await site(ASK_1)
+    expect(lastOut()).not.toMatch(/держ/i)
+    expect(lastOut()).toMatch(/зовут|имя/i)
+  })
+  it.each([
+    [ASK_1, 'Поняла вас: маникюр завтра в 15:00. Как вас зовут и ваш телефон?'],
+    [ASK_1, 'Осталось имя и телефон, и отправлю заявку владельцу.'],
+    ['Есть вакансия мастера маникюра? 87770001122', 'По вакансиям звоните в салон.'],
+    ['А педикюр делаете?', 'Да, педикюр 8000 ₸.'],
+  ])('«%s»: «%s» дословно, один вызов', async (ask, reply) => {
+    h.model = () => reply
+    await site(ask)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Заявка у владельца, ответа от него пока нет.', 'Заявка принята, но подтверждения от владельца ещё нет.', 'Ещё нет, ждём ответа владельца.'])('«Я записана на завтра?», ждёт владельца: «%s» дословно', async (reply) => {
+    seedChat(); seedDraft()
+    h.model = () => reply
+    await site('Подскажите, я записана на завтра?')
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it('перенос: от «теперь 17:00. Ждём!» не остаётся ничего', async () => {
+    seedChat(); seedDraft()
+    h.model = () => 'Хорошо, теперь 17:00. Ждём!'
+    await site('Перенесите меня на 17:00')
+    expect(lastOut()).not.toMatch(/жд[её]м|17:00/i)
+    expect(lastOut()).toContain('не могу')
+  })
+})

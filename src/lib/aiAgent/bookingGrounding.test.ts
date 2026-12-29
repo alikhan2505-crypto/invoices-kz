@@ -82,7 +82,7 @@ describe('groundBookingInput', () => {
   const a = (text: string, at?: number): DialogLine => ({ from: 'agent', text, at })
   const ground = (input: Record<string, string>, ...lines: DialogLine[]) => groundBookingInput(input, { lines }, ['Маникюр', 'Педикюр'], NOW)
   it('всё прозвучало: ничего не меняется', () => {
-    expect(ground(full, c('Запишите меня на маникюр завтра в 15:00'), c('Алия, 87773555177'))).toEqual({ input: full, missing: [] })
+    expect(ground(full, c('Запишите меня на маникюр завтра в 15:00'), c('Алия, 87773555177'))).toMatchObject({ input: full, missing: [] })
   })
   it('время и услугу назвал агент, клиент согласился', () => {
     expect(ground(full, c('хочу завтра'), a('Записать вас на маникюр в 15:00?'), c('да, Алия 87773555177')).missing).toEqual([])
@@ -109,7 +109,24 @@ describe('groundBookingInput', () => {
     expect(ground({ ...full, requested_date: '2026-12-29' }, c('на маникюр завтра в 15:00', yesterday), c('Алия', NOW)).missing).toEqual([])
   })
   it('выдуманное отброшено', () => {
-    expect(ground(full, c('Запишите меня'))).toEqual({ input: {}, missing: ['service_name', 'requested_date', 'requested_time'] })
+    expect(ground(full, c('Запишите меня'))).toEqual({ input: {}, missing: ['service_name', 'requested_date', 'requested_time'], confirm: false, forOther: false })
     expect(ground({ ...full, requested_date: '2027-01-03' }, c('на маникюр завтра в 15:00')).missing).toEqual(['requested_date'])
+  })
+})
+
+describe('частые написания даты и времени', () => {
+  it.each([
+    ['завтра в 15.30. Алия', '15:30'], ['завтра в 15.30.', '15:30'], ['в 15-30.', '15:30'], ['15ч30', '15:30'], ['в 15 ч 30 мин', '15:30'], ['в 15 часов 30 минут', '15:30'], ['в 3 часа 30 минут', '15:30'],
+    ['в половине четвертого', '15:30'], ['в половину четвёртого', '15:30'], ['пол четвертого', '15:30'], ['в 15ч', '15:00'],
+  ])('%s = %s', (text, hm) => { expect(saysTime(text, hm)).toBe(true) })
+  it.each([
+    ['31 дек в 14:00', '2026-12-31'], ['2 янв', '2027-01-02'], ['2 янв.', '2027-01-02'], ['31ого', '2026-12-31'], ['31-ого', '2026-12-31'], ['31ого декабря', '2026-12-31'], ['через два дня', '2026-12-31'], ['через пару дней', '2026-12-31'], ['через день', '2026-12-31'],
+    ['первого января', '2027-01-01'], ['тридцать первого декабря', '2026-12-31'], ['тридцать первого', '2026-12-31'], ['двадцатого января', '2027-01-20'], ['5 фев', '2027-02-05'], ['через две недели', '2027-01-12'], ['екі күннен кейін', '2026-12-31'],
+  ])('%s = %s', (text, d) => { expect(saysDay(text, d)).toBe(true) })
+  it.each([['через два дня', '14:00'], ['первого января', '13:00'], ['31 дек', '15:00']])('в «%s» нет времени %s', (text, hm) => { expect(saysTime(text, hm)).toBe(false) })
+  it('длинные пробелы не вешают разбор', () => {
+    const started = performance.now()
+    for (const pad of [' '.repeat(4000), '\n'.repeat(4000), ' \n'.repeat(2000), '\u00a0'.repeat(4000)]) { mentionedTimes(`Запишите на пол${pad}x`, 'client', NOW); mentionedDays(`на 5${pad}x`, NOW) }
+    expect(performance.now() - started).toBeLessThan(300)
   })
 })

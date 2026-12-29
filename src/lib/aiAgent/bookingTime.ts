@@ -20,6 +20,8 @@ export const foldRe = (re: RegExp) => new RegExp(fold(re.source), re.flags)
 
 export const plain = (text: string) => fold(text.normalize('NFC').toLowerCase()).replace(/ё/g, 'е').replace(/[’ʼ`]/g, "'")
   .replace(/(?<=[а-я])i|i(?=[а-я])/g, 'и')
+  // Тысяча пробелов подряд сделала бы разбор квадратичным.
+  .replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n')
 
 const word = (body: string) => new RegExp(fold(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}])`), 'gu')
 
@@ -62,6 +64,8 @@ const MONTHS: string[] = [
   'август\\p{L}*|тамыз\\p{L}*|aug(?:ust)?', 'сентябр\\p{L}*|қыркүйек\\p{L}*|sep(?:t|tember)?', 'октябр\\p{L}*|қазан\\p{L}*|oct(?:ober)?',
   'ноябр\\p{L}*|қараша\\p{L}*|nov(?:ember)?', 'декабр\\p{L}*|желтоқсан\\p{L}*|dec(?:ember)?',
 ]
+// «31 дек», «2 янв.»: только после числа, «сен» по-казахски значит «ты».
+const MONTHS_SHORT = ['янв', 'февр?', 'мар', 'апр', '', '', '', 'авг', 'сент?', 'окт', 'нояб?', 'дек']
 // Воскресенье первым, как getUTCDay().
 const WEEKDAYS: string[] = [
   'воскресен\\p{L}*|вс|жексенбі\\p{L}*|sun(?:day)?', 'понедельник\\p{L}*|пн|дүйсенбі\\p{L}*|mon(?:day)?', 'вторник\\p{L}*|вт|сейсенбі\\p{L}*|tue(?:s|sday)?',
@@ -72,10 +76,30 @@ const AFTER_TOMORROW = 'послезавтр[ао]|бүрсігүн\\p{L}*|ар�
 const TODAY = 'сегодня\\p{L}*|сейчас|бүгін\\p{L}*|қазір|today|tonight|now'
 const TOMORROW = 'завтр[ао]|завтрашн\\p{L}*|ертең\\p{L}*|tomm?orr?ow|tmrw|tmr'
 
-const MONTH_RES = MONTHS.map(m => ({
-  before: new RegExp(`(?<!\\d)(\\d{1,2})(?:-?(?:го|ое|е|st|nd|rd|th|шы|ши|ыншы|инши))?[\\s-]+(?:of\\s+)?(?:${fold(m)})(?!\\p{L})`, 'gu'),
+const MONTH_RES = MONTHS.map((m, i) => ({
+  before: new RegExp(`(?<!\\d)(\\d{1,2})(?:-?(?:го|ого|ое|е|st|nd|rd|th|шы|ши|ыншы|инши))?[\\s-]*(?:of\\s+)?(?:${fold(m)}${MONTHS_SHORT[i] && `|${MONTHS_SHORT[i]}`})(?!\\p{L})`, 'gu'),
   after: new RegExp(`(?<!\\p{L})(?:${fold(m)})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:.])`, 'gu'),
 }))
+
+// «Первого января», «тридцать первого»: в цифры. Без месяца только там, где это не час («в четвёртом», «половине
+// одиннадцатого»).
+const ORDINAL: [string, number][] = [
+  ['перв', 1], ['втор', 2], ['трет', 3], ['четверт', 4], ['пят', 5], ['шест', 6], ['седьм', 7], ['восьм', 8], ['девят', 9], ['десят', 10], ['одиннадцат', 11],
+  ['двенадцат', 12], ['тринадцат', 13], ['четырнадцат', 14], ['пятнадцат', 15], ['шестнадцат', 16], ['семнадцат', 17], ['восемнадцат', 18], ['девятнадцат', 19], ['двадцат', 20], ['тридцат', 30],
+]
+const ORDINAL_DAY = new RegExp(`(?<![\\p{L}\\d]|полов\\p{L}*\\s)(?:(двадцать|тридцать)\\s+)?(${ORDINAL.map(([s]) => s).join('|')})(?:ого|его|ье|ое|ьего)(?!\\p{L})(?=(\\s+(?:числ|${MONTHS.map(fold).join('|')}))?)`, 'gu')
+const digitDays = (text: string) => text.replace(ORDINAL_DAY, (all: string, tens: string | undefined, stem: string, month: string | undefined) => {
+  const n = ORDINAL.find(([s]) => s === stem)![1]
+  const day = tens ? (tens === 'двадцать' ? 20 : 30) + n : n
+  return day > 31 || (tens && n > 9) || (!month && !tens && n < 13) ? all : `${day}-го`
+})
+
+const COUNT: [string, number][] = [
+  ['пару', 2], ['два', 2], ['две', 2], ['три', 3], ['четыре', 4], ['пять', 5], ['шесть', 6], ['семь', 7], ['two', 2], ['three', 3], ['a\\s+couple\\s+of', 2],
+  ['бір', 1], ['екі', 2], ['үш', 3], ['төрт', 4], ['бес', 5], ['алты', 6], ['жеті', 7],
+]
+const COUNTED = COUNT.map(([w]) => fold(w)).join('|')
+const countOf = (w: string) => (/^\d/.test(w) ? Number(w) : COUNT.find(([c]) => new RegExp(`^${fold(c)}$`).test(w))?.[1] ?? NaN)
 
 /** Названные дни. Каждый день это список подходящих дат: «в пятницу» может быть и через неделю. */
 export function mentionedDays(text: string, now = Date.now()): string[][] {
@@ -83,7 +107,7 @@ export function mentionedDays(text: string, now = Date.now()): string[][] {
 }
 
 function parseDays(input: string, now: number): { days: string[][]; rest: string } {
-  let rest = input
+  let rest = digitDays(input)
   const days: string[][] = []
   const ahead = (n: number) => almatyDay(now + n * DAY_MS)
   const take = (re: RegExp, make: (m: RegExpMatchArray) => string[] | null) => {
@@ -109,14 +133,19 @@ function parseDays(input: string, now: number): { days: string[][]; rest: string
     const next = Array.from({ length: 62 }, (_, i) => ahead(i)).filter(d => d.slice(8) === dd)
     return next.length ? next : null
   }
-  take(/(?<!\d)(\d{1,2})\s*(?:-?го|\s*числ[ао])(?!\p{L})/gu, dayOfMonth)
+  take(/(?<!\d)(\d{1,2})\s?(?:-?о?го|числ[ао])(?!\p{L})/gu, dayOfMonth)
   // «на 30 в 15:00»
   take(/(?<![\p{L}\d])на\s+(\d{1,2})(?=\s*,?\s+(?:в|к|at|сагат)(?!\p{L}))/gu, dayOfMonth)
   take(word(AFTER_TOMORROW), () => [ahead(2)])
   take(word(TOMORROW), () => [ahead(1)])
   take(word(TODAY), () => [ahead(0)])
   take(word('через\\s+недел\\p{L}*|бір\\s+аптадан\\s+кейін|in\\s+a\\s+week'), () => [ahead(7)])
-  take(/(?<!\p{L})(?:через|in)\s+(\d{1,2})\s+(?:дн\p{L}*|день|days?)(?!\p{L})/gu, m => [ahead(Number(m[1]))])
+  const after = (days: number) => (m: RegExpMatchArray) => (countOf(m[1]) <= 31 ? [ahead(countOf(m[1]) * days)] : null)
+  take(new RegExp(`(?<!\\p{L})(?:через|in)\\s+(\\d{1,2}|${COUNTED})\\s+(?:дн\\p{L}*|день|days?)(?!\\p{L})`, 'gu'), after(1))
+  take(new RegExp(`(?<!\\p{L})(?:через|in)\\s+(\\d{1,2}|${COUNTED})\\s+(?:недел\\p{L}*|weeks?)(?!\\p{L})`, 'gu'), after(7))
+  take(new RegExp(`(?<![\\p{L}\\d])(\\d{1,2}|${COUNTED})\\s+куннен\\s+кейин(?!\\p{L})`, 'gu'), after(1))
+  // «Через день» говорят и про завтра, и про послезавтра.
+  take(word('через\\s+день'), () => [ahead(2), ahead(1)])
   WEEKDAYS.forEach((w, i) => {
     take(word(w), () => Array.from({ length: 15 }, (_, d) => ahead(d)).filter(d => new Date(`${d}T00:00:00Z`).getUTCDay() === i))
   })
@@ -151,9 +180,16 @@ const MINUTE_WORDS = /(?<!\p{L})(?:пол(?!ожи|уч)\p{L}*|тридцат\p{
 const anyHalf = (n: number) => (n < 12 ? [n, n + 12] : n === 12 ? [12, 0] : [n])
 const AM = '(?:утра|a\\.?m\\.?)'
 const PM = '(?:дня|вечера|p\\.?m\\.?)'
+// Похоже на день или время, хотя разобрать не вышло: «числа тридцатого», «после обеда», «часа в четвёртом».
+const NUMBER_WORD = `${ORDINAL.map(([s]) => s).join('|')}|двадц|тридц`
+const DAY_HINT = new RegExp(fold(`(?<!\\p{L})(?:числ|следующ|выходн|недел|через|праздник|канун|нов\\p{L}+\\s+год|апта|демалыс|күннен|next|weekend|after|new\\s+year|${NUMBER_WORD}|${MONTHS.join('|')})`), 'u')
+const TIME_HINT = new RegExp(fold(`(?<!\\p{L})(?:утр|обед|вечер|дн[её]м|час(?!т)|полов|после|около|ближе|перед|минут|түс|кеш|таң|morning|afternoon|evening|lunch|around|past|quarter|half|${NUMBER_WORD})`), 'u')
+export const hintsDay = (text: string) => DAY_HINT.test(plain(text))
+export const hintsTime = (text: string) => TIME_HINT.test(plain(text))
+
 // После числа: это не час («2 человека», «60 мин», «6 000 тенге»).
 const UNITS = 'мин|чел|тг|тенге|₸|руб|%|лет|год|раз|мес|недел|дн|день|day|min|people|person|адам|жас|рет|процед|услуг|штук|шт'
-const NOT_HOUR = `(?!\\s*(?:\\d|[:.]\\d|${UNITS}))`
+const NOT_HOUR = `(?!\\s*(?:\\d|[:.]\\d|-[0-5][05](?!\\d)|${UNITS}))`
 
 const toHours = (h: number, half: string | undefined) =>
   !half ? null : new RegExp(`^${AM}$`).test(half) ? [h % 12] : [h % 12 + 12]
@@ -177,8 +213,10 @@ export function mentionedTimes(text: string, from: 'client' | 'agent', now = Dat
   take(new RegExp(`(?<![\\d.:]|через\\s)(\\d{1,2})(?::([0-5]\\d))?\\s*(${AM}|${PM})(?!\\p{L})`, 'gu'), ([, h, m, half]) =>
     (Number(h) >= 1 && Number(h) <= 12 ? { hours: toHours(Number(h), half)!, minute: m ? Number(m) : null } : null))
   take(/(?<![\d.:])([01]?\d|2[0-3])\s*:\s*([0-5]\d)(?!\d)/g, ([, h, m]) => ({ hours: Number(h) < 12 && h.length === 1 ? anyHalf(Number(h)) : [Number(h)], minute: Number(m) }))
-  take(/(?<![\d.:])([01]?\d|2[0-3])[.-]([0-5][05])(?![\d.])/g, ([, h, m]) => ({ hours: anyHalf(Number(h)), minute: Number(m) }), true)
+  take(/(?<![\d.:])([01]?\d|2[0-3])[.-]([0-5][05])(?!\d|\.\d)/g, ([, h, m]) => ({ hours: anyHalf(Number(h)), minute: Number(m) }), true)
   rest = parseDays(rest, now).rest
+  // «15ч30», «15 ч 30 мин», «3 часа 30 минут». После дат: «в 15 часов 30 декабря».
+  take(/(?<![\d.:])([01]?\d|2[0-3])\s?(?:ч|час\p{L}*)\.?\s?([0-5]\d)(?:\s?м(?:ин\p{L}*)?)?(?![\p{L}\d]|[:.]\d)/gu, ([, h, m]) => ({ hours: anyHalf(Number(h)), minute: Number(m) }))
 
   const fuzzy = MINUTE_WORDS.test(rest)
   const hour = (n: number): TimeMention | null => (n > 23 ? null : { hours: anyHalf(n), minute: null })
@@ -189,7 +227,7 @@ export function mentionedTimes(text: string, from: 'client' | 'agent', now = Dat
   take(new RegExp(`(?<!\\p{L})(?:в|к|at|by|сагат)\\s+(\\d{1,2})(?!\\d)${NOT_HOUR}(?:${clock})?`, 'gu'), ([, h]) => hour(Number(h)))
   if (from === 'client') {
     take(new RegExp(`(?<![\\d.:])(\\d{1,2})(?!\\d)${NOT_HOUR}`, 'gu'), ([, h]) => hour(Number(h)))
-    for (const [stem, h] of HALF) take(new RegExp(`(?<!\\p{L})пол\\s*-?\\s*${stem}\\p{L}*`, 'gu'), () => hour(h))
+    for (const [stem, h] of HALF) take(new RegExp(`(?<!\\p{L})(?:пол|половин\\p{L})\\s?-?\\s?${stem}\\p{L}*`, 'gu'), () => hour(h))
     for (const [w, h] of HOUR_WORDS) take(word(w), () => hour(h))
     // Русское «он» не должно значить «десять»: казахское число считаем временем только с «сағат» или окончанием.
     // «Онда» это «тогда», поэтому «он» только с «сағат».
