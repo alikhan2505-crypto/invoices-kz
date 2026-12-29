@@ -6,6 +6,7 @@ import { loadAgentCatalog } from './catalogContext'
 import { pickProductPhoto } from './productPhoto'
 import { buildInvoiceToolExecutor } from './invoiceSend'
 import { buildBookingToolExecutor } from './bookingSend'
+import { modelDownReply } from './bookingReply'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
 import { isConversationRateLimited } from './rateLimit'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
@@ -272,6 +273,7 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
       ...(salonInfo
         ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
         : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) }),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent
@@ -280,7 +282,9 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
     console.error('ai-agent website widget: AI reply generation failed for', params.externalId, ':', err.message)
     // Модель не ответила на первый же вопрос: лучше кнопки сценария, чем тишина. Вопрос остаётся
     // в истории неотвеченным, модель ответит на него со следующим сообщением.
-    if (isFirstMessage) await runStartFlow()
+    if (isFirstMessage && await runStartFlow()) return
+    // Агент салона не оставляет клиента с просьбой о записи в тишине: сценария нет, говорим как есть.
+    if (agent.salon_site_id) await sendIntoConversation(supabase, conversationRef, modelDownReply(params.text))
     return
   }
 

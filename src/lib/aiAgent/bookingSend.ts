@@ -1,6 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendIntoConversation } from './channelSend'
 import { validateBookingInput, normalizeBookingToolInput, resolveAgainstList, type BookingToolInput } from './bookingDrafts'
+import { groundBookingInput, lastSaidPhone, type BookingField, type DialogWords } from './bookingGrounding'
+import { createdMessage, failedMessage, missingMessage, type BookingTool, type BookingToolOutcome } from './bookingReply'
+import type { BookingFact, BookingFacts } from './bookingClaims'
 import { createNotification } from '@/lib/notifications'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
 import { escapeHtml } from '@/lib/htmlEscape'
@@ -18,16 +21,24 @@ import { loadAgentSalonInfo } from './salonContext'
 // (see smooth-wishing-pumpkin.md) -- an AI-proposed booking must never
 // block a real calendar slot until a human confirms it, no matter how
 // many prior drafts the owner has approved.
+//
+// Ответ инструмента обязан читаться однозначно: created: true только вместе со строкой в базе. До
+// 29.12.2026 и «не хватает имени», и ошибка приходили с outcome 'draft_pending', и модель сказала
+// клиенту «я создал заявку». words: переписка, из неё проверяется, что клиент это действительно назвал.
 export function buildBookingToolExecutor(
   supabase: SupabaseClient,
   agent: { id: string },
   conversationId: string,
   salonInfo: { siteId: string; services: string[]; masters: string[]; serviceMinutes?: ServiceMinutes },
-) {
+  // Имя, которое вместе с сообщением передала система клиента (внешний API).
+  known?: { name?: string },
+): BookingTool {
+  const notCreated = (error: string, reason: 'busy' | 'past' | 'invalid'): BookingToolOutcome =>
+    ({ created: false, outcome: 'not_created', error, reason, message: failedMessage(error) })
   return {
-    execute: async (raw: BookingToolInput) => {
-      const validated = validateBookingInput(raw)
-      if (!validated.ok) return { outcome: 'draft_pending' as const, error: validated.error }
+    loadFacts: () => loadBookingFacts(supabase, conversationId, salonInfo.services),
+    execute: async (raw: BookingToolInput, words: DialogWords): Promise<BookingToolOutcome> => {
+      const { input, missing: unsaid } = groundBookingInput(raw, words)
 
       const { data: conv } = await supabase
         .from('ai_agent_conversations')
@@ -45,14 +56,25 @@ export function buildBookingToolExecutor(
       // already reach the customer on. Explicit/previously-collected values
       // still win -- this is only the last resort.
       const whatsappPhone = conv?.channel === 'whatsapp' && conv?.external_thread_id ? `+${conv.external_thread_id}` : undefined
-      const norm = normalizeBookingToolInput(raw, { name: conv?.collected_name, phone: conv?.collected_phone || whatsappPhone })
-      const missing: ('customer_name' | 'customer_phone')[] = []
+      const norm = normalizeBookingToolInput(input, { name: conv?.collected_name || known?.name, phone: lastSaidPhone(words.client) || conv?.collected_phone || whatsappPhone })
+      // Ошибка в дате важнее нехватки контактов: просить телефон для прошедшего времени незачем.
+      const validated = validateBookingInput(input)
+      if (unsaid.length === 0 && !validated.ok) return notCreated(`${validated.error}.`, validated.past ? 'past' : 'invalid')
+      const missing: BookingField[] = [...unsaid]
       if (!norm.customerName) missing.push('customer_name')
       if (!norm.customerPhone) missing.push('customer_phone')
-      if (missing.length > 0) return { outcome: 'draft_pending' as const, missing }
+      if (missing.length > 0 || !validated.ok) return { created: false, outcome: 'not_created', missing, message: missingMessage(missing, salonInfo.services) }
 
       const serviceName = resolveAgainstList(validated.serviceName, salonInfo.services)
       const masterName = validated.masterName ? resolveAgainstList(validated.masterName, salonInfo.masters) : undefined
+
+      // Владелец эту запись уже подтвердил, а инструмент вызван снова («спасибо», «всё верно?»): второй
+      // заявки не нужно. Ещё не решённую заявку узнаёт createBookingDraft.
+      const startsAt = validated.startsAt
+      const existing = (await loadBookingFacts(supabase, conversationId, salonInfo.services)).rows.find(f =>
+        f.state === 'confirmed' && new Date(f.startsAt).getTime() === new Date(startsAt).getTime()
+        && f.service.toLowerCase() === serviceName.toLowerCase() && (f.customerName ?? '').trim().toLowerCase() === norm.customerName.toLowerCase())
+      if (existing) return { created: true, outcome: 'created', draftId: null, fact: existing, message: 'Такая запись уже есть и подтверждена владельцем, новая заявка не нужна.' }
 
       // Мастер в это время уже занят (находка основателя 28.12): черновик не создаём, модель получает
       // ошибку с занятым интервалом и предлагает клиенту другое время.
@@ -63,10 +85,7 @@ export function buildBookingToolExecutor(
         minutes: minutesForService(serviceName, serviceMinutes) ?? DEFAULT_BOOKING_MINUTES,
       }, serviceMinutes)
       if (conflict) {
-        return {
-          outcome: 'draft_pending' as const,
-          error: `Это время занято: ${busyForModel(conflict)}. Черновик записи не создан. Предложи клиенту другое время или другого мастера.`,
-        }
+        return notCreated(`Это время занято: ${busyForModel(conflict)}. Предложи клиенту другое время или другого мастера.`, 'busy')
       }
 
       const draftId = await createBookingDraft(supabase, {
@@ -80,8 +99,53 @@ export function buildBookingToolExecutor(
         customerPhone: norm.customerPhone,
         notes: norm.notes,
       })
-      return { outcome: 'draft_pending' as const, draftId }
+      const fact: BookingFact = { service: serviceName, master: masterName ?? null, startsAt: validated.startsAt, customerName: norm.customerName, state: 'pending' }
+      return { created: true, outcome: 'created', draftId, fact, message: createdMessage(fact) }
     },
+  }
+}
+
+const FACTS_LIMIT = 10
+const FACTS_PAST_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Что по этому диалогу есть в базе: заявки агента и записи, в которые они превратились. Состояние записи
+ * важнее состояния заявки: владелец мог потом отменить её или сдвинуть. Прошедшие (больше суток) не
+ * нужны. Сбой чтения не мешает ответу, но и обещать агенту тогда ничего нельзя (loaded: false).
+ */
+export async function loadBookingFacts(supabase: SupabaseClient, conversationId: string, services: string[] = []): Promise<BookingFacts> {
+  try {
+    const [drafts, bookings] = await Promise.all([
+      supabase.from('ai_agent_booking_drafts')
+        .select('id, service_name, master_name, starts_at, customer_name, status, booking_id')
+        .eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(FACTS_LIMIT),
+      supabase.from('salon_bookings')
+        .select('id, service_name, master_name, starts_at, client_name, status')
+        .eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(FACTS_LIMIT),
+    ])
+    if (drafts.error || bookings.error) throw new Error(drafts.error?.message || bookings.error?.message)
+
+    const byId = new Map((bookings.data || []).map(b => [b.id, b]))
+    const rows: BookingFact[] = (bookings.data || []).map(b => {
+      const draft = (drafts.data || []).find(d => d.booking_id === b.id)
+      return {
+        service: b.service_name, master: b.master_name, startsAt: b.starts_at, customerName: b.client_name,
+        state: b.status === 'cancelled' ? 'cancelled' as const : 'confirmed' as const,
+        ...(draft && new Date(draft.starts_at).getTime() !== new Date(b.starts_at).getTime() ? { moved: true } : {}),
+      }
+    })
+    for (const d of drafts.data || []) {
+      if (d.booking_id && byId.has(d.booking_id)) continue
+      rows.push({
+        service: d.service_name, master: d.master_name, startsAt: d.starts_at, customerName: d.customer_name,
+        // confirming и error владелец ещё решает: заявка у него в планировщике.
+        state: d.status === 'confirmed' ? 'confirmed' : d.status === 'rejected' ? 'rejected' : 'pending',
+      })
+    }
+    return { rows: rows.filter(r => new Date(r.startsAt).getTime() > Date.now() - FACTS_PAST_MS), services, loaded: true }
+  } catch (err) {
+    console.error('ai-agent booking facts: load failed for conversation', conversationId, ':', err instanceof Error ? err.message : err)
+    return { rows: [], services, loaded: false }
   }
 }
 

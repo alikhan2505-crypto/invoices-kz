@@ -9,6 +9,8 @@ import { pickProductPhoto } from './productPhoto'
 import { buildInvoiceToolExecutor, createDraft } from './invoiceSend'
 import { validateDraftInput, canAutoSend } from './invoiceDrafts'
 import { buildBookingToolExecutor } from './bookingSend'
+import { modelDownReply } from './bookingReply'
+import { sendIntoConversation } from './channelSend'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
 import { isConversationRateLimited } from './rateLimit'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
@@ -334,6 +336,7 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
       ...(salonInfo
         ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
         : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) }),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent
@@ -348,6 +351,9 @@ export async function handleTelegramIncoming(conn: TelegramTenantConnection, par
       // to eliminate. Plain text/voice messages keep the pre-existing
       // silent-return behavior; that's out of scope for this fix.
       await sendTelegramBotMessage(conn.botToken, params.chatId, UNSUPPORTED_MEDIA_REPLY_TEXT).catch(() => {})
+    } else if (agent.salon_site_id) {
+      // Агент салона не оставляет клиента с просьбой о записи в тишине.
+      await sendIntoConversation(supabase, { id: conversation.id, agent_id: conn.agentId, channel: 'telegram', external_thread_id: params.chatId }, modelDownReply(params.incomingText))
     }
     return
   }
