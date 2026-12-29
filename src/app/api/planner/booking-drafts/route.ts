@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { requirePlannerSession } from '@/lib/plannerAuth'
 import { confirmBookingDraft } from '@/lib/aiAgent/bookingSend'
 import { masterBusyPayload } from '@/lib/planner/bookingConflict'
+import { loadPlannerDrafts } from '@/lib/planner/plannerLists'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -17,30 +18,9 @@ export async function GET(req: NextRequest) {
   const session = await requirePlannerSession(req)
   if ('error' in session) return NextResponse.json({ error: session.error }, { status: session.status })
 
-  const { data: drafts, error } = await supabase
-    .from('ai_agent_booking_drafts')
-    .select('id, service_name, master_name, starts_at, duration_minutes, customer_name, customer_phone, notes, status, error_message, conversation_id, created_at')
-    .eq('site_id', session.siteId)
-    .in('status', ['pending_approval', 'error'])
-    .order('created_at', { ascending: false })
-  if (error) {
-    console.error('planner booking-drafts GET failed:', error.message)
-    return NextResponse.json({ error: 'Не удалось загрузить черновики' }, { status: 502 })
-  }
-
-  // Channel per draft (so the card can show "написали в WhatsApp" etc) --
-  // a second small query rather than a join, same style as the invoice
-  // drafts route.
-  const convIds = Array.from(new Set((drafts || []).map(d => d.conversation_id)))
-  const channelByConv: Record<string, string> = {}
-  if (convIds.length > 0) {
-    const { data: conversations } = await supabase.from('ai_agent_conversations').select('id, channel').in('id', convIds)
-    for (const c of conversations || []) channelByConv[c.id] = c.channel
-  }
-
-  return NextResponse.json({
-    drafts: (drafts || []).map(d => ({ ...d, channel: channelByConv[d.conversation_id] || null })),
-  })
+  const drafts = await loadPlannerDrafts(supabase, session.siteId)
+  if (!drafts) return NextResponse.json({ error: 'Не удалось загрузить черновики' }, { status: 502 })
+  return NextResponse.json({ drafts })
 }
 
 // POST { draftId, action: 'approve' | 'reject' } -- mirrors

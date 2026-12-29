@@ -9,46 +9,35 @@ import { loadJourneyFacts, plannerHint, type PlannerHint } from '@/lib/salonSelf
 import { manualBookingPhone, validateManualBooking, type ManualBookingError } from '@/lib/planner/bookingForm'
 import { DEFAULT_BOOKING_MINUTES, masterBusyMessage, masterBusyPayload, minutesForService } from '@/lib/planner/bookingConflict'
 import { loadMasterConflict } from '@/lib/planner/bookingConflictDb'
+import { listsTag, loadPlannerBookings, loadPlannerDrafts } from '@/lib/planner/plannerLists'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
-// Founder's ask 19.09.2026: a left-side date picker for browsing history
-// as well as upcoming bookings, not just the next two weeks -- widened
-// from the original forward-only 14-day window to cover a real past
-// window too. Still bounded (not "everything ever") so a long-lived salon
-// doesn't eventually turn this into an unbounded table scan.
-const PAST_WINDOW_DAYS = 90
-const FUTURE_WINDOW_DAYS = 60
+// Фоновый опрос открытого экрана (29.12.2026): только записи и заявки, 2-3 запроса к базе. Салон, цены, профиль
+// и подсказку экран получает полным ответом. seen: отпечаток списков, которые уже на экране.
+async function liveAgenda(siteId: string, seen: string | null) {
+  const [bookings, drafts] = await Promise.all([loadPlannerBookings(supabase, siteId), loadPlannerDrafts(supabase, siteId)])
+  if (!bookings && !drafts) return NextResponse.json({ error: 'Не удалось загрузить расписание' }, { status: 502 })
+  // Половина не прочиталась (null): экран оставит прежнюю. Отпечатка нет, следующий ответ придёт целиком.
+  if (!bookings || !drafts) return NextResponse.json({ bookings, drafts })
+  const tag = listsTag(bookings, drafts)
+  return NextResponse.json(tag === seen ? { unchanged: true } : { bookings, drafts, tag })
+}
 
-// GET: agenda from PAST_WINDOW_DAYS before today through FUTURE_WINDOW_DAYS
-// after (Almaty time, fixed +05:00 -- same convention as the rest of this
-// feature). Every status included, cancelled rows too -- the client greys
-// them out rather than this route silently hiding history the owner might
-// want to see.
+// GET: расписание, справочники салона, цены и подсказка. С ?view=live только записи и заявки.
+// Без параметра ответ не менять: его ждёт код уже открытых вкладок.
 export async function GET(req: NextRequest) {
   const session = await requirePlannerSession(req)
   if ('error' in session) return NextResponse.json({ error: session.error }, { status: session.status })
 
-  const almatyNow = new Date(Date.now() + 5 * 60 * 60 * 1000)
-  almatyNow.setUTCHours(0, 0, 0, 0)
-  const todayStart = new Date(almatyNow.getTime() - 5 * 60 * 60 * 1000)
-  const from = new Date(todayStart.getTime() - PAST_WINDOW_DAYS * 24 * 60 * 60 * 1000)
-  const to = new Date(todayStart.getTime() + FUTURE_WINDOW_DAYS * 24 * 60 * 60 * 1000)
+  const params = req.nextUrl.searchParams
+  if (params.get('view') === 'live') return liveAgenda(session.siteId, params.get('seen'))
 
-  const { data: bookings, error } = await supabase
-    .from('salon_bookings')
-    .select('id, master_name, service_name, client_name, client_phone, starts_at, duration_minutes, status, conversation_id, source, amount')
-    .eq('site_id', session.siteId)
-    .gte('starts_at', from.toISOString())
-    .lt('starts_at', to.toISOString())
-    .order('starts_at', { ascending: true })
-  if (error) {
-    console.error('planner bookings GET failed:', error.message)
-    return NextResponse.json({ error: 'Не удалось загрузить расписание' }, { status: 502 })
-  }
+  const bookings = await loadPlannerBookings(supabase, session.siteId)
+  if (!bookings) return NextResponse.json({ error: 'Не удалось загрузить расписание' }, { status: 502 })
 
   // The salon's own configured master roster -- so the agenda's grid can
   // show a column for every real member of staff, not just whoever
@@ -81,7 +70,7 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json({
-    bookings: bookings || [],
+    bookings,
     // Услуги салона для выпадающего списка формы записи (замечание основателя 28.12).
     services: salonInfo?.services || [],
     masters: salonInfo?.masters || [],
