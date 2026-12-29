@@ -429,9 +429,9 @@ export const notificationEventTexts: Record<NotificationEventKey, EventTexts> = 
   },
   // kk не вычитан (29.12.2026).
   plan_expiring: {
-    ru: { label: 'Тариф заканчивается', desc: 'За 3 дня до окончания платного тарифа и в последний день.' },
-    kk: { label: 'Тариф мерзімі аяқталады', desc: 'Ақылы тариф аяқталардан 3 күн бұрын және соңғы күні.' },
-    en: { label: 'Your plan is ending', desc: 'Three days before your paid plan ends and on its last day.' },
+    ru: { label: 'Тариф заканчивается', desc: 'За 3 дня до окончания платного тарифа и в последний день или накануне.' },
+    kk: { label: 'Тариф мерзімі аяқталады', desc: 'Ақылы тариф аяқталардан 3 күн бұрын және соңғы күні немесе оның алдындағы күні.' },
+    en: { label: 'Your plan is ending', desc: 'Three days before your paid plan ends and on its last day or the day before.' },
   },
   // ---------- Что получают клиенты продавца ----------
   client_invoice_email: {

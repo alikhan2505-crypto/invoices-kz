@@ -47,7 +47,7 @@ export type NotificationEventKey =
   | 'welcome_series'
   // Владельцу - слежение за БИН (открыто всем с 29.10.2026, гейт в src/lib/binWatch/config.ts)
   | 'bin_watch_changed'
-  // Владельцу: платный тариф заканчивается (за 3 дня и в день окончания)
+  // Владельцу: платный тариф заканчивается (за 3 дня и в день окончания или накануне)
   | 'plan_expiring'
   // Что получают клиенты продавца
   | 'client_invoice_email'
@@ -254,7 +254,7 @@ export const NOTIFICATION_EVENTS: readonly NotificationEventDef[] = [
   {
     key: 'plan_expiring', audience: 'owner', group: 'account',
     labelRu: 'Тариф заканчивается',
-    descRu: 'За 3 дня до окончания платного тарифа и в последний день.',
+    descRu: 'За 3 дня до окончания платного тарифа и в последний день или накануне.',
     channels: ['email', 'bell'], toggleable: ['email'],
     sentFrom: ['src/app/api/cron/plan-expiry/route.ts', 'src/lib/planExpiry/run.ts'],
   },

@@ -9,8 +9,19 @@ const ALMATY_OFFSET_MS = 5 * 3_600_000
 
 export const REMIND_DAYS_BEFORE = 3
 
-/** 'before': за 3 дня (если крон пропустил сутки, то за 2 или 1); 'today': в день окончания. */
-export type ReminderStage = 'before' | 'today'
+/**
+ * К этому часу по Алматы утренний прогон точно начался: крон стоит на 05:00 UTC
+ * (10:00 Алматы), а Vercel Hobby запускает его в любую минуту этого часа. Тариф,
+ * который кончается раньше, в свой последний день прогона может не дождаться.
+ */
+export const LAST_RUN_ENDS_HOUR = 11
+
+/**
+ * 'before': за 3 дня (если крон пропустил сутки, то за 2 или 1).
+ * Последнее напоминание: 'today', в день окончания, или 'eve', накануне, если
+ * завтрашний прогон до окончания не успеет.
+ */
+export type ReminderStage = 'before' | 'eve' | 'today'
 
 export interface PlanExpiryProfile {
   plan?: string | null
@@ -31,6 +42,8 @@ export function reminderStage(expiresAt: Date, now: Date): ReminderStage | null 
   if (expiresAt.getTime() <= now.getTime()) return null
   const days = almatyDayNumber(expiresAt) - almatyDayNumber(now)
   if (days === 0) return 'today'
+  const hourOfDay = ((expiresAt.getTime() + ALMATY_OFFSET_MS) % DAY_MS) / 3_600_000
+  if (days === 1 && hourOfDay < LAST_RUN_ENDS_HOUR) return 'eve'
   return days <= REMIND_DAYS_BEFORE ? 'before' : null
 }
 

@@ -30,6 +30,13 @@ describe('тексты напоминания, ru', () => {
     expect(t.bellTitle).toBe('Базовый тариф заканчивается сегодня, 14 января')
     expect(t.bellBody).toContain('Тариф действует до 12:56.')
   })
+  it('накануне, когда тариф кончается до утреннего прогона: завтра, с датой и временем', () => {
+    const t = planExpiryTexts('ru', { ...base, stage: 'eve', expiresAt: new Date('2027-01-14T03:30:00Z') })
+    expect(t.subject).toBe('Базовый тариф заканчивается завтра, 14 января')
+    expect(t.paragraphs[1]).toBe('Завтра, 14 января, в 08:30 заканчивается ваш тариф Базовый на invoices.kz. Чтобы пользоваться им без перерыва, продлите его до этого времени.')
+    expect(t.bellTitle).toBe('Базовый тариф заканчивается завтра, 14 января')
+    expect(t.bellBody).toBe('Тариф действует до 08:30 14 января. Чтобы пользоваться им без перерыва, продлите его до этого времени.')
+  })
   it('дальше идёт бонус: у Про останется Базовый, Базовый не прервётся', () => {
     expect(planExpiryTexts('ru', { ...base, plan: 'pro', followOn: bonus }).paragraphs[1]).toBe(
       '14 января заканчивается ваш оплаченный тариф Про на invoices.kz. После этого до 20 января у вас будет Базовый за счёт бонусных дней. Чтобы пользоваться Про без перерыва, продлите его заранее: оставшиеся дни не сгорят.')
@@ -58,7 +65,7 @@ describe('казахский', () => {
 
 it('ни в одном варианте нет тире и пустых подстановок', () => {
   for (const lang of ['ru', 'kk'] as const) for (const plan of ['basic', 'pro'] as const)
-    for (const stage of ['before', 'today'] as const) for (const followOn of [null, bonus, trial]) {
+    for (const stage of ['before', 'eve', 'today'] as const) for (const followOn of [null, bonus, trial]) {
       const text = JSON.stringify(planExpiryTexts(lang, { stage, plan, expiresAt, followOn }))
       expect(text).not.toMatch(/[—–]|undefined|null|NaN| {2}/)
     }

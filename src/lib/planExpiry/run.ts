@@ -1,5 +1,5 @@
 // Суточный прогон «ваш тариф заканчивается» (крон /api/cron/plan-expiry):
-// письмо и колокольчик за 3 дня и в день окончания.
+// письмо и колокольчик за 3 дня и в день окончания (или накануне, см. stage.ts).
 //
 // Отметка «отправлено» хранится в общей таблице счётчиков tool_kontragent_checks
 // (src/lib/windowLimits.ts, без миграции): своя строка на человека, канал, этап и
@@ -17,7 +17,7 @@ import { parseDbTimestamp } from '@/lib/plan'
 import { claimWindowSlot, releaseWindowSlot, windowKey } from '@/lib/windowLimits'
 import { planExpiryHtml, type PlanExpiryMail, type SendOutcome } from './email'
 import { almatyDateKey, followOnAfterPlan, reminderStage, reminderWindowEnd, type PlanExpiryProfile } from './stage'
-import { planExpiryLang, planExpiryTexts, type PaidPlan } from './texts'
+import { PRO_EMAIL_ON_HOLD, planExpiryLang, planExpiryTexts, type PaidPlan } from './texts'
 
 export const PLAN_EXPIRY_EVENT = 'plan_expiring' as const
 export const PLAN_EXPIRY_PREFIX = 'planexp'
@@ -36,6 +36,8 @@ export interface PlanExpiryDeps {
   sendMail: (mail: PlanExpiryMail) => Promise<SendOutcome>
   /** Кому тариф продлит карта сама. Бросает, если узнать не удалось. */
   renewedByCard: (profiles: Row[]) => Promise<Set<string>>
+  /** Не слать письма владельцам Про (по умолчанию PRO_EMAIL_ON_HOLD из texts.ts). */
+  holdProEmail?: boolean
   now?: () => number
 }
 
@@ -50,6 +52,8 @@ export interface PlanExpirySummary {
   skippedRenewed: number
   /** Письмо не положено: выключено в настройках, нет адреса, адрес подавлен. */
   emailSkipped: number
+  /** Письмо Про придержано до решения основателя, колокольчик ушёл. */
+  emailHeld: number
   failed: number
   /** Не хватило времени прогона. */
   deferred: number
@@ -60,7 +64,7 @@ export async function runPlanExpiry(deps: PlanExpiryDeps): Promise<PlanExpirySum
   const clock = deps.now ?? Date.now
   const startedAt = clock()
   const now = new Date(startedAt)
-  const summary: PlanExpirySummary = { ok: true, due: 0, emails: 0, bells: 0, skippedRenewed: 0, emailSkipped: 0, failed: 0, deferred: 0 }
+  const summary: PlanExpirySummary = { ok: true, due: 0, emails: 0, bells: 0, skippedRenewed: 0, emailSkipped: 0, emailHeld: 0, failed: 0, deferred: 0 }
 
   // plan_expires_at: timestamp без зоны в UTC, зону в литерале Postgres
   // отбрасывает, поэтому ISO-строка сравнивается верно. Бессрочный тариф (null)
@@ -123,12 +127,14 @@ async function remind(deps: PlanExpiryDeps, p: Row, clock: () => number, summary
   const lang = planExpiryLang(null) // язык пользователя на сервере не хранится, см. texts.ts
   const texts = planExpiryTexts(lang, { stage, plan: current.plan as PaidPlan, expiresAt, followOn: followOnAfterPlan(current, expiresAt) })
   const day = almatyDateKey(expiresAt)
-  const keyFor = (channel: 'bell' | 'email') => windowKey(PLAN_EXPIRY_PREFIX, `${p.id}|${channel}|${stage}`, day)
+  // Накануне и в день окончания: одно и то же последнее напоминание, ключ общий.
+  const slot = stage === 'before' ? 'before' : 'last'
+  const keyFor = (channel: 'bell' | 'email') => windowKey(PLAN_EXPIRY_PREFIX, `${p.id}|${channel}|${slot}`, day)
   /** true: отметка наша, можно слать. */
   const claim = async (key: string): Promise<boolean> => {
-    const slot = await claimWindowSlot(supabase, key, 1)
-    if (!slot.ok && slot.reason === 'error') summary.failed++
-    return slot.ok
+    const claimed = await claimWindowSlot(supabase, key, 1)
+    if (!claimed.ok && claimed.reason === 'error') summary.failed++
+    return claimed.ok
   }
 
   // Колокольчик: всегда, выключателя у него в проекте нет.
@@ -148,6 +154,8 @@ async function remind(deps: PlanExpiryDeps, p: Row, clock: () => number, summary
   // Письмо: включено, пока владелец сам не выключил его в «Уведомлениях». Отписка
   // от писем с советами (email_optout) сюда не относится.
   if (!preferenceFor(p, PLAN_EXPIRY_EVENT, 'email')) { summary.emailSkipped++; return }
+  // Отметку не ставим: решат, пока тариф идёт, и письмо уйдёт следующим прогоном.
+  if (current.plan === 'pro' && (deps.holdProEmail ?? PRO_EMAIL_ON_HOLD)) { summary.emailHeld++; return }
   const identity = await deps.resolveIdentity(p.id)
   // Только адрес, на который человек входит: profiles.email он пишет сам.
   const email = identity.confirmed ? normalizeEmail(identity.email) : ''

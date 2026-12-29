@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ run: vi.fn() }))
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({}) }))
+const h = vi.hoisted(() => ({ run: vi.fn(), getUserById: vi.fn() }))
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { admin: { getUserById: h.getUserById } } }) }))
 vi.mock('resend', () => ({ Resend: class { emails = { send: vi.fn() } } }))
 vi.mock('@/lib/planExpiry/run', () => ({ runPlanExpiry: h.run }))
 
@@ -29,6 +29,19 @@ describe('GET /api/cron/plan-expiry', () => {
     h.run.mockResolvedValue({ ok: false, reason: 'read_failed' })
     expect((await call(`Bearer ${SECRET}`)).status).toBe(502)
   })
+  it('сбой Supabase Auth доходит до прогона исключением, а не «адреса нет»', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      h.run.mockResolvedValue({ ok: true })
+      h.getUserById.mockResolvedValue({ data: { user: null }, error: { status: 500, message: 'auth down' } })
+      await call(`Bearer ${SECRET}`)
+      const failed = expect(h.run.mock.calls[0][0].resolveIdentity('u1')).rejects.toThrow('auth down')
+      await vi.runAllTimersAsync()
+      await failed
+    } finally { vi.useRealTimers() }
+  })
+  // Час связан с LAST_RUN_ENDS_HOUR в stage.ts: меняете расписание, меняйте и его.
   it('стоит в vercel.json раз в сутки утром по Алматы', async () => {
     const fs = await import('fs')
     const cfg = JSON.parse(fs.readFileSync('vercel.json', 'utf-8')) as { crons: Array<{ path: string; schedule: string }> }

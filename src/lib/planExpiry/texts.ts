@@ -20,6 +20,15 @@ export function planExpiryLang(userLang: string | null | undefined): PlanExpiryL
 
 export type PaidPlan = 'basic' | 'pro'
 
+/**
+ * Письмо владельцам Про придержано, уходит только колокольчик. Утверждённый абзац
+ * «Счета и документы останутся в кабинете» для Про неправда: КП, АВР и накладные
+ * из базы не удаляются, но /profile/documents без Про их не показывает. Основатель
+ * выбирает: другой абзац для Про или просмотр этих документов без Про. После
+ * решения поставить false.
+ */
+export const PRO_EMAIL_ON_HOLD: boolean = true
+
 export interface PlanExpiryTextInput {
   stage: ReminderStage
   plan: PaidPlan
@@ -58,7 +67,7 @@ function ru({ stage, plan, expiresAt, followOn }: PlanExpiryTextInput): PlanExpi
   const subjectName = plan === 'pro' ? 'Тариф Про' : 'Базовый тариф'
   const date = ruDate(expiresAt)
   const time = clock(expiresAt)
-  const ends = stage === 'today' ? `Сегодня, ${date}, в ${time} заканчивается` : `${date} заканчивается`
+  const ends = stage === 'before' ? `${date} заканчивается` : `${stage === 'eve' ? 'Завтра' : 'Сегодня'}, ${date}, в ${time} заканчивается`
 
   // После платного тарифа ещё идут бонусные дни или пробный: Базовый не закроется.
   const source = followOn?.kind === 'trial' ? 'пробного периода' : 'бонусных дней'
@@ -72,7 +81,8 @@ function ru({ stage, plan, expiresAt, followOn }: PlanExpiryTextInput): PlanExpi
     : followOn && plan === 'basic' ? `${why}, продлите тариф.` : `${why}, продлите его до этого времени.`
 
   return {
-    subject: stage === 'today' ? `${subjectName} заканчивается сегодня` : `${subjectName} заканчивается ${date}`,
+    // «Завтра» могут прочитать и на следующий день, поэтому с числом.
+    subject: `${subjectName} заканчивается ${{ before: date, eve: `завтра, ${date}`, today: 'сегодня' }[stage]}`,
     paragraphs: [
       'Здравствуйте!',
       [`${ends} ваш ${followOn ? 'оплаченный ' : ''}тариф ${name} на invoices.kz.`, after, action].filter(Boolean).join(' '),
@@ -82,8 +92,8 @@ function ru({ stage, plan, expiresAt, followOn }: PlanExpiryTextInput): PlanExpi
     footer: 'Вы получили это письмо, потому что на invoices.kz у вас подключён платный тариф.',
     footerLink: 'Настроить уведомления',
     // Колокольчик читают и на следующий день, поэтому в «сегодня» есть число.
-    bellTitle: stage === 'today' ? `${subjectName} заканчивается сегодня, ${date}` : `${subjectName} заканчивается ${date}`,
-    bellBody: [stage === 'today' ? `Тариф действует до ${time}.` : '', after, action].filter(Boolean).join(' '),
+    bellTitle: `${subjectName} заканчивается ${{ before: date, eve: `завтра, ${date}`, today: `сегодня, ${date}` }[stage]}`,
+    bellBody: [{ before: '', eve: `Тариф действует до ${time} ${date}.`, today: `Тариф действует до ${time}.` }[stage], after, action].filter(Boolean).join(' '),
   }
 }
 
@@ -93,7 +103,7 @@ function kk({ stage, plan, expiresAt, followOn }: PlanExpiryTextInput): PlanExpi
   const own = plan === 'pro' ? 'Про тарифіңіз' : 'Базалық тарифіңіз'
   const date = kkDate(expiresAt, 'on')
   const time = clock(expiresAt)
-  const when = stage === 'today' ? `бүгін, ${date} (сағат ${time})` : date
+  const when = stage === 'before' ? date : `${stage === 'eve' ? 'ертең' : 'бүгін'}, ${date} (сағат ${time})`
 
   const source = followOn?.kind === 'trial' ? 'сынақ кезеңі' : 'бонустық күндер'
   const after = !followOn ? '' : plan === 'pro'
@@ -105,7 +115,7 @@ function kk({ stage, plan, expiresAt, followOn }: PlanExpiryTextInput): PlanExpi
     : followOn && plan === 'basic' ? `${why} тарифті ұзартыңыз.` : `${why} тарифті осы уақытқа дейін ұзартыңыз.`
 
   return {
-    subject: stage === 'today' ? `${subjectName} бүгін аяқталады` : `${subjectName} ${date} аяқталады`,
+    subject: `${subjectName} ${{ before: date, eve: `ертең, ${date}`, today: 'бүгін' }[stage]} аяқталады`,
     paragraphs: [
       'Сәлеметсіз бе!',
       [`invoices.kz сайтындағы ${followOn ? 'төленген ' : ''}${own} ${when} аяқталады.`, after, action].filter(Boolean).join(' '),
@@ -114,8 +124,8 @@ function kk({ stage, plan, expiresAt, followOn }: PlanExpiryTextInput): PlanExpi
     button: 'Тарифті ұзарту',
     footer: 'Бұл хат сізге invoices.kz сайтында ақылы тарифіңіз қосулы болғандықтан келді.',
     footerLink: 'Хабарландыруларды баптау',
-    bellTitle: stage === 'today' ? `${subjectName} бүгін, ${date} аяқталады` : `${subjectName} ${date} аяқталады`,
-    bellBody: [stage === 'today' ? `Аяқталу уақыты: ${time}.` : '', after, action].filter(Boolean).join(' '),
+    bellTitle: `${subjectName} ${{ before: date, eve: `ертең, ${date}`, today: `бүгін, ${date}` }[stage]} аяқталады`,
+    bellBody: [stage === 'before' ? '' : `Аяқталу уақыты: ${time}.`, after, action].filter(Boolean).join(' '),
   }
 }
 

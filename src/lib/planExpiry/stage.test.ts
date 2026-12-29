@@ -23,8 +23,15 @@ describe('reminderStage', () => {
     expect(almatyDateKey(end)).toBe('2027-01-14')
     expect(reminderStage(end, d('2027-01-10T05:00:00Z'))).toBeNull()
     expect(reminderStage(end, d('2027-01-11T05:00:00Z'))).toBe('before')
-    expect(reminderStage(end, d('2027-01-13T05:00:00Z'))).toBe('before')
+    expect(reminderStage(end, d('2027-01-12T05:00:00Z'))).toBe('before')
+    expect(reminderStage(end, d('2027-01-13T05:00:00Z'))).toBe('eve')
     expect(reminderStage(end, d('2027-01-13T19:30:00Z'))).toBe('today')
+  })
+  it('кончится раньше, чем завтра отработает крон (до 11:00 Алматы): последнее напоминание накануне', () => {
+    const eve = d('2027-01-13T05:00:00Z')
+    expect(reminderStage(d('2027-01-13T19:00:00Z'), eve)).toBe('eve') // 14 января 00:00
+    expect(reminderStage(d('2027-01-14T05:59:59Z'), eve)).toBe('eve')
+    expect(reminderStage(d('2027-01-14T06:00:00Z'), eve)).toBe('before')
   })
   it('граница выборки совпадает с границей этапа', () => {
     const now = d('2027-01-11T05:00:00Z')

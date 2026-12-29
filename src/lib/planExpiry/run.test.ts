@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { makeSecDb, type SecDb } from '@/lib/kaspiShop/secDb.testkit'
 import { __resetPrefsColumnCacheForTests } from '@/lib/notificationPrefsServer'
+import { parseDbTimestamp } from '@/lib/plan'
 import { COUNTER_TABLE } from '@/lib/toolQuota'
 import type { PlanExpiryMail, SendOutcome } from './email'
 import { runPlanExpiry, type PlanExpiryDeps } from './run'
@@ -17,15 +18,32 @@ let clock: string
 const sendMail = vi.fn<(m: PlanExpiryMail) => Promise<SendOutcome>>()
 let extra: Partial<PlanExpiryDeps>
 
+// gte/lt в secDb.testkit ничего не отбирают. Здесь отбирают по-настоящему: иначе
+// неверная граница выборки в run.ts осталась бы незамеченной.
+const withDateFilters = (client: SecDb['client']) => ({
+  from(table: string) {
+    const b = client.from(table)
+    const keep = (ok: (value: number, bound: number) => boolean) => (col: string, bound: string) =>
+      b.in(col, db.tables[table].map(r => r[col]).filter(v => {
+        const t = parseDbTimestamp(v)
+        return !!t && ok(t.getTime(), new Date(bound).getTime())
+      }))
+    b.gte = keep((v, bound) => v >= bound)
+    b.lt = keep((v, bound) => v < bound)
+    return b
+  },
+})
+
 const run = (at?: string) => {
   if (at) clock = at
   return runPlanExpiry({
-    supabase: db.client as SupabaseClient,
+    supabase: withDateFilters(db.client) as unknown as SupabaseClient,
     resolveIdentity: async id => ({ confirmed: true, email: `${id}@example.com` }),
     isSuppressed: async () => false,
     renewedByCard: async () => new Set(),
     sendMail,
     now: () => new Date(clock).getTime(),
+    holdProEmail: false,
     ...extra,
   })
 }
@@ -71,6 +89,55 @@ describe('runPlanExpiry: когда и сколько раз', () => {
     extra.renewedByCard = async () => { db.tables.profiles[0].plan_expires_at = '2027-02-13T07:56:00'; return new Set() }
     expect(await run(DAY3)).toMatchObject({ skippedRenewed: 1, emails: 0, bells: 0 })
     expect(sendMail).not.toHaveBeenCalled()
+  })
+})
+
+// Крон Vercel Hobby срабатывает в любую минуту часа 05:00-05:59 UTC (10:00-10:59 Алматы).
+describe('runPlanExpiry: два напоминания при любом времени окончания', () => {
+  const EVE = 'Базовый тариф заканчивается завтра, 14 января', TODAY = 'Базовый тариф заканчивается сегодня'
+  for (const minute of ['00', '59']) for (const [almaty, endsUtc, day, last] of [
+    ['00:30', '2027-01-13T19:30:00', '13', EVE],
+    ['08:30', '2027-01-14T03:30:00', '13', EVE],
+    ['10:30', '2027-01-14T05:30:00', '13', EVE],
+    ['11:00', '2027-01-14T06:00:00', '14', TODAY],
+    ['23:30', '2027-01-14T18:30:00', '14', TODAY],
+  ]) {
+    it(`кончается 14 января в ${almaty}, крон в 05:${minute} UTC`, async () => {
+      setup(owner('u1', { plan_expires_at: endsUtc }))
+      const log: string[] = []
+      for (const d of ['09', '10', '11', '12', '13', '14', '15']) {
+        sendMail.mockClear()
+        await run(`2027-01-${d}T05:${minute}:00Z`)
+        log.push(...sendMail.mock.calls.map(c => `${d}: ${c[0].subject}`))
+      }
+      expect(log).toEqual(['11: Базовый тариф заканчивается 14 января', `${day}: ${last}`])
+      expect(bells()).toHaveLength(2)
+    })
+  }
+  it('первый прогон только накануне раннего окончания: одно письмо, про завтра', async () => {
+    setup(owner('u1', { plan_expires_at: '2027-01-14T03:30:00' }))
+    await run(DAY1)
+    await run(DAY1)
+    expect(mails()).toEqual([`u1@example.com: ${EVE}`])
+  })
+  it('после письма накануне ручной запуск в день окончания второго не даёт', async () => {
+    setup(owner('u1', { plan_expires_at: '2027-01-14T03:30:00' }))
+    await run(DAY1)
+    await run('2027-01-13T19:10:00Z')
+    expect(mails()).toHaveLength(1)
+    expect(bells()).toHaveLength(1)
+  })
+})
+
+describe('runPlanExpiry: письмо для Про ждёт решения основателя', () => {
+  it('по умолчанию у Про только колокольчик, Базовому письмо уходит; после решения письмо уходит и Про', async () => {
+    setup(owner('pro', { plan: 'pro' }), owner('basic'))
+    extra.holdProEmail = undefined
+    expect(await run(DAY3)).toMatchObject({ emails: 1, emailHeld: 1, emailSkipped: 0, bells: 2, failed: 0 })
+    expect(mails()).toEqual(['basic@example.com: Базовый тариф заканчивается 14 января'])
+    extra.holdProEmail = false
+    expect(await run(DAY2)).toMatchObject({ emails: 1, emailHeld: 0, bells: 0 })
+    expect(mails()[1]).toBe('pro@example.com: Тариф Про заканчивается 14 января')
   })
 })
 
