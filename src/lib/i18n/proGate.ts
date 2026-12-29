@@ -85,9 +85,9 @@ export const proGateCtaDict: Record<Lang, ProGateCtaDict> = {
   },
   kk: {
     title: 'Про тарифінде қолжетімді', cta: 'Тарифтерге өту', priceLine: (p) => `Про: айына ${p}`,
-    // lapsedTitle и lapsedText на kk не вычитаны (№ 43); lapsedCta взят со стены Kaspi Bot.
+    // lapsedCta взят со стены Kaspi Bot.
     lapsedTitle: 'Про тарифін ұзартыңыз', lapsedCta: 'Проны ұзарту',
-    lapsedText: 'Про тарифі аяқталды. Ұзартқаннан кейін бұл мүмкіндік қайта ашылады.',
+    lapsedText: 'Про тарифі аяқталды. Ұзартқаннан кейін функция қайта ашылады.',
   },
   en: {
     title: 'Available on the Pro plan', cta: 'View plans', priceLine: (p) => `Pro: ${p} per month`,
@@ -115,7 +115,6 @@ export const lapsedNoticeDict: Record<Lang, LapsedNoticeDict> = {
   },
   kk: {
     pro: (d) => `Про тарифі ${d} аяқталды`, basic: (d) => `Базалық тариф ${d} аяқталды`, cta: 'Ұзарту',
-    // basicBy* на kk не вычитаны (№ 43).
     basicByBonus: (d) => `Қазір Базалық тариф бонус бойынша ${d} дейін ашық.`,
     basicByTrial: (d) => `Қазір Базалық тариф сынақ мерзімінде ${d} дейін ашық.`,
   },

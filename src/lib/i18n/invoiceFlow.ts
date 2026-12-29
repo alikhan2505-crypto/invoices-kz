@@ -604,7 +604,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
       : left === 0 ? `Осы айдағы ${limit} тегін шот таусылды`
       : `Осы айда ${limit} шоттан ${left} шот қалды`,
     freePlanUpsell: 'Көбірек шот — Базалық немесе Про тарифінде',
-    freeLimitReachedHint: (date: string) => `Тегін шоттар ${date} күні қайта ашылады. Шотты қазір жасау үшін Базалық немесе Про тарифін таңдаңыз.`, // kk не вычитан (№ 43)
+    freeLimitReachedHint: (date: string) => `Тегін шоттар ${date} күні қайта пайда болады. Қазір шот жасау үшін Базалық немесе Про тарифін таңдаңыз.`,
     ratesButton: 'Тарифтер',
     trialPlanTitle: '🎉 Сынақ мерзімі',
     trialDaysLeftLabel: (days: number, invoicesLeft: number) => `${days} күн қалды · ${invoicesLeft} шот қалды`,
@@ -632,9 +632,8 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     knpPlaceholder: 'Кодты таңдаңыз',
     knpHintServices: 'Кодты тексеріңіз: 890 коды қызмет басқа кодтардың ешқайсысына сәйкес келмеген жағдайда қолданылады. Бухгалтерлік, консультациялық және дизайн қызметтері — 859, IT қызметтері — 851, құрылыс қызметтері — 821.',
     knpHintMixed: 'Шотта тауарлар да, қызметтер де бар: кодты өзіңіз таңдаңыз.',
-    // kk не вычитан (№ 43)
-    knpHintStoredUnlisted: (code: string) => `Шотта ${code} коды көрсетілген, ол шоттарға арналған кодтар тізімінде жоқ. Тиісті кодты таңдаңыз. Ол сақтағаннан кейін шотқа жазылады.`,
-    knpHintStoredMissing: (printed: string) => `Шотта код көрсетілмеген, құжатта ${printed} коды басылады. Тиісті кодты таңдаңыз. Ол сақтағаннан кейін шотқа жазылады.`,
+    knpHintStoredUnlisted: (code: string) => `Шотта ${code} коды көрсетілген, бірақ ол шоттарға арналған кодтар тізімінде жоқ. Тиісті кодты таңдаңыз. Ол сақталғаннан кейін шотқа түседі.`,
+    knpHintStoredMissing: (printed: string) => `Шотта код көрсетілмеген, құжатта ${printed} коды басылады. Тиісті кодты таңдаңыз. Ол сақталғаннан кейін шотқа түседі.`,
     knpChooseAlert: 'Төлем мақсатының кодын (ТМК) таңдаңыз: шотта тауарлар да, қызметтер де бар.',
     addressLabelDashboard: 'Мекенжай (міндетті емес)',
     buyerPhonePlaceholderDashboard: '+7 776 355 5177',
@@ -647,7 +646,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     draftRestoredNotice: 'Аяқталмаған шот жалғасуда — клиент деректері мен позициялар қалпына келтірілді.',
     draftRestoredClearButton: 'Тазалау',
     signInAlert: 'Жүйеге кіріңіз',
-    noConnectionAlert: 'Сервермен байланыс жоқ. Шот жасалмады. Интернетті тексеріп, қайталап көріңіз.', // kk не вычитан (№ 43)
+    noConnectionAlert: 'Сервермен байланыс жоқ. Шот жасалмады. Интернетті тексеріп, қайталап көріңіз.',
     bankDetailsNeededConfirm: 'Банк деректемелері толтырылмаған — олар PDF үшін қажет. Қазір толтырасыз ба?',
     enterClientBinAlert: 'Клиенттің БСН/ЖСН нөмірін енгізіңіз',
     clientBinMalformedAlert: 'Клиенттің БСН/ЖСН — дәл 12 цифр. Нөмірді тексеріңіз',
@@ -717,7 +716,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     unavailableLabel: 'Қолжетімсіз',
     noServicesInInvoiceLabel: 'Шотта қызметтер жоқ',
     noProductsInInvoiceLabel: 'Шотта тауарлар жоқ',
-    savedToArchiveLabel: (count: number) => `${count} құжат мұрағатта сақталған`, // kk не вычитан (№ 43)
+    savedToArchiveLabel: (count: number) => `${count} құжат мұрағатта сақталған`,
     kpValidUntilPrompt: 'Қолданылу мерзімі:',
     avrContractNumberPrompt: 'Шарт нөмірі (міндетті емес):',
     avrContractDatePrompt: 'Шарт күні:',
@@ -749,7 +748,7 @@ export const invoiceFlowDict: Record<'ru' | 'kk' | 'en', InvoiceFlowContent> = {
     pdfSignUpgradeMessage: 'Қолтаңбасы бар PDF Базалық тарифінен бастап қолжетімді',
     ecpSectionLabel: 'Электрондық қолтаңба (ЭЦҚ)',
     ecpProUpgradeMessage: 'Құжаттарға ЭЦҚ қою Про тарифінде қолжетімді',
-    ecpLapsedText: 'Про тарифі аяқталды. Ұзартқаннан кейін құжаттарға қайтадан ЭЦҚ қоя аласыз.', // kk не вычитан (№ 43)
+    ecpLapsedText: 'Про тарифі аяқталды. Ұзартқаннан кейін құжаттарға қайтадан ЭЦҚ қоя аласыз.',
     linkCopiedMessage: (link: string) => `Сілтеме көшірілді: ${link}`,
     tokenNotFoundAlert: 'Қате: токен табылмады',
     enterEmailAddressAlert: 'Email мекенжайын енгізіңіз',
