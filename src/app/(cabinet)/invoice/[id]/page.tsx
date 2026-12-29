@@ -6,7 +6,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
 import { generateInvoicePDF } from '@/lib/generatePDF'
 import { formatDateTime, formatDate, formatDateSafe } from '@/lib/date'
-import { invoiceNoteText } from '@/lib/invoiceNote'
+import { invoiceNoteText, withoutDueNote } from '@/lib/invoiceNote'
 import { generateKP } from '@/lib/generateKP'
 import KpLangPicker, { useKpDocLang } from '@/components/KpLangPicker'
 import { generateAVR } from '@/lib/generateAVR'
@@ -471,7 +471,8 @@ export default function InvoicePage() {
       status: 'draft', client_name: invoice.client_name, client_bin: invoice.client_bin,
       client_email: invoice.client_email, client_phone: invoice.client_phone,
       client_address: invoice.client_address, services: invoice.services,
-      note: invoice.note, contract_number: invoice.contract_number,
+      // Срока у копии нет: нашу фразу со сроком оригинала не переносим, свой текст продавца остаётся.
+      note: withoutDueNote(invoice.note) || null, contract_number: invoice.contract_number,
       contract_date: invoice.contract_date, created_at: new Date().toISOString(),
       // КНП и режим НДС копии такие же, как у исходного; у старого счёта режим берётся из профиля.
       // Копия это новый счёт: 849/119 и пустой код заменяются кодом по позициям (решение 28.12).
@@ -1213,7 +1214,8 @@ export default function InvoicePage() {
                 date: formatDate(invoice.created_at), valid_until: validUntil,
                 client_name: invoice.client_name, client_bin: invoice.client_bin,
                 total: Number(invoice.amount), services: invoice.services,
-                note: invoice.note, vat_type: resolveInvoiceVatType(invoice, profile),
+                // В архив: на языке КП, выбранном в прошлый раз (окно с выбором языка откроется ниже).
+                note: invoiceNoteText(invoice, kpLangRef.current) || null, vat_type: resolveInvoiceVatType(invoice, profile),
               })
               setKpCount(prev => prev + 1)
               // Окно открывается ВНУТРИ callback модала — прямой клик пользователя
@@ -1224,7 +1226,7 @@ export default function InvoicePage() {
                   number: kpNumber, date: formatDate(invoice.created_at), validUntil,
                   clientName: invoice.client_name || '', clientBin: invoice.client_bin || '',
                   services: invoice.services || [], total: Number(invoice.amount),
-                  note: invoice.note || '', vatType: resolveInvoiceVatType(invoice, profile),
+                  note: invoiceNoteText(invoice, kpLangRef.current), vatType: resolveInvoiceVatType(invoice, profile),
                   lang: kpLangRef.current,
                   profile: buildProfile(withSign),
                   bank: bank ? { bank_name: bank.bank_name, iik: bank.iik, bik: bank.bik, kbe: bank.kbe } : undefined,

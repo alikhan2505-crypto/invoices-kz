@@ -59,6 +59,8 @@ vi.mock('@/lib/supabase', () => {
 
 import CreateInvoice from './page'
 import { cacheSet } from '@/lib/cache'
+import { formatDate } from '@/lib/date'
+import { saveInvoiceDraft, type InvoiceDraft } from '@/lib/invoiceDraft'
 
 const PRO = { id: 'u1', plan: 'pro', plan_expires_at: '2099-01-01T00:00:00', company_name: 'ТОО', bin_iin: '123456789012', signature_url: 'x' }
 const FREE = { ...PRO, plan: 'free', plan_expires_at: null, created_at: '2026-01-01T00:00:00' }
@@ -260,6 +262,73 @@ describe('Реквизиты проверяем по ответу сервера
     h.profileReplies = [failed]
     await open()
     expect(host.textContent).not.toContain('Бесплатный тариф')
+  })
+})
+
+describe('Срок оплаты стёрли: фразы со старой датой в примечании нет', () => {
+  const issue = async () => { await click(submit()); await tick(); return invoices().at(-1)!.row }
+  const due = () => host.querySelector<HTMLInputElement>('#create-due-date')!
+  const phrase = (iso: string) => `Принимается оплата до ${formatDate(iso)}`
+  const DRAFT: InvoiceDraft = {
+    clientName: 'ТОО «Клиент»', clientBin: '123456789012', clientEmail: '', clientAddress: '', clientPhone: '',
+    contractNumber: '', contractDate: '', noContract: false, dueDate: '', clientKnp: '890',
+    note: 'Принимается оплата до 20 авг. 2026 г.', services: [{ name: 'Услуга', qty: 1, price: 1000, unit: 'шт', code: '', type: 'service' }],
+  }
+  it.each([['без стандартного примечания', undefined, null], ['со стандартным примечанием', 'Без НДС', 'Без НДС']])('%s', async (_n, standard, note) => {
+    h.profile = { ...PRO, default_note: standard }
+    await open()
+    await fill()
+    expect(body()).toContain('Принимается оплата до')
+    await type(due(), '')
+    expect(body()).not.toContain('Принимается оплата до')
+    const row = await issue()
+    expect([row.due_date, row.note]).toEqual([null, note])
+  })
+  it('срок вернули: фраза снова с ним', async () => {
+    await open()
+    await fill()
+    await type(due(), '')
+    await type(due(), '2027-03-05')
+    expect(await issue()).toMatchObject({ due_date: '2027-03-05', note: phrase('2027-03-05') })
+  })
+  it('черновик без срока со старой фразой: примечание по сроку в форме', async () => {
+    saveInvoiceDraft('u1', DRAFT)
+    // Как в жизни: срок по умолчанию уже на экране, черновик приходит следующим ответом сервера.
+    h.hangBanks = true
+    await open()
+    h.hangBanks = false
+    await act(async () => { h.release.forEach(f => f()) })
+    await tick()
+    expect(body()).toContain('Продолжаем незаконченный счёт')
+    const row = await issue()
+    expect(row.due_date).toMatch(/^\d{4}-/)
+    expect(row.note).toBe(phrase(row.due_date))
+  })
+  it('черновик со своим сроком: срок и фраза из него', async () => {
+    saveInvoiceDraft('u1', { ...DRAFT, dueDate: '2027-03-05', note: phrase('2027-03-05') })
+    await open()
+    expect(await issue()).toMatchObject({ due_date: '2027-03-05', note: phrase('2027-03-05') })
+  })
+  it('черновик очистили: примечание по новому сроку, а не пустое', async () => {
+    saveInvoiceDraft('u1', DRAFT)
+    await open()
+    await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Очистить')!)
+    await tick()
+    await fill()
+    const row = await issue()
+    expect(row.note).toBe(phrase(row.due_date))
+  })
+  it('«Создать ещё» после стёртого срока: срок и фраза снова по умолчанию', async () => {
+    await open()
+    await fill()
+    await type(due(), '')
+    await issue()
+    await click([...document.querySelectorAll('button')].find(b => /Создать ещё/.test(b.textContent ?? ''))!)
+    await tick()
+    await fill()
+    const row = await issue()
+    expect(row.due_date).toMatch(/^\d{4}-/)
+    expect(row.note).toBe(phrase(row.due_date))
   })
 })
 

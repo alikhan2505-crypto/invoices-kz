@@ -41,6 +41,24 @@ export function invoiceNoteText(
   if (!own) return due
   if (!AUTO_DUE_NOTE.test(own)) return `${due}\n${own}`
   // Одна точка после фразы своим текстом не считается.
-  if (/^[\s.]*$/.test(own.replace(AUTO_DUE_NOTE, ''))) return due
+  if (!withoutDueNote(own)) return due
   return own.replace(AUTO_DUE_NOTE, () => due)
+}
+
+/**
+ * Примечание без нашей фразы: для счёта, у которого срока больше нет (копия, стёртый срок). Знаки и пустые
+ * строки вокруг фразы уходят вместе с ней, свой текст остаётся целиком. Фразы нет: строка возвращается как есть.
+ */
+export function withoutDueNote(note: unknown): string {
+  let text = typeof note === 'string' ? note : ''
+  for (let m = AUTO_DUE_NOTE.exec(text); m; m = AUTO_DUE_NOTE.exec(text)) {
+    const before = text.slice(0, m.index)
+    const after = text.slice(m.index + m[0].length)
+    const head = before.replace(/[\s,;:—–-]+$/, '').trimStart()
+    // Тире сразу после фразы это связка, а тире с новой строки это пункт списка, его не трогаем.
+    const tail = after.replace(/^[^\S\r\n]*(?:[.,;:!]|[—–-](?=\s))*/, '').trim()
+    const newLine = /[\r\n]\s*$/.test(before) || /^[^\S\r\n]*[.,;:!]*[^\S\r\n]*[\r\n]/.test(after)
+    text = head && tail ? head + (newLine ? '\n' : ' ') + tail : head || tail
+  }
+  return text.trim() ? text : ''
 }

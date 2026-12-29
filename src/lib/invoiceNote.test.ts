@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatDate } from './date'
 import { invoiceFlowDict } from './i18n/invoiceFlow'
-import { invoiceNoteText } from './invoiceNote'
+import { invoiceNoteText, withoutDueNote } from './invoiceNote'
 
 const DUE = '2027-01-10'
 const NBSP = '\u00a0'
@@ -73,6 +73,34 @@ describe('invoiceNoteText: есть свой текст', () => {
   it('повторный вызов ничего не добавляет', () => {
     const once = invoiceNoteText({ note: 'Без НДС', due_date: DUE })
     expect(invoiceNoteText({ note: once, due_date: DUE })).toBe(once)
+  })
+})
+
+describe('withoutDueNote: срока больше нет, наша фраза уходит', () => {
+  const P = 'Принимается оплата до 20 авг. 2026 г.'
+  it.each([
+    [P, ''], [` ${P}. \n`, ''], ['Төлем 20 там. 2026 ж. дейін қабылданады', ''], ['Payment accepted until 20 Aug 2026.', ''],
+    [null, ''], ['', ''], [' \n ', ''],
+  ])('только фраза или пусто: %j', (note, left) => { expect(withoutDueNote(note)).toBe(left) })
+
+  it.each([
+    [`${P} QA`, 'QA'],
+    [`${P}\nДоставка 3 дня\nБез НДС`, 'Доставка 3 дня\nБез НДС'],
+    [`${P}\r\n\r\nДоставка`, 'Доставка'],
+    [`${P}, доставка 3 дня`, 'доставка 3 дня'],
+    ['Payment accepted until 20 Aug 2026. No VAT', 'No VAT'],
+    [`${P} — доставка`, 'доставка'],
+    [`${P}\n- бумага\n- ручки`, '- бумага\n- ручки'],
+    [`${P} -10% скидка`, '-10% скидка'],
+    [`Без НДС. ${P}`, 'Без НДС.'],
+    [`Без НДС, ${P}`, 'Без НДС'],
+    [`Без НДС. ${P} Доставка`, 'Без НДС. Доставка'],
+    [`Без НДС\n\n${P}\n\nДоставка`, 'Без НДС\nДоставка'],
+    [`${P}\nТөлем 20 там. 2026 ж. дейін қабылданады\nQA`, 'QA'],
+  ])('свой текст цел, без пустых строк и висящих знаков: %j', (note, left) => { expect(withoutDueNote(note)).toBe(left) })
+
+  it('нашей фразы нет: текст не трогаем совсем', () => {
+    for (const own of ['Оплата в течение 3х дней', ' Без НДС.\n\nДоставка ', 'Принимается оплата до конца месяца']) expect(withoutDueNote(own)).toBe(own)
   })
 })
 
