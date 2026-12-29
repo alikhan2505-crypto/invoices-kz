@@ -8,6 +8,7 @@ import SiteNav from '@/components/SiteNav'
 import AiAgentProUpsell from '@/components/aiAgent/AiAgentProUpsell'
 import DesktopShell from '@/components/DesktopShell'
 import { getActivePlan } from '@/lib/plan'
+import { localizeDate } from '@/lib/date'
 import { useLanguage } from '@/components/LanguageProvider'
 import { aiAgentDict, type AiAgentDict } from '@/lib/i18n/aiAgent'
 import BrandLoader from '@/components/BrandLoader'
@@ -291,7 +292,7 @@ export default function AiAgentsList() {
                       <div className="text-xs font-semibold mt-2 mb-1" style={{ color: 'var(--nav-accent)' }}>{s.continueSetup} →</div>
                     )}
                     <div className="text-[11px]" style={{ color: 'var(--nav-text-muted)' }}>
-                      {t.createdOn(new Date(agent.createdAt).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'kk' ? 'kk-KZ' : 'ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }))}
+                      {t.createdOn(localizeDate(new Date(agent.createdAt), lang === 'en' ? 'en-GB' : lang === 'kk' ? 'kk-KZ' : 'ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }))}
                     </div>
                   </Link>
                   <button

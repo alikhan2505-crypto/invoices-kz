@@ -2,6 +2,7 @@
 import type { Ref } from 'react'
 import type { AiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
 import type { Lang } from '@/lib/i18n/aiAgent'
+import { localizeDate } from '@/lib/date'
 import type { DraftOffer } from './salonIntent'
 import { PRIMARY_BTN, PRIMARY_STYLE, SECONDARY_BTN } from './wizardUi'
 
@@ -14,7 +15,7 @@ const LOCALES: Record<Lang, string> = { ru: 'ru-RU', kk: 'kk-KZ', en: 'en-US' }
 function createdLabel(iso: string | undefined, lang: Lang): string | null {
   const d = iso ? new Date(iso) : null
   if (!d || Number.isNaN(d.getTime())) return null
-  return d.toLocaleString(LOCALES[lang], { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+  return localizeDate(d, LOCALES[lang], { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 }
 
 export default function ResumeDraft({ s, lang, headingRef, drafts, onResume, onNew }: {

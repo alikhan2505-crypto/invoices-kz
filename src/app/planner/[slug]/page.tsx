@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation'
 import QRCode from 'qrcode'
 import type { AnalyticsSummary } from '@/lib/planner/analytics'
 import { serviceKey } from '@/lib/salonCrm/price'
+import { localizeDate } from '@/lib/date'
 import { supabase } from '@/lib/supabase'
 import {
   buildDayColumns, defaultBookingTime, mastersForService, plannerPhoneInput, manualBookingPhone, type SalonRoster,
@@ -428,14 +429,14 @@ function localeFor(lang: Lang) {
   return lang === 'kk' ? 'kk-KZ' : 'ru-KZ'
 }
 function fmtDateTime(iso: string, lang: Lang) {
-  return new Date(iso).toLocaleString(localeFor(lang), { timeZone: 'Asia/Almaty', dateStyle: 'medium', timeStyle: 'short' })
+  return localizeDate(new Date(iso), localeFor(lang), { timeZone: 'Asia/Almaty', dateStyle: 'medium', timeStyle: 'short' })
 }
 function fmtDay(iso: string, lang: Lang) {
-  const s = new Date(iso).toLocaleDateString(localeFor(lang), { timeZone: 'Asia/Almaty', weekday: 'long', day: 'numeric', month: 'long' })
+  const s = localizeDate(new Date(iso), localeFor(lang), { timeZone: 'Asia/Almaty', weekday: 'long', day: 'numeric', month: 'long' })
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 function fmtTime(iso: string, lang: Lang) {
-  return new Date(iso).toLocaleTimeString(localeFor(lang), { timeZone: 'Asia/Almaty', hour: '2-digit', minute: '2-digit' })
+  return localizeDate(new Date(iso), localeFor(lang), { timeZone: 'Asia/Almaty', hour: '2-digit', minute: '2-digit' })
 }
 // Group key in Almaty local time (fixed +05:00, same convention as the
 // rest of this feature) -- a plain shift-then-slice, not a tz library.
@@ -574,7 +575,7 @@ function MiniCalendar({ lang, selectedKey, onSelect, byDay, todayKey }: {
   const [viewYear, setViewYear] = useState(initial.getFullYear())
   const [viewMonth, setViewMonth] = useState(initial.getMonth())
 
-  const monthLabel = new Date(viewYear, viewMonth, 1).toLocaleDateString(localeFor(lang), { month: 'long', year: 'numeric' })
+  const monthLabel = localizeDate(new Date(viewYear, viewMonth, 1), localeFor(lang), { month: 'long', year: 'numeric' })
   const firstOfMonth = new Date(viewYear, viewMonth, 1)
   const startOffset = (firstOfMonth.getDay() + 6) % 7 // Monday-first
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate()
@@ -774,7 +775,7 @@ function AnalyticsPanel({ summary, lang }: { summary: AnalyticsSummary; lang: La
           {summary.weekly.map(w => (
             <div key={w.weekStart} className="flex items-center gap-2.5">
               <div className="w-20 shrink-0 text-xs plnr-text-3">
-                {new Date(`${w.weekStart}T00:00:00+05:00`).toLocaleDateString(localeFor(lang), { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short' })}
+                {localizeDate(new Date(`${w.weekStart}T00:00:00+05:00`), localeFor(lang), { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short' })}
               </div>
               <div className="flex-1 plnr-card-2 rounded h-5 overflow-hidden">
                 <div className="h-full plnr-accent" style={{ width: `${Math.max(6, (w.total / maxWeekly) * 100)}%` }} />
