@@ -8,7 +8,7 @@ import type { ToolLang } from '@/lib/tools-i18n'
 // отсюда. В sitemap.ts при этом поднять дату toolsIndex. Ставить published: true после того,
 // как на YouTube загружены субтитры ru, kk и en. Ролик с published: false не виден нигде.
 
-export const STORIES_CHANNEL_URL = 'https://www.youtube.com/@WhoSignedThisHQ'
+export const STORIES_CHANNEL_URL = 'https://www.youtube.com/@DottedLineDisasters'
 
 type Localized = Record<ToolLang, string>
 
@@ -37,9 +37,9 @@ export const storiesSection: { title: Localized; text: Localized; channel: Local
     en: 'Short documentaries about how one signature changed a company’s fate.',
   },
   channel: {
-    ru: 'Канал Who Signed This? на YouTube',
-    kk: 'YouTube-тағы Who Signed This? арнасы',
-    en: 'Who Signed This? on YouTube',
+    ru: 'Канал Dotted Line Disasters на YouTube',
+    kk: 'YouTube-тағы Dotted Line Disasters арнасы',
+    en: 'Dotted Line Disasters on YouTube',
   },
 }
 
