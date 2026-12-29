@@ -4,6 +4,8 @@ import KkReviewNotice from '@/components/KkReviewNotice'
 import ToolLangSwitch from './ToolLangSwitch'
 import { guidesIndexPath, isToolLocalized, toolLinkPath, toolsIndexPath, type ToolLang } from './index'
 import { toolsIndexDict, toolsIndexJsonLd } from './toolsIndex'
+import StoriesBlock from './StoriesBlock'
+import { STORIES_CHANNEL_URL, storiesSection, storyItems } from '@/lib/stories'
 
 const INDEX_HREFS: Readonly<Record<ToolLang, string>> = {
   ru: toolsIndexPath('ru'),
@@ -16,12 +18,13 @@ const INDEX_HREFS: Readonly<Record<ToolLang, string>> = {
 // инструмента, а если её пока нет — на русскую с пометкой «орысша»/«in Russian».
 export default function ToolsIndexView({ lang }: { lang: ToolLang }) {
   const t = toolsIndexDict[lang]
+  const stories = storyItems(lang)
   return (
     <div className="min-h-screen" style={{ background: 'var(--nav-bg)' }}>
       {/* Строка из своего словаря, '<' уже экранирован в toolsIndexJsonLd. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: toolsIndexJsonLd(lang) }} />
       <div className="max-w-3xl mx-auto p-4 lg:p-6">
-        <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <BrandWordmark height={15} />
           <ToolLangSwitch lang={lang} hrefs={INDEX_HREFS} />
         </div>
@@ -70,6 +73,17 @@ export default function ToolsIndexView({ lang }: { lang: ToolLang }) {
             </div>
           </section>
         ))}
+
+        {/* «Финансовые истории»: видео, а не инструмент, поэтому после всех групп. key: у другого языка свой плеер. */}
+        {stories.length > 0 && (
+          <StoriesBlock
+            key={lang}
+            title={storiesSection.title[lang]}
+            text={storiesSection.text[lang]}
+            channel={{ label: storiesSection.channel[lang], href: STORIES_CHANNEL_URL }}
+            items={stories}
+          />
+        )}
 
         <div className="mt-2">
           <Link href={guidesIndexPath(lang)} className="text-sm font-semibold" style={{ color: 'var(--nav-accent)' }}>

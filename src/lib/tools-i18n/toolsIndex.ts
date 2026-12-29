@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { storyVideoObjects } from '@/lib/stories'
 import {
   SITE_ORIGIN, TOOL_CHROME, TOOL_LANGS, TOOL_LOCALE, TOOL_OG_LOCALE,
   toolLinkPath, toolTitle, toolsIndexAlternates, toolsIndexUrl,
@@ -181,7 +182,7 @@ export function toolsIndexMetadata(lang: ToolLang): Metadata {
   }
 }
 
-/** schema.org CollectionPage + ItemList + BreadcrumbList; '<' экранирован. */
+/** schema.org CollectionPage + ItemList + BreadcrumbList + VideoObject роликов; '<' экранирован. */
 export function toolsIndexJsonLd(lang: ToolLang): string {
   const d = toolsIndexDict[lang]
   const url = toolsIndexUrl(lang)
@@ -214,6 +215,8 @@ export function toolsIndexJsonLd(lang: ToolLang): string {
           { '@type': 'ListItem', position: 2, name: chrome.breadcrumbTools, item: url },
         ],
       },
+      // Блок «Финансовые истории» внизу страницы.
+      ...storyVideoObjects(lang),
     ],
   }
   return JSON.stringify(data).replace(/</g, '\\u003c')

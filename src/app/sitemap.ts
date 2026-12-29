@@ -19,7 +19,7 @@ const LASTMOD = {
   cashierApi: '2026-10-17',
   productLandings: '2026-10-22', // kaspi./agent./salon. (lp/[key], landings.ts)
   tools: '2026-10-24', // + /tools/zarplata (ru, kk, en)
-  toolsIndex: '2026-10-24', // карточка zarplata
+  toolsIndex: '2026-12-29', // блок «Финансовые истории» с видео
   guidesIndex: '2026-10-25', // на странице появились карточки гайдов про накладную З-2 и проверку компании по БИН
   guides: '2026-10-22',
   privacy: '2026-10-13',

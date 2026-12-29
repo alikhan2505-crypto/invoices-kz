@@ -42,7 +42,8 @@ describe('sitemap', () => {
   })
 
   it('lastModified — реальная дата YYYY-MM-DD, не «сейчас» и не из будущего', () => {
-    const today = new Date().toISOString().slice(0, 10)
+    // Даты правок пишутся по календарю Алматы (UTC+5): ночью в UTC ещё вчерашний день.
+    const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10)
     for (const e of entries) {
       expect(typeof e.lastModified, e.url).toBe('string')
       const d = e.lastModified as string
