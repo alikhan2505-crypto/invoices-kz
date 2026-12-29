@@ -58,7 +58,7 @@ function serve() {
     const url = String(input)
     if (srv.offline) throw new TypeError('Failed to fetch')
     if (url.startsWith('/api/ai-agent/wallet')) return json(200, { balance: 0 })
-    if (url === '/api/ai-agent/agents') return json(200, { wizard: true, agents: [{ id: 'a1', name: srv.agent.name, isDraft: true, template: null }] })
+    if (url === '/api/ai-agent/agents') return json(200, { wizard: true, agents: [{ id: 'a1', name: srv.agent.name, isDraft: true, template: srv.agent.template === 'services' ? 'services' : null }] })
     if (url === '/api/ai-agent/settings' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body))
       srv.posts.push(body)
@@ -159,6 +159,43 @@ describe('P2-3: набранное на шаге 2 без «Дальше»', () 
     await type(s.descLabel, LONG)
     await click(button(s.next))
     expect(step()).toBe('3')
+  })
+})
+
+describe('№ 38: на шаге 2 видно шаблон, «Изменить» ведёт к карточкам', () => {
+  it('набранное без «Дальше» переживает «Изменить» и выбор другой карточки', async () => {
+    await open('?agent=a1&step=2')
+    await type(s.addressLabel, 'Абая 1')
+    await type(s.descLabel, LONG)
+    await click(button(s.templateChange))
+    expect(step()).toBe('1')
+    expect(document.activeElement?.textContent).toBe(s.businessTitle)
+    expect(document.querySelector('[data-template="other"]')!.getAttribute('aria-pressed')).toBe('true')
+    expect(srv.posts).toHaveLength(0)
+    await click(document.querySelector('[data-template="services"]'))
+    expect(step()).toBe('2')
+    expect(pageText()).toContain(`${s.templateLabel}: ${s.templates.services.title}`)
+    expect(field(s.addressLabel).value).toBe('Абая 1')
+    expect(field(s.descLabel).value).toBe(LONG)
+  })
+  it('ссылка с /salon сразу открывает шаг 2: шаблон назван, путь к карточкам есть', async () => {
+    srv.agent.template = 'services'
+    await open('?template=salon')
+    expect(step()).toBe('2')
+    expect(pageText()).toContain(s.noSalonTitle)
+    expect(pageText()).toContain(`${s.templateLabel}: ${s.templates.salon.title}`)
+    await click(button(s.templateChange))
+    expect(step()).toBe('1')
+    expect(document.querySelectorAll('[data-template]')).toHaveLength(4)
+  })
+  it('шаблон неизвестен: «Другое» за человека не выдумываем', async () => {
+    srv.agent.template = null
+    await open('?agent=a1&step=2')
+    expect(field(s.descLabel)).toBeTruthy()
+    expect(button(s.templateChange)).toBeNull()
+  })
+  it('карточка «Услуги» называет примеры', () => {
+    expect(s.templates.services.text).toBe('СТО, ремонт, клининг и другие услуги. Рассказывает об услугах и собирает заявки: имя, телефон и задачу клиента.')
   })
 })
 

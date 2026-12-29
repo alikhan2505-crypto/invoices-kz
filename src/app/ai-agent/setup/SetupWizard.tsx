@@ -791,7 +791,7 @@ export default function SetupWizard() {
               {step === 2 && agent && (
                 <>
                   <AboutStep
-                    s={s} tf={tf} headingRef={headingRef} template={template ?? 'other'}
+                    s={s} tf={tf} headingRef={headingRef} template={template}
                     form={form} onChange={patch => setAbout(prev => ({ ...prev, form: { ...prev.form, ...patch } }))}
                     linkedSalon={linkedSalon} askPlanner={askPlanner} onSkipPlanner={() => setSkipPlanner(true)}
                     link={plannerOffer ? { busy: picking !== null, error: failText(createError, s.linkSalonError), onLink: () => chooseTemplate('salon') } : null}

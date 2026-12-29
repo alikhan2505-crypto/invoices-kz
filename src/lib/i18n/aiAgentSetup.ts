@@ -41,6 +41,8 @@ export interface AiAgentSetupDict {
   // шаг 2 «О вас»
   aboutTitle: string
   aboutText: string
+  templateLabel: string
+  templateChange: string
   nameLabel: string
   nameNeeded: string
   phoneLabel: string
@@ -166,7 +168,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templates: {
       salon: { title: 'Салон красоты', text: 'Отвечает про услуги и готовит записи в планировщик. Вы их подтверждаете.' },
       shop: { title: 'Магазин', text: 'Отвечает про товары и собирает заявки: имя, телефон и город.' },
-      services: { title: 'Услуги', text: 'Рассказывает об услугах и собирает заявки: имя, телефон и задачу клиента.' },
+      services: { title: 'Услуги', text: 'СТО, ремонт, клининг и другие услуги. Рассказывает об услугах и собирает заявки: имя, телефон и задачу клиента.' },
       other: { title: 'Другое', text: 'Отвечает на частые вопросы о вашем деле.' },
     },
     templateSelected: 'Выбрано',
@@ -181,6 +183,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
 
     aboutTitle: 'Расскажите о себе',
     aboutText: 'Агент расскажет это клиентам. Проверьте поля и нажмите «Дальше».',
+    templateLabel: 'Шаблон',
+    templateChange: 'Изменить',
     nameLabel: 'Название',
     nameNeeded: 'Впишите название, без него нельзя пойти дальше',
     phoneLabel: 'Телефон для клиентов',
@@ -306,7 +310,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templates: {
       salon: { title: 'Сұлулық салоны', text: 'Қызметтер туралы жауап береді және жоспарлағышта жазылу өтінімдерін жасайды. Оларды сіз растайсыз.' },
       shop: { title: 'Дүкен', text: 'Тауарлар туралы жауап береді және өтінім беру үшін клиенттің атын, телефон нөмірін және қаласын сұрайды.' },
-      services: { title: 'Қызмет көрсету', text: 'Қызметтер туралы ақпарат береді және өтінім беру үшін клиенттің атын, телефон нөмірін және қандай қызмет қажет екенін сұрайды.' },
+      services: { title: 'Қызмет көрсету', text: 'Автосервис, жөндеу, тазалау және басқа қызметтер. Қызметтер туралы ақпарат береді және өтінім беру үшін клиенттің атын, телефон нөмірін және қандай қызмет қажет екенін сұрайды.' },
       other: { title: 'Басқа', text: 'Ісіңіз туралы жиі қойылатын сұрақтарға жауап береді.' },
     },
     templateSelected: 'Таңдалды',
@@ -321,6 +325,9 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
 
     aboutTitle: 'Өзіңіз туралы айтып беріңіз',
     aboutText: 'Агент клиенттерге осыны айтады. Өрістерді тексеріп, «Әрі қарай» батырмасын басыңыз.',
+    // № 38, 29.12.2026: templateLabel, templateChange и примеры в карточке «Қызмет көрсету» на вычитке
+    templateLabel: 'Үлгі',
+    templateChange: 'Өзгерту',
     nameLabel: 'Атауы',
     nameNeeded: 'Атауын жазыңыз, онсыз әрі қарай өту мүмкін емес',
     phoneLabel: 'Клиенттерге арналған телефон',
@@ -446,7 +453,7 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     templates: {
       salon: { title: 'Beauty salon', text: 'Answers questions about services and prepares bookings in your planner. You confirm them.' },
       shop: { title: 'Shop', text: 'Answers questions about products and collects requests: name, phone and city.' },
-      services: { title: 'Services', text: 'Explains your services and collects requests: name, phone and what the customer needs.' },
+      services: { title: 'Services', text: 'Car service, repairs, cleaning and other services. Explains your services and collects requests: name, phone and what the customer needs.' },
       other: { title: 'Something else', text: 'Answers common questions about what you do.' },
     },
     templateSelected: 'Selected',
@@ -461,6 +468,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
 
     aboutTitle: 'Tell us about yourself',
     aboutText: 'The agent will tell this to customers. Check the fields and press “Next”.',
+    templateLabel: 'Template',
+    templateChange: 'Change',
     nameLabel: 'Name',
     nameNeeded: 'Enter a name to continue',
     phoneLabel: 'Phone for customers',

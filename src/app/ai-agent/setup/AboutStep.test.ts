@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import AboutStep from './AboutStep'
 import { aiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
 import { aiAgentFormsDict } from '@/lib/i18n/aiAgentForms'
+import { TEMPLATE_KEYS } from '@/lib/aiAgent/agentTemplates'
 
 // Серверная отрисовка (environment: node): какие кнопки и ссылки шага 2 погашены.
 
@@ -25,6 +26,35 @@ const tag = (html: string, label: string) => {
   return found
 }
 const off = (html: string, label: string) => / disabled=""| aria-disabled="true"/.test(tag(html, label))
+
+describe('шаг 2: строка «Шаблон: …» и «Изменить»', () => {
+  const lines = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+  it('любой известный шаблон назван так же, как на карточке', () => {
+    for (const key of TEMPLATE_KEYS) {
+      const html = render({ template: key })
+      expect(lines(html), key).toContain(`${s.templateLabel}: ${s.templates[key].title}`)
+      expect(off(html, s.templateChange), key).toBe(false)
+    }
+  })
+  it('шаблон неизвестен: строки нет, поля на месте', () => {
+    const html = render({ template: null })
+    expect(html).not.toContain(s.templateChange)
+    expect(lines(html)).not.toContain(`${s.templateLabel}:`)
+    expect(html).toContain(s.descPlaceholder.other)
+  })
+  it('вместо полей спрашивают про планировщик: строка тоже есть', () => {
+    const html = render({ template: 'salon', askPlanner: true, link: null })
+    expect(lines(html)).toContain(`${s.templateLabel}: ${s.templates.salon.title}`)
+    expect(off(html, s.templateChange)).toBe(false)
+  })
+  it('погашена тогда же, когда «Назад»', () => {
+    const busy = { busy: true, error: null, onLink: () => {} }
+    for (const over of [{ saving: true }, { link: busy }, { saving: true, template: 'salon', askPlanner: true, link: null }] as const) {
+      const html = render(over)
+      expect([off(html, s.templateChange), off(html, s.back)], JSON.stringify(over)).toEqual([true, true])
+    }
+  })
+})
 
 describe('шаг 2: привязка и сохранение не идут одновременно', () => {
   it('в покое всё доступно', () => {

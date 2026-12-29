@@ -32,7 +32,8 @@ export default function AboutStep({ headingRef, ...p }: {
   s: AiAgentSetupDict
   tf: AiAgentFormsDict
   headingRef: Ref<HTMLHeadingElement>
-  template: TemplateKey
+  // null: по полям агента шаблон не узнать, строку «Шаблон: …» не показываем.
+  template: TemplateKey | null
   form: AboutForm
   onChange: (patch: Partial<AboutForm>) => void
   // Связанный салон: что агент знает из планировщика. null: не связан.
@@ -69,6 +70,15 @@ export default function AboutStep({ headingRef, ...p }: {
   const heading = (
     <>
       <h2 ref={headingRef} tabIndex={-1} className="text-xl font-bold mb-1 outline-none" style={textStyle}>{s.aboutTitle}</h2>
+      {/* С /salon и по ссылке с шаблоном шаг 1 пропускается: выбор должен быть виден и здесь. */}
+      {template && (
+        <div className="flex items-center gap-3 mt-2 mb-3">
+          <p id="setup-template" className="min-w-0 break-words text-sm" style={{ color: 'var(--nav-text-secondary)' }}>
+            {`${s.templateLabel}: `}<span className="font-semibold" style={textStyle}>{s.templates[template].title}</span>
+          </p>
+          <button type="button" onClick={p.onBack} disabled={locked} aria-describedby="setup-template" className={`${SECONDARY_BTN} flex-shrink-0`} style={textStyle}>{s.templateChange}</button>
+        </div>
+      )}
       {!p.askPlanner && <p className="text-sm mb-4" style={{ color: 'var(--nav-text-secondary)' }}>{s.aboutText}</p>}
     </>
   )
@@ -87,7 +97,7 @@ export default function AboutStep({ headingRef, ...p }: {
       </div>
       <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.saveError}</div>
       <div className="mt-4">
-        <button type="button" onClick={p.onBack} className={SECONDARY_BTN} style={textStyle}>{s.back}</button>
+        <button type="button" onClick={p.onBack} disabled={locked} className={SECONDARY_BTN} style={textStyle}>{s.back}</button>
       </div>
     </div>
   )
@@ -184,7 +194,7 @@ export default function AboutStep({ headingRef, ...p }: {
         </div>
         <div>
           <Field label={s.descLabel} hint={descOptional ? s.optional : undefined}>
-            <textarea className={`${INPUT_CLS} min-h-[140px]`} style={textStyle} placeholder={salonKnown ? s.descSalonPlaceholder : s.descPlaceholder[template]} aria-describedby="setup-desc-hint"
+            <textarea className={`${INPUT_CLS} min-h-[140px]`} style={textStyle} placeholder={salonKnown ? s.descSalonPlaceholder : s.descPlaceholder[template ?? 'other']} aria-describedby="setup-desc-hint"
               value={form.text} onChange={e => onChange({ text: e.target.value })} />
           </Field>
           <div id="setup-desc-hint" className="text-sm mt-1" style={{ color: enough && !salonKnown ? 'var(--nav-success)' : 'var(--nav-text-muted)' }}>
