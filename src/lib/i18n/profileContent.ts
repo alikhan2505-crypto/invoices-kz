@@ -292,7 +292,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     templatesLoadingLabel: 'Жүктелуде...',
     proOnlyTitle: 'Тек Про үшін',
     proOnlyDesc: 'Үлгілерді сақтаңыз және шоттарды бір басумен жасаңыз',
-    templatesLapsedDesc: 'Про тарифі аяқталды. Ұзартқаннан кейін үлгілеріңіз қайта ашылады.', // kk не вычитан (№ 43)
+    templatesLapsedDesc: 'Про тарифі аяқталды. Ұзартқаннан кейін үлгілеріңіз қайта ашылады.',
     upgradeToProButton: 'Про тарифіне өту — 5 990 ₸/ай',
     noTemplatesLabel: 'Үлгілер жоқ',
     noTemplatesHint: 'Шот жасап, "Үлгі ретінде сақтау" батырмасын басыңыз',
@@ -302,8 +302,8 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
 
     documentsHeaderLabel: 'Ұсыныстар, актілер және жүкқұжаттар',
     documentsLockedTitle: 'Про тарифінде қолжетімді',
-    documentsLockedDesc: 'Шоттарыңыздан жасалатын КҰ, ОЖА және жүкқұжаттар Про тарифінде қолжетімді', // kk не вычитан (№ 43)
-    documentsLapsedDesc: 'Про тарифі аяқталды. Ұзартқаннан кейін КҰ, ОЖА және жүкқұжаттар қайта ашылады.', // kk не вычитан (№ 43)
+    documentsLockedDesc: 'Шоттарыңыздағы КҰ, ОЖА және жүкқұжаттар Про тарифінде қолжетімді',
+    documentsLapsedDesc: 'Про тарифі аяқталды. Ұзартқаннан кейін КҰ, ОЖА және жүкқұжаттар қайта ашылады.',
     goToPlansButton: 'Тарифтерге өту',
     documentsInfoBannerTitle: 'Құжаттар мұрағаты',
     documentsInfoBannerBody: 'Шоттарыңыздан жасалған барлық КҰ, ОЖА және жүкқұжаттар. Кез келгенін ашып, қайта басып шығаруға немесе жүктеп алуға болады.',

@@ -128,7 +128,7 @@ export const contractsDict: Record<'ru' | 'kk' | 'en', ContractsContent> = {
     proLockedHint: 'Про тарифінде қолжетімді',
     goToPlansButton: 'Тарифтерге өту',
     ecpProOnlyNote: 'ЭЦҚ-мен қол қою — Про тарифінде.',
-    ecpLapsedNote: 'Про тарифі аяқталды. Ұзартқаннан кейін құжаттарға қайтадан ЭЦҚ қоя аласыз.', // kk не вычитан (№ 43)
+    ecpLapsedNote: 'Про тарифі аяқталды. Ұзартқаннан кейін құжаттарға қайтадан ЭЦҚ қоя аласыз.',
   },
   en: {
     headerLabel: 'Contracts',

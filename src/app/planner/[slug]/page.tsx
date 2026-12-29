@@ -201,7 +201,7 @@ const STRINGS = {
     hiddenServices: 'Шебері жоқ қызметтер жасырылды: {list}. Шеберлерді салонның баптауларында белгілеңіз.',
     noServicesWithMasters: 'Әзірге бірде-бір қызметке шебер тағайындалмаған. Қай шебер қандай қызмет көрсететінін салонның баптауларында белгілеңіз.',
     timeBusy: 'Бұл уақыт бос емес',
-    // kk: dateLabel, timeLabel, phoneIncomplete основателем не вычитаны (непроверено).
+    // kk: dateLabel, timeLabel, phoneIncomplete вычитаны основателем 29.12.2026.
     dateLabel: 'Күні',
     timeLabel: 'Уақыты',
     phoneIncomplete: 'Телефон нөмірі: +7-ден кейін 10 цифр',
