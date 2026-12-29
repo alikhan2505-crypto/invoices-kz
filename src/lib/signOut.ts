@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { clearUnsavedAbout } from '@/lib/aiAgent/unsavedAbout'
 
 // «Выйти», shared by the app chrome and /profile.
 //
@@ -18,6 +19,9 @@ export async function signOutForLogin(): Promise<string> {
     if (!localError) return '/login'
   } catch {
     // fall through
+  } finally {
+    // Набранное в мастере агента не достаётся следующему, кто войдёт в этой вкладке.
+    clearUnsavedAbout()
   }
   return `/login?${SIGNED_OUT_PARAM}=1`
 }

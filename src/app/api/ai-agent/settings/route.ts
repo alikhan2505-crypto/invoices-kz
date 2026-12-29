@@ -226,8 +226,9 @@ export async function GET(req: NextRequest) {
     wizard,
     ...(extras ? extras : {}),
     agent: agent ? {
-      // Шаблон бизнеса (по полям агента) и связан ли салон -- только мастеру.
-      ...(wizard ? { template: detectTemplate(agent), salonLinked: !!agent.salon_site_id } : {}),
+      // Шаблон бизнеса (по полям агента) -- только мастеру.
+      ...(wizard ? { template: detectTemplate(agent) } : {}),
+      salonLinked: !!agent.salon_site_id,
       id: agent.id,
       name: agent.name,
       tone: agent.tone,

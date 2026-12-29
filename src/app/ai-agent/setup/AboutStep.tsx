@@ -42,7 +42,7 @@ export default function AboutStep({ headingRef, ...p }: {
   askPlanner: boolean
   onSkipPlanner: () => void
   // Свой салон есть, но с агентом не связан: предложить связать.
-  link: { busy: boolean; error: boolean; onLink: () => void } | null
+  link: { busy: boolean; error: string | null; onLink: () => void } | null
   shop: KaspiShop | null
   shops: KaspiShop[]
   shopId: string
@@ -51,7 +51,7 @@ export default function AboutStep({ headingRef, ...p }: {
   hrefs: { salonNew: string; salonSettings: string; requisites: string }
   onLeave: LeaveHandler
   saving: boolean
-  saveError: boolean
+  saveError: string | null
   canNext: boolean
   onBack: () => void
   onNext: () => void
@@ -85,7 +85,7 @@ export default function AboutStep({ headingRef, ...p }: {
         </div>
         <p className="text-sm mt-3" style={{ color: 'var(--nav-text-muted)' }}>{s.noSalonNote}</p>
       </div>
-      <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.saveError ? s.saveError : null}</div>
+      <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.saveError}</div>
       <div className="mt-4">
         <button type="button" onClick={p.onBack} className={SECONDARY_BTN} style={textStyle}>{s.back}</button>
       </div>
@@ -124,7 +124,7 @@ export default function AboutStep({ headingRef, ...p }: {
           <button type="button" onClick={p.link.onLink} disabled={locked} aria-busy={p.link.busy || undefined} className={`${PRIMARY_BTN} mt-3`} style={PRIMARY_STYLE}>
             {p.link.busy ? s.linkSalonBusy : s.linkSalonButton}
           </button>
-          <div role="alert" className="text-sm mt-2 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.link.error ? s.linkSalonError : null}</div>
+          <div role="alert" className="text-sm mt-2 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.link.error}</div>
         </div>
       )}
       {template === 'salon' && !linkedSalon && !p.link && (
@@ -205,7 +205,7 @@ export default function AboutStep({ headingRef, ...p }: {
         </div>
       )}
 
-      <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.saveError ? s.saveError : null}</div>
+      <div role="alert" className="text-sm mt-3 empty:hidden" style={{ color: 'var(--nav-critical)' }}>{p.saveError}</div>
       <div className="flex items-center justify-between gap-3 mt-4">
         <button type="button" onClick={p.onBack} disabled={locked} className={SECONDARY_BTN} style={textStyle}>{s.back}</button>
         <button type="button" onClick={p.onNext} disabled={locked || !p.canNext} className={PRIMARY_BTN} style={PRIMARY_STYLE}>

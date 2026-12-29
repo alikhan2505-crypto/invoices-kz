@@ -54,8 +54,9 @@ export function fillForm(prev: AboutState, l: FormSource, template: TemplateKey 
     hours: l.agent.salonLinked ? '' : salon?.hours || '',
   }
   const pick = (field: 'phone' | 'address' | 'hours') => (base[field].trim() || mentionsField(base.text, field) ? base[field] : from[field])
-  // Название из профиля, подставленное до появления салона, уступает названию салона.
-  const ownName = base.name.trim() && !(salon?.name && base.name.trim() === l.prefill.companyName)
+  // Своё название планировщик не заменяет. Уступает только автоматическое: его
+  // подставили из профиля до появления салона (сервер режет его до 120 знаков).
+  const ownName = base.name.trim() && !(salon?.name && base.name.trim() === l.prefill.companyName.slice(0, 120).trim())
   const form = { ...base, name: ownName ? base.name : from.name.slice(0, 120), phone: pick('phone'), address: pick('address'), hours: pick('hours') }
   const filled: Partial<AboutForm> = {}
   for (const f of FORM_FIELDS) if (form[f] !== base[f]) filled[f] = form[f]

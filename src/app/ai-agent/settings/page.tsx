@@ -18,6 +18,7 @@ import { aiAgentDict, type AiAgentDict } from '@/lib/i18n/aiAgent'
 import { aiAgentFormsDict } from '@/lib/i18n/aiAgentForms'
 import { aiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
 import { TRAINING_MESSAGE_THRESHOLD, TRAINING_DAYS_THRESHOLD, trainingDaysLeft } from '@/lib/aiAgent/trainingStatus'
+import { hasWorkingChannel } from '@/lib/aiAgent/setupWizard'
 import { settingsSaveErrorKind, isBlankAgentName, type SettingsSaveErrorKind } from '@/lib/aiAgent/settingsSaveError'
 // promptContext is a pure, dependency-free module (no server-only imports,
 // no env access) -- safe to bundle client-side, so the Промптинг preview
@@ -241,6 +242,10 @@ export default function AiAgentSettings() {
   const [agentId, setAgentId] = useState<string | null>(null)
   // Черновик мастера: ещё не запущен, сверху плашка «Продолжить настройку».
   const [setupPending, setSetupPending] = useState(false)
+  // Ни разу не запускался (isDraft с сервера, у любого Про).
+  const [neverLaunched, setNeverLaunched] = useState(false)
+  // Агент салона: цены и услуги у него из планировщика, а не из Kaspi Shop.
+  const [salonLinked, setSalonLinked] = useState(false)
   // Мастер прислал ?template=salon (планировщика ещё нет): вернём ему же.
   const [setupTemplate, setSetupTemplate] = useState('')
   const [connections, setConnections] = useState<AgentConnection[]>([])
@@ -313,10 +318,6 @@ export default function AiAgentSettings() {
     if (!agentId) return
     setTestChatOpen(true)
   }
-
-  // SDK Meta для WhatsApp Embedded Signup -- сразу при открытии страницы, как
-  // было до выноса карточек в ChannelCards (B3).
-  useEffect(() => { ensureFacebookSdk() }, [])
 
   useEffect(() => {
     // The Instagram OAuth callback redirects back here with a plain query
@@ -413,6 +414,9 @@ export default function AiAgentSettings() {
       // can misfire on a legitimate session that hasn't finished loading yet.
       const { data: profile } = await supabase.from('profiles').select('is_admin, plan, plan_expires_at, bonus_expires_at, trial_expires_at').eq('id', user.id).single()
       if (!profile?.is_admin && !getActivePlan(profile).canAiAgent) { setForbidden(true); setLoading(false); return }
+      // SDK Meta для WhatsApp Embedded Signup: заранее, не дожидаясь карточек
+      // каналов (B3), но только тем, кому раздел открыт.
+      ensureFacebookSdk()
       setIsAdmin(!!profile?.is_admin)
       const headers = await authHeader()
       loadWalletBalance(headers)
@@ -473,6 +477,8 @@ export default function AiAgentSettings() {
           if (typeof data.agent.historyPairs === 'number') setHistoryPairs(data.agent.historyPairs)
           if (typeof data.agent.isEnabled === 'boolean') setIsEnabled(data.agent.isEnabled)
           setAgentStatus(data.agent.status || '')
+          setNeverLaunched(data.agent.isDraft === true)
+          setSalonLinked(data.agent.salonLinked === true)
           setTrainingCount(data.agent.trainingMessageCount || 0)
           setTrainingFirstDraftAt(data.agent.trainingFirstDraftAt || null)
           setTrainingExitPending(!!data.agent.trainingExitPending)
@@ -964,7 +970,9 @@ export default function AiAgentSettings() {
           })}
         </motion.div>
 
-        {agentStatus === 'training' && agentId && (
+        {/* Ещё не запущен: учиться ему рано, об этом говорит плашка выше. Включённый
+            агент с каналом отвечает, даже если канал подключили только что. */}
+        {agentStatus === 'training' && agentId && !(neverLaunched && !(isEnabled && hasWorkingChannel(connections))) && (
           <div className="nav-glass rounded-2xl p-4 lg:p-5 mb-4" style={{ borderLeft: '3px solid var(--nav-magenta)' }}>
             <div className="text-sm font-semibold mb-1" style={{ color: 'var(--nav-text-primary)' }}>{tf.trainingTitle}</div>
             <p className="text-[13px] mb-2 max-w-prose" style={{ color: 'var(--nav-text-secondary)' }}>{tf.trainingBody}</p>
@@ -1141,7 +1149,7 @@ export default function AiAgentSettings() {
                 </div>
 
                 <div className="mt-4 xl:mt-0 flex flex-col gap-4 [&>:last-child]:flex-1">
-                {hasKaspiShop === false && !kaspiCatalogOff && (
+                {hasKaspiShop === false && !kaspiCatalogOff && !salonLinked && (
                   <div className="nav-glass nav-card-accent rounded-2xl p-5">
                     <div className="text-sm font-semibold mb-1" style={{ color: 'var(--nav-text-primary)' }}>{tf.connectShopTitle}</div>
                     <p className="text-[11px] mb-3" style={{ color: 'var(--nav-text-muted)' }}>
