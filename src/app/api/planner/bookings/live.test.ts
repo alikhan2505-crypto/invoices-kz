@@ -61,7 +61,7 @@ describe('GET /api/planner/bookings?view=live', () => {
   it('фоновый опрос: не больше трёх запросов к базе, салон, профиль и агент не читаются', async () => {
     const { json } = await live()
     expect(h.queries.sort()).toEqual(['ai_agent_booking_drafts', 'ai_agent_conversations', 'salon_bookings'])
-    expect(Object.keys(json).sort()).toEqual(['bookings', 'drafts', 'tag'])
+    expect(Object.keys(json).sort()).toEqual(['at', 'bookings', 'drafts', 'salonId', 'tag'])
   })
 
   it('заявок нет: два запроса', async () => {
@@ -80,13 +80,24 @@ describe('GET /api/planner/bookings?view=live', () => {
 
   it('ничего не изменилось: короткий ответ; изменилось: снова полные списки', async () => {
     const { json } = await live()
-    expect((await live(`&seen=${json.tag}`)).json).toEqual({ unchanged: true })
+    expect((await live(`&seen=${json.tag}`)).json).toEqual({ unchanged: true, at: expect.any(String), salonId: 's1' })
     fake.tables.salon_bookings[0].status = 'cancelled'
     const next = (await live(`&seen=${json.tag}`)).json
     expect(next.bookings[0].status).toBe('cancelled')
     expect(next.tag).not.toBe(json.tag)
     fake.tables.ai_agent_booking_drafts.push(draft('d4'))
     expect((await live(`&seen=${next.tag}`)).json.drafts).toHaveLength(2)
+  })
+
+  // Без времени создания старая запись, вошедшая в окно выборки, звучала бы как новая.
+  it('для звука: время создания у записей и заявок, время ответа, салон из куки', async () => {
+    fake.tables.salon_bookings[0].created_at = at(-3)
+    const before = Date.now()
+    const { json } = await live()
+    expect(json.bookings[0].created_at).toBe(fake.tables.salon_bookings[0].created_at)
+    expect(json.drafts[0].created_at).toBeTruthy()
+    expect(Date.parse(json.at)).toBeGreaterThanOrEqual(before)
+    expect(json.salonId).toBe('s1')
   })
 
   it('салон только из подписанной куки: параметры запроса и чужой отпечаток доступ не расширяют', async () => {
@@ -117,8 +128,10 @@ describe('GET /api/planner/bookings?view=live', () => {
 
   it('без параметра ответ прежний: старый код открытых вкладок работает', async () => {
     const json = await (await GET(request('bookings'))).json()
+    // at, salonId и soundAvailable добавлены 29.12 для звука: старый код лишние поля не читает.
     expect(Object.keys(json).sort()).toEqual([
-      'bookings', 'crmLinked', 'masterCategories', 'masters', 'nextStep', 'serviceMinutes', 'servicePrices', 'services',
+      'at', 'bookings', 'crmLinked', 'masterCategories', 'masters', 'nextStep', 'salonId', 'serviceMinutes', 'servicePrices', 'services',
+      'soundAvailable',
     ])
     expect(json.crmLinked).toBe(true)
   })

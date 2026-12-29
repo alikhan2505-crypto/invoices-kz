@@ -18,6 +18,7 @@ const schedule = (over: Partial<ScheduleData> = {}): ScheduleData => ({
   bookings: [booking('b1', '2026-12-30T08:00:00+00:00')],
   services: ['Маникюр'], masters: ['Лариса'], masterCategories: [{ name: 'Маникюр', masters: ['Лариса'] }],
   serviceMinutes: { маникюр: 90 }, crmLinked: true, servicePrices: { маникюр: 5000 }, nextStep: { key: 'agent', count: 3 },
+  soundAvailable: false,
   ...over,
 })
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
@@ -41,6 +42,24 @@ describe('mergeAgenda', () => {
     const prev = loaded()
     expect(mergeAgenda(prev, { drafts: null, schedule: schedule({ bookings: [] }) }, { background: true, nowMs: NOW }).drafts).toBe(prev.drafts)
     expect(mergeAgenda(prev, { drafts: [], schedule: null }, { background: true, nowMs: NOW }).bookings).toBe(prev.bookings)
+  })
+
+  it('звук открыт: сбой проверки доступа до перезагрузки его не прячет', () => {
+    const prev = mergeAgenda(EMPTY_AGENDA, { drafts: [], schedule: schedule({ soundAvailable: true }) }, { background: true, nowMs: NOW })
+    expect(prev.soundAvailable).toBe(true)
+    expect(mergeAgenda(prev, { drafts: [], schedule: schedule({ soundAvailable: false }) }, { background: false, nowMs: NOW }).soundAvailable).toBe(true)
+  })
+
+  it('в браузере вошли в другой салон: его доступ решает его ответ, а не прежний салон', () => {
+    const full = (salonId: string, soundAvailable: boolean) => ({ drafts: [], schedule: schedule({ soundAvailable }), salonId })
+    const merge = (prev: Agenda, data: Parameters<typeof mergeAgenda>[1]) => mergeAgenda(prev, data, { background: true, nowMs: NOW })
+    const first = merge(EMPTY_AGENDA, full('s1', true))
+    expect(merge(first, full('s1', false)).soundAvailable).toBe(true)
+    expect(merge(first, full('s2', false)).soundAvailable).toBe(false)
+    // Первым от другого салона приходит лёгкий ответ, о доступе в нём ничего нет.
+    const live = merge(first, { drafts: [], schedule: { bookings: [] }, salonId: 's2' })
+    expect(merge(live, full('s2', false)).soundAvailable).toBe(false)
+    expect(merge(live, full('s2', true)).soundAvailable).toBe(true)
   })
 
   it('загрузка закончена только когда пришло расписание', () => {
@@ -105,9 +124,9 @@ describe('agendaSource: когда полный ответ, когда лёгк�
     }))
     const source = agendaSource()
     // Один опрос: что ушло на сервер и что пришло.
-    async function poll(background = true, apply = true) {
+    async function poll(background = true, apply = true, hidden = false) {
       urls.length = 0
-      const data = await source.load(new AbortController().signal, { background })
+      const data = await source.load(new AbortController().signal, { background, hidden })
       if (apply) source.applied(data)
       return { urls: [...urls], data }
     }
@@ -149,6 +168,27 @@ describe('agendaSource: когда полный ответ, когда лёгк�
     vi.setSystemTime(NOW + 300_000)
     expect((await poll()).urls).toEqual(FULL)
     expect((await poll()).urls).toEqual([LIVE])
+  })
+
+  it('в скрытой вкладке только лёгкий, даже когда пора за полным; полный при возврате', async () => {
+    const { poll } = setup()
+    await poll()
+    vi.setSystemTime(NOW + 3600_000)
+    expect((await poll(true, true, true)).urls).toEqual([LIVE])
+    expect((await poll()).urls).toEqual(FULL)
+  })
+
+  it('время ответа и салон доходят из полного, лёгкого и короткого ответа', async () => {
+    const meta = { at: '2026-12-29T10:00:00.000Z', salonId: 's1' }
+    const { srv, poll } = setup()
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.includes('booking-drafts') ? { drafts: [] } : url.includes('view=live') ? srv.live : { ...schedule(), ...meta },
+    ))))
+    expect((await poll()).data).toMatchObject(meta)
+    srv.live = { bookings: [], drafts: [], tag: 't1', ...meta }
+    expect((await poll()).data).toMatchObject(meta)
+    srv.live = { unchanged: true, ...meta }
+    expect((await poll()).data).toMatchObject({ drafts: null, schedule: null, ...meta })
   })
 
   it('пока расписание не пришло ни разу, каждый запрос полный', async () => {
@@ -214,6 +254,7 @@ describe('fetchAgenda', () => {
     server(() => json(200, { drafts: [] }), () => json(200, { bookings: [] }))
     expect((await run()).schedule).toEqual({
       bookings: [], services: [], masters: [], masterCategories: [], serviceMinutes: {}, crmLinked: false, servicePrices: {}, nextStep: null,
+      soundAvailable: false,
     })
   })
 

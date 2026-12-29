@@ -18,6 +18,8 @@ import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
 import { agendaSource, EMPTY_AGENDA, mergeAgenda, type Agenda, type Booking } from '@/lib/planner/agenda'
 import { startAutoRefresh, type AutoRefresh } from '@/lib/planner/autoRefresh'
 import { holdScroll } from '@/lib/planner/scrollAnchor'
+import { trackArrivals } from '@/lib/planner/newArrivals'
+import { startPlannerSound, type PlannerSound, type SoundState } from '@/lib/planner/plannerSound'
 import './planner-form.css'
 
 type LoginState = { code: string; botUsername: string; qrDataUrl: string | null }
@@ -105,6 +107,11 @@ const STRINGS = {
     themeLight: 'Светлая тема',
     themeDark: 'Тёмная тема',
     themeAuto: 'Как в системе',
+    soundName: 'Звук новых заявок',
+    soundOn: 'Звук включён',
+    soundOff: 'Звук выключен',
+    soundChecking: 'Проверяем звук',
+    soundBlocked: 'Коснитесь, чтобы включить звук',
     tabSchedule: 'Расписание',
     tabClients: 'Клиенты',
     regularBadge: 'Постоянный',
@@ -201,6 +208,12 @@ const STRINGS = {
     themeLight: 'Ашық тема',
     themeDark: 'Қараңғы тема',
     themeAuto: 'Жүйе бойынша',
+    // kk не вычитан: пять строк звука (29.12.2026).
+    soundName: 'Жаңа өтінімдер дыбысы',
+    soundOn: 'Дыбыс қосулы',
+    soundOff: 'Дыбыс өшірулі',
+    soundChecking: 'Дыбысты тексеріп жатырмыз',
+    soundBlocked: 'Дыбысты қосу үшін түртіңіз',
     tabSchedule: 'Кесте',
     tabClients: 'Клиенттер',
     regularBadge: 'Тұрақты',
@@ -836,7 +849,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   onLoginExpired: () => Promise<void>
 }) {
   const [agenda, setAgenda] = useState<Agenda>(EMPTY_AGENDA)
-  const { drafts, bookings, services, masters, masterCategories, crmLinked, nextStep, nowMs, servicePrices, serviceMinutes } = agenda
+  const { drafts, bookings, services, masters, masterCategories, crmLinked, nextStep, nowMs, servicePrices, serviceMinutes, soundAvailable } = agenda
   const loading = !agenda.loaded
   const [hintHidden, setHintHidden] = useState(false)
   const [amounts, setAmounts] = useState<Record<string, string>>({})
@@ -899,6 +912,21 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   const onLoginExpiredRef = useRef(onLoginExpired)
   useEffect(() => { onLoginExpiredRef.current = onLoginExpired })
 
+  // Звук новой заявки (просьба основателя 29.12). null: звука на этом экране нет.
+  const [arrivals] = useState(trackArrivals)
+  const soundRef = useRef<PlannerSound | null>(null)
+  const [soundState, setSoundState] = useState<SoundState | null>(null)
+  useEffect(() => {
+    if (!soundAvailable) return
+    const sound = startPlannerSound(setSoundState)
+    soundRef.current = sound
+    return () => {
+      soundRef.current = null
+      sound.stop()
+      setSoundState(null)
+    }
+  }, [soundAvailable])
+
   useEffect(() => {
     let shown = EMPTY_AGENDA
     const source = agendaSource()
@@ -906,6 +934,9 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
       load: source.load,
       apply: (data, { background }) => {
         source.applied(data)
+        try {
+          if (arrivals.hasNew(data)) soundRef.current?.ring()
+        } catch { /* звук расписанию не помеха */ }
         setTodayKey(dayKey(new Date().toISOString()))
         const next = mergeAgenda(shown, data, { background, nowMs: Date.now() })
         if (next === shown) return
@@ -918,10 +949,11 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
         setAgenda(next)
       },
       onUnauthorized: () => onLoginExpiredRef.current(),
+      pollHidden: () => soundRef.current?.pollsHidden() ?? false,
     })
     refresherRef.current = refresher
     return () => refresher.stop()
-  }, [])
+  }, [arrivals])
 
   useLayoutEffect(() => {
     restoreScrollRef.current?.()
@@ -1033,9 +1065,10 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
           add-booking CTA share one row (founder: don't spend a whole
           extra row on the switches) instead of two stacked ones. */}
       <div className="max-w-[1800px] mx-auto px-4 sm:px-6 pt-3 pb-10 space-y-8">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className={soundState ? 'plnr-head' : 'flex items-center justify-between gap-3 flex-wrap'}>
           <h1 className="text-lg font-semibold">{t(lang, 'plannerTitle')} — {salonName}</h1>
-          <div className="flex items-center gap-2 flex-wrap">
+          {soundState && <SoundButton state={soundState} lang={lang} onToggle={on => soundRef.current?.setEnabled(on)} />}
+          <div className={soundState ? 'plnr-head-controls' : 'flex items-center gap-2 flex-wrap'}>
             {/* Icon buttons sized ~36px, under DESIGN.md's usual 44px rule
                 but within its own documented exception for a tight
                 multi-button segmented control where blowing each one up
@@ -1263,6 +1296,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
           initialDate={selectedDateKey}
           onClose={() => setShowAddForm(false)}
           runAction={runAction}
+          onCreated={arrivals.ownBooking}
           onSaved={() => setShowAddForm(false)}
         />
       )}
@@ -1273,6 +1307,34 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
         <RescheduleModal booking={rescheduleFor} bookings={bookings} serviceMinutes={serviceMinutes} lang={lang} onClose={() => setRescheduleFor(null)} runAction={runAction} onSaved={() => setRescheduleFor(null)} />
       )}
     </main>
+  )
+}
+
+const SOUND_TITLE = { on: 'soundOn', off: 'soundOff', checking: 'soundChecking', blocked: 'soundBlocked' } as const
+
+// Кнопка звука новой заявки. Нажатой выглядит, только когда звук правда будет слышен: пока он проверяется или
+// браузер его не даёт (blocked), нажатие включает, а не выключает.
+// data-planner-sound: по этой метке plannerSound.ts узнаёт кнопку среди касаний экрана.
+function SoundButton({ state, lang, onToggle }: { state: SoundState; lang: Lang; onToggle: (on: boolean) => void }) {
+  const on = state === 'on'
+  const blocked = state === 'blocked'
+  return (
+    <button
+      type="button"
+      data-planner-sound
+      aria-pressed={on}
+      aria-label={blocked ? t(lang, 'soundBlocked') : t(lang, 'soundName')}
+      title={t(lang, SOUND_TITLE[state])}
+      onClick={() => onToggle(!on)}
+      className={`plnr-sound ${blocked ? 'plnr-sound-blocked' : on ? 'plnr-accent-soft' : 'plnr-quiet'}`}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4z" />
+        {on && <path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8" />}
+        {state === 'off' && <path d="m16 9.5 5 5m0-5-5 5" />}
+      </svg>
+      {blocked && <span>{t(lang, 'soundBlocked')}</span>}
+    </button>
   )
 }
 
@@ -1390,7 +1452,7 @@ function masterBusyState(args: {
   return { busyLine: intervals.length ? masterBusyLine(masterName, intervals, lang) : null, clash }
 }
 
-function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, runAction, onClose, onSaved }: {
+function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, runAction, onClose, onCreated, onSaved }: {
   lang: Lang
   roster: SalonRoster
   bookings: Booking[]
@@ -1398,6 +1460,8 @@ function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, 
   initialDate: string
   runAction: RunAction
   onClose: () => void
+  // Запись создана (или могла быть создана: ответ потерялся), звук о ней не нужен.
+  onCreated: (booking: { id?: string; service_name: string; starts_at: string }) => void
   onSaved: () => void
 }) {
   // Услуга и мастер из списка салона (замечания 2 и 3). Салон без списка услуг (старые салоны
@@ -1450,6 +1514,8 @@ function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, 
         signal,
       }).catch(() => null)
       const data = await readJson(res)
+      const startsAt = resolveKzDateTime(date, time)
+      if ((!res || res.ok) && startsAt) onCreated({ id: data.id, service_name: serviceName.trim(), starts_at: startsAt })
       setSaving(false)
       if (!res?.ok) {
         const localized = data.code === 'master_required' ? t(lang, 'masterRequired')

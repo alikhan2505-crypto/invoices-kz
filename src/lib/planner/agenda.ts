@@ -15,6 +15,7 @@ export type Draft = {
   error_message: string | null
   conversation_id: string
   channel: string | null
+  created_at?: string
 }
 
 export type Booking = {
@@ -29,6 +30,7 @@ export type Booking = {
   conversation_id: string | null
   source: string
   amount?: string | number | null
+  created_at?: string
 }
 
 export type ScheduleData = {
@@ -41,6 +43,8 @@ export type ScheduleData = {
   crmLinked: boolean
   servicePrices: Record<string, number | null>
   nextStep: { key: 'agent'; count: number } | null
+  // Звук новой заявки: пока основатель не посмотрел, только тем, кому открыт путь салона.
+  soundAvailable: boolean
 }
 
 export type Agenda = ScheduleData & {
@@ -49,6 +53,8 @@ export type Agenda = ScheduleData & {
   nowMs: number
   // Расписание пришло хотя бы раз; до этого на экране «Загрузка».
   loaded: boolean
+  // Салон последнего полного ответа.
+  salonId: string | null
 }
 
 // null: эта половина не пришла или не изменилась, на экране остаётся прежняя.
@@ -57,11 +63,15 @@ export type AgendaResponse = {
   drafts: Draft[] | null
   schedule: ScheduleData | Pick<ScheduleData, 'bookings'> | null
   tag?: string | null
+  // Время сервера и салон из куки: по ним звук отличает новое от того, чего экран просто не видел (newArrivals.ts).
+  at?: string
+  salonId?: string
 }
 
 export const EMPTY_AGENDA: Agenda = {
   drafts: [], bookings: [], services: [], masters: [], masterCategories: [], serviceMinutes: {},
-  crmLinked: false, servicePrices: {}, nextStep: null, nowMs: 0, loaded: false,
+  crmLinked: false, servicePrices: {}, nextStep: null, soundAvailable: false, nowMs: 0, loaded: false,
+  salonId: null,
 }
 
 async function getJson(url: string, signal: AbortSignal): Promise<Record<string, unknown> | null> {
@@ -71,7 +81,12 @@ async function getJson(url: string, signal: AbortSignal): Promise<Record<string,
   return res.json().catch(() => null)
 }
 
-export async function fetchAgenda(signal: AbortSignal): Promise<{ drafts: Draft[] | null; schedule: ScheduleData | null }> {
+const responseMeta = (body: Record<string, unknown> | null) => ({
+  at: typeof body?.at === 'string' ? body.at : undefined,
+  salonId: typeof body?.salonId === 'string' ? body.salonId : undefined,
+})
+
+export async function fetchAgenda(signal: AbortSignal): Promise<AgendaResponse & { schedule: ScheduleData | null }> {
   const [draftsBody, body] = await Promise.all([
     getJson('/api/planner/booking-drafts', signal),
     getJson('/api/planner/bookings', signal),
@@ -87,19 +102,20 @@ export async function fetchAgenda(signal: AbortSignal): Promise<{ drafts: Draft[
     crmLinked: Boolean(s.crmLinked),
     servicePrices: s.servicePrices || {},
     nextStep: s.nextStep?.key === 'agent' ? s.nextStep : null,
+    soundAvailable: s.soundAvailable === true,
   } : null
   if (!drafts && !schedule) throw new Error('planner refresh failed')
-  return { drafts, schedule }
+  return { drafts, schedule, ...responseMeta(body) }
 }
 
 // Фоновый опрос: один вызов сервера и 2-3 запроса к базе вместо двух вызовов и 6-10 запросов.
 async function fetchLive(signal: AbortSignal, seen: string | null): Promise<AgendaResponse> {
   const body = await getJson(`/api/planner/bookings?view=live${seen ? `&seen=${encodeURIComponent(seen)}` : ''}`, signal)
-  if (seen && body?.unchanged === true) return { drafts: null, schedule: null, tag: seen }
+  if (seen && body?.unchanged === true) return { drafts: null, schedule: null, tag: seen, ...responseMeta(body) }
   const drafts = Array.isArray(body?.drafts) ? (body.drafts as Draft[]) : null
   const bookings = Array.isArray(body?.bookings) ? (body.bookings as Booking[]) : null
   if (!drafts && !bookings) throw new Error('planner refresh failed')
-  return { drafts, schedule: bookings && { bookings }, tag: drafts && bookings && typeof body?.tag === 'string' ? body.tag : null }
+  return { drafts, schedule: bookings && { bookings }, tag: drafts && bookings && typeof body?.tag === 'string' ? body.tag : null, ...responseMeta(body) }
 }
 
 // Справочники, цены и подсказка меняются редко: полный ответ при открытии, после действия человека и раз в
@@ -112,9 +128,9 @@ export function agendaSource() {
   let fullDueAt = 0
   let seen: string | null = null
   return {
-    load(signal: AbortSignal, { background }: { background: boolean }): Promise<AgendaResponse> {
+    load(signal: AbortSignal, { background, hidden }: { background: boolean; hidden: boolean }): Promise<AgendaResponse> {
       const now = Date.now()
-      if (background && hasFull && now < fullDueAt) return fetchLive(signal, seen)
+      if (background && hasFull && (hidden || now < fullDueAt)) return fetchLive(signal, seen)
       fullDueAt = now + FULL_RETRY_MS
       return fetchAgenda(signal)
     },
@@ -156,7 +172,13 @@ export function mergeAgenda(prev: Agenda, data: AgendaResponse, { background, no
   const next: Agenda = { ...prev }
   if (data.drafts && !same(prev.drafts, data.drafts)) next.drafts = data.drafts
   if (data.schedule) {
-    const schedule: Partial<ScheduleData> = background && 'services' in data.schedule ? keepSalon(prev, data.schedule) : data.schedule
+    const schedule: Partial<ScheduleData> = background && 'services' in data.schedule ? keepSalon(prev, data.schedule) : { ...data.schedule }
+    if ('services' in data.schedule) {
+      const salonId = data.salonId ?? prev.salonId
+      // Сбой проверки доступа приходит как false: открытый звук того же салона не прячем до перезагрузки.
+      if (prev.soundAvailable && salonId === prev.salonId) schedule.soundAvailable = true
+      next.salonId = salonId
+    }
     for (const key of Object.keys(schedule) as (keyof ScheduleData)[]) {
       if (!same(prev[key], schedule[key])) Object.assign(next, { [key]: schedule[key] })
     }

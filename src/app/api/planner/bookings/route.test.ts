@@ -4,7 +4,8 @@ import { FakeDb } from '@/lib/salonSelfServe/fakeDb.test-util'
 
 const h = vi.hoisted(() => ({
   db: null as unknown as { from: (t: string) => unknown },
-  available: true,
+  available: true as boolean | null,
+  gateCalls: 0,
   salonInfo: { services: [] as string[], masters: [] as string[], masterCategories: [] as { name: string; masters: string[] }[] },
 }))
 
@@ -13,7 +14,7 @@ vi.mock('@supabase/supabase-js', () => ({
 }))
 vi.mock('@/lib/plannerAuth', () => ({ requirePlannerSession: async () => ({ ownerProfileId: 'u1', siteId: 's1' }) }))
 vi.mock('@/lib/aiAgent/salonContext', () => ({ loadAgentSalonInfo: async () => h.salonInfo }))
-vi.mock('@/lib/salonSelfServe/gate', () => ({ salonSelfServeAvailableFor: async () => h.available }))
+vi.mock('@/lib/salonSelfServe/gate', () => ({ salonSelfServeAvailableFor: async () => { h.gateCalls++; if (h.available === null) throw new Error('gate'); return h.available } }))
 
 import { GET, POST } from './route'
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   fake = new FakeDb()
   h.db = fake
   h.available = true
+  h.gateCalls = 0
   fake.tables.salon_sites = [{ id: 's1', salon: { services: [] }, crm_org_id: null, status: 'draft' }]
   fake.tables.salon_bookings = [1, 2, 3].map((i) => ({ id: `b${i}`, site_id: 's1', starts_at: soon(), status: 'confirmed', service_name: 'Маникюр' }))
   fake.tables.ai_agents = []
@@ -44,6 +46,31 @@ describe('GET /api/planner/bookings nextStep', () => {
     const json = await get()
     expect(json.nextStep).toBeNull()
     expect(json.bookings).toHaveLength(3)
+  })
+})
+
+// Звук новой заявки (29.12): до просмотра основателем виден тем же, кому открыт путь салона.
+describe('GET /api/planner/bookings soundAvailable', () => {
+  it('путь открыт: true, проверка доступа одна на подсказку и звук', async () => {
+    expect((await get()).soundAvailable).toBe(true)
+    expect(h.gateCalls).toBe(1)
+  })
+  it('путь закрыт или проверка упала: false, расписание на месте', async () => {
+    h.available = false
+    expect((await get()).soundAvailable).toBe(false)
+    h.available = null
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const json = await get()
+    expect(json.soundAvailable).toBe(false)
+    expect(json.bookings).toHaveLength(3)
+  })
+  it('подсказка не посчиталась, путь открыт: звук остаётся', async () => {
+    const from = fake.from.bind(fake)
+    fake.from = ((t: string) => { if (t === 'ai_agents') throw new Error('boom'); return from(t) }) as typeof fake.from
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const json = await get()
+    expect(json.nextStep).toBeNull()
+    expect(json.soundAvailable).toBe(true)
   })
 })
 

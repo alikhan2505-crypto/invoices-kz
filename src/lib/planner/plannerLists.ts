@@ -26,7 +26,7 @@ export async function loadPlannerBookings(db: SupabaseClient, siteId: string): P
 
   const { data, error } = await db
     .from('salon_bookings')
-    .select('id, master_name, service_name, client_name, client_phone, starts_at, duration_minutes, status, conversation_id, source, amount')
+    .select('id, master_name, service_name, client_name, client_phone, starts_at, duration_minutes, status, conversation_id, source, amount, created_at')
     .eq('site_id', siteId)
     .gte('starts_at', from.toISOString())
     .lt('starts_at', to.toISOString())

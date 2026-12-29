@@ -19,16 +19,18 @@ const supabase = createClient(
 // Фоновый опрос открытого экрана (29.12.2026): только записи и заявки, 2-3 запроса к базе. Салон, цены, профиль
 // и подсказку экран получает полным ответом. seen: отпечаток списков, которые уже на экране.
 async function liveAgenda(siteId: string, seen: string | null) {
+  const meta = { at: new Date().toISOString(), salonId: siteId }
   const [bookings, drafts] = await Promise.all([loadPlannerBookings(supabase, siteId), loadPlannerDrafts(supabase, siteId)])
   if (!bookings && !drafts) return NextResponse.json({ error: 'Не удалось загрузить расписание' }, { status: 502 })
   // Половина не прочиталась (null): экран оставит прежнюю. Отпечатка нет, следующий ответ придёт целиком.
-  if (!bookings || !drafts) return NextResponse.json({ bookings, drafts })
+  if (!bookings || !drafts) return NextResponse.json({ bookings, drafts, ...meta })
   const tag = listsTag(bookings, drafts)
-  return NextResponse.json(tag === seen ? { unchanged: true } : { bookings, drafts, tag })
+  return NextResponse.json(tag === seen ? { unchanged: true, ...meta } : { bookings, drafts, tag, ...meta })
 }
 
 // GET: расписание, справочники салона, цены и подсказка. С ?view=live только записи и заявки.
-// Без параметра ответ не менять: его ждёт код уже открытых вкладок.
+// Без параметра поля из ответа не убирать: их ждёт код уже открытых вкладок.
+// at и salonId в обоих ответах нужны звуку новой заявки (src/lib/planner/newArrivals.ts); время берём до чтения базы.
 export async function GET(req: NextRequest) {
   const session = await requirePlannerSession(req)
   if ('error' in session) return NextResponse.json({ error: session.error }, { status: session.status })
@@ -36,6 +38,7 @@ export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams
   if (params.get('view') === 'live') return liveAgenda(session.siteId, params.get('seen'))
 
+  const at = new Date().toISOString()
   const bookings = await loadPlannerBookings(supabase, session.siteId)
   if (!bookings) return NextResponse.json({ error: 'Не удалось загрузить расписание' }, { status: 502 })
 
@@ -55,9 +58,12 @@ export async function GET(req: NextRequest) {
 
   // Подсказка следующего шага «Пути салона» (17.12.2026): только владельцу, которому путь открыт.
   // Best-effort: сбой подсчёта прячет строку, расписание не ломает.
+  // Тем же людям открыт звук новой заявки, пока основатель сам его не посмотрел.
   let nextStep: PlannerHint | null = null
+  let soundAvailable = false
   try {
-    if (await salonSelfServeAvailableFor(supabase, session.ownerProfileId)) {
+    soundAvailable = await salonSelfServeAvailableFor(supabase, session.ownerProfileId)
+    if (soundAvailable) {
       const facts = await loadJourneyFacts(
         supabase,
         { id: session.siteId, crm_org_id: (site?.crm_org_id as string | null) ?? null, status: (site?.status as string | undefined) ?? 'draft' },
@@ -80,6 +86,9 @@ export async function GET(req: NextRequest) {
     crmLinked,
     servicePrices: crmLinked ? servicePriceMap((site?.salon as { services?: unknown } | null)?.services) : {},
     nextStep,
+    soundAvailable,
+    at,
+    salonId: session.siteId,
   })
 }
 
