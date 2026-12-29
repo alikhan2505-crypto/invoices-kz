@@ -1,0 +1,186 @@
+// @vitest-environment happy-dom
+// Планировщик целиком: новые заявки и записи появляются сами и не мешают человеку (просьба основателя 29.12).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createElement, act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+vi.mock('next/navigation', () => ({ useParams: () => ({ slug: 'salon' }) }))
+vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: null } }) } } }))
+vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,AA==' } }))
+vi.mock('@/app/planner/[slug]/planner-form.css', () => ({}))
+
+import PlannerPage from '@/app/planner/[slug]/page'
+
+const NOW = new Date('2026-12-29T10:00:00Z')
+const draft = (id: string, name: string) => ({
+  id, service_name: 'Маникюр', master_name: 'Лариса', starts_at: '2026-12-30T10:00:00+00:00', duration_minutes: 60,
+  customer_name: name, customer_phone: null, notes: null, status: 'pending_approval', error_message: null, conversation_id: 'c', channel: 'whatsapp',
+})
+const booking = (id: string, name: string, startsAt: string) => ({
+  id, master_name: 'Лариса', service_name: 'Маникюр', client_name: name, client_phone: null, starts_at: startsAt,
+  duration_minutes: 60, status: 'confirmed', conversation_id: null, source: 'manual', amount: null,
+})
+
+type Reply = Response | Promise<Response>
+let db: { drafts: ReturnType<typeof draft>[]; bookings: ReturnType<typeof booking>[]; session: number; status: number }
+let override: ((url: string, method: string) => Reply | undefined) | null
+let calls: { url: string; method: string }[]
+let root: Root
+let host: HTMLDivElement
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+
+const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const text = () => document.body.textContent || ''
+const byText = (tag: string, t: string) => [...document.querySelectorAll(tag)].find(e => e.textContent?.trim() === t) as HTMLElement
+async function click(el: Element) { await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })) }); await settle() }
+async function type(el: HTMLInputElement | HTMLSelectElement, v: string) {
+  const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, v)
+    el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+  })
+}
+const listCalls = () => calls.filter(c => c.method === 'GET' && (c.url.endsWith('/bookings') || c.url.endsWith('/booking-drafts'))).length
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOW })
+  override = null; calls = []
+  db = { drafts: [draft('d1', 'Алия')], bookings: [booking('b1', 'Салтанат', '2026-12-29T08:00:00+00:00')], session: 200, status: 200 }
+  vi.stubGlobal('confirm', () => true)
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method || 'GET'
+    calls.push({ url, method })
+    const special = override?.(url, method)
+    if (special) return special
+    if (url === '/api/planner/session') return json(db.session, { salonName: 'Красавицы' })
+    if (url === '/api/planner/login/init') return json(200, { code: 'X', botUsername: 'bot' })
+    if (url.startsWith('/api/planner/login/status')) return json(200, { status: 'pending' })
+    if (url === '/api/planner/booking-drafts' && method === 'GET') return json(db.status, { drafts: db.drafts })
+    if (url === '/api/planner/bookings' && method === 'GET') {
+      return json(db.status, { bookings: db.bookings, services: ['Маникюр', 'Окрашивание'], masters: ['Лариса'], masterCategories: [], serviceMinutes: {}, crmLinked: true, servicePrices: {}, nextStep: null })
+    }
+    return json(200, { ok: true })
+  }))
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  await act(async () => { root.render(createElement(PlannerPage)) })
+  await settle()
+})
+afterEach(async () => {
+  await act(async () => { root.unmount() })
+  host.remove()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('планировщик обновляется сам', () => {
+  it('новая заявка и запись с другого устройства появляются без перезагрузки', async () => {
+    expect(text()).toContain('Алия')
+    db.drafts = [draft('d2', 'Динара'), ...db.drafts]
+    db.bookings = [...db.bookings, booking('b2', 'Жанна', '2026-12-29T12:00:00+00:00')]
+    await settle(10_100)
+    expect(text()).toContain('Динара')
+    expect(text()).toContain('Жанна')
+  })
+
+  it('открытая форма, введённая сумма, выбранный день и ошибка остаются', async () => {
+    const amount = document.querySelector('input[inputmode="decimal"]') as HTMLInputElement
+    await click(byText('button', 'Пришёл'))
+    expect(text()).toContain('Укажите сумму визита')
+    await type(amount, '7500')
+    await click(byText('button', '30'))
+    await click([...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('+ '))!)
+    await type(document.querySelector('#add-service') as HTMLSelectElement, 'Окрашивание')
+    await type(document.querySelector('#add-client') as HTMLInputElement, 'Гульнара')
+    db.drafts = [draft('d2', 'Динара'), ...db.drafts]
+    await settle(10_100)
+    expect(text()).toContain('Динара')
+    expect((document.querySelector('#add-service') as HTMLSelectElement).value).toBe('Окрашивание')
+    expect((document.querySelector('#add-client') as HTMLInputElement).value).toBe('Гульнара')
+    expect((document.querySelector('#add-date') as HTMLInputElement).value).toBe('2026-12-30')
+    expect(document.querySelector('input[inputmode="decimal"]')).toBe(amount)
+    expect(amount.value).toBe('7500')
+    expect(text()).toContain('Укажите сумму визита')
+    expect(text()).toContain('30 декабря')
+  })
+
+  it('поздний ответ старого опроса не возвращает подтверждённую заявку', async () => {
+    let late: (r: Response) => void = () => {}
+    override = (url, method) => (url === '/api/planner/booking-drafts' && method === 'GET' ? new Promise<Response>(r => { late = r }) : undefined)
+    await settle(10_100)
+    const old = late
+    override = null
+    const stale = db.drafts
+    db.drafts = []
+    await click(byText('button', 'Подтвердить'))
+    await settle()
+    expect(text()).not.toContain('Алия')
+    old(json(200, { drafts: stale }))
+    await settle()
+    expect(text()).not.toContain('Алия')
+  })
+
+  it('пока сохраняется новая запись, фон не показывает её же как «занято»', async () => {
+    await click([...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('+ '))!)
+    await type(document.querySelector('#add-service') as HTMLSelectElement, 'Маникюр')
+    await type(document.querySelector('#add-date') as HTMLInputElement, '2026-12-31')
+    await type(document.querySelector('#add-time') as HTMLInputElement, '15:00')
+    let saved: (r: Response) => void = () => {}
+    override = (url, method) => (url === '/api/planner/bookings' && method === 'POST' ? new Promise<Response>(r => { saved = r }) : undefined)
+    await click(byText('button', 'Добавить'))
+    db.bookings = [...db.bookings, booking('b9', 'Новая', '2026-12-31T10:00:00+00:00')]
+    await settle(12_000)
+    expect(document.querySelector('#add-time-busy')).toBeNull()
+    saved(json(200, { ok: true }))
+    await settle()
+    expect(document.querySelector('#add-service')).toBeNull()
+    await click(byText('button', '31'))
+    expect(text()).toContain('Новая')
+  })
+
+  it('обрыв связи во время действия: понятная ошибка, кнопки живы, опрос идёт', async () => {
+    override = () => { throw new TypeError('Failed to fetch') }
+    await click(byText('button', 'Отклонить'))
+    await settle()
+    expect(text()).toContain('Не удалось')
+    expect((byText('button', 'Отклонить') as HTMLButtonElement).disabled).toBe(false)
+    override = null
+    db.drafts = [draft('d2', 'Динара')]
+    await settle(3_100)
+    expect(text()).toContain('Динара')
+  })
+
+  it('5xx: прежние данные на экране, потом свежие', async () => {
+    db.status = 503
+    await settle(10_100)
+    expect(text()).toContain('Алия')
+    expect(text()).toContain('Салтанат')
+    db.status = 200
+    db.drafts = []
+    await settle(10_100)
+    expect(text()).not.toContain('Алия')
+  })
+
+  it('401: экран входа с QR, списки больше не запрашиваются', async () => {
+    db.status = 401
+    db.session = 401
+    await settle(10_100)
+    await settle()
+    expect(document.querySelector('img')?.getAttribute('src')).toContain('data:image/png')
+    expect(text()).not.toContain('Алия')
+    const before = listCalls()
+    await settle(60_000)
+    expect(listCalls()).toBe(before)
+  })
+
+  it('открытая карточка показывает, что запись отменили с другого устройства', async () => {
+    await click([...document.querySelectorAll('table button')][0])
+    expect(byText('button', 'Перенести')).toBeTruthy()
+    db.bookings = [{ ...db.bookings[0], status: 'cancelled' }]
+    await settle(10_100)
+    expect(byText('button', 'Перенести')).toBeFalsy()
+  })
+})

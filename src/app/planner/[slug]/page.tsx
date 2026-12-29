@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import QRCode from 'qrcode'
 import type { AnalyticsSummary } from '@/lib/planner/analytics'
@@ -15,38 +15,12 @@ import {
   minutesForService, type MasterConflict, type ServiceMinutes,
 } from '@/lib/planner/bookingConflict'
 import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
+import { EMPTY_AGENDA, fetchAgenda, mergeAgenda, type Agenda, type Booking } from '@/lib/planner/agenda'
+import { startAutoRefresh, type AutoRefresh } from '@/lib/planner/autoRefresh'
+import { holdScroll } from '@/lib/planner/scrollAnchor'
 import './planner-form.css'
 
 type LoginState = { code: string; botUsername: string; qrDataUrl: string | null }
-
-type Draft = {
-  id: string
-  service_name: string
-  master_name: string | null
-  starts_at: string
-  duration_minutes: number | null
-  customer_name: string | null
-  customer_phone: string | null
-  notes: string | null
-  status: string
-  error_message: string | null
-  conversation_id: string
-  channel: string | null
-}
-
-type Booking = {
-  id: string
-  master_name: string | null
-  service_name: string
-  client_name: string | null
-  client_phone: string | null
-  starts_at: string
-  duration_minutes: number | null
-  status: string
-  conversation_id: string | null
-  source: string
-  amount?: string | number | null
-}
 
 type Theme = 'light' | 'dark' | 'auto'
 type Lang = 'ru' | 'kk'
@@ -387,7 +361,7 @@ export default function PlannerPage() {
   }
 
   if (authed) {
-    return <PlannerDashboard salonName={authed.salonName} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang} />
+    return <PlannerDashboard salonName={authed.salonName} theme={theme} setTheme={setTheme} lang={lang} setLang={setLang} onLoginExpired={checkSession} />
   }
 
   return (
@@ -852,28 +826,20 @@ const THEME_ORDER: Theme[] = ['light', 'dark', 'auto']
 const THEME_ICON: Record<Theme, string> = { light: '☀', dark: '☾', auto: '◐' }
 const THEME_KEY: Record<Theme, keyof typeof STRINGS['ru']> = { light: 'themeLight', dark: 'themeDark', auto: 'themeAuto' }
 
-function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
+function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginExpired }: {
   salonName: string
   theme: Theme
   setTheme: (v: Theme) => void
   lang: Lang
   setLang: (v: Lang) => void
+  // Сервер ответил 401: страница проверяет вход и, если он истёк, показывает экран входа.
+  onLoginExpired: () => Promise<void>
 }) {
-  const [drafts, setDrafts] = useState<Draft[]>([])
-  const [bookings, setBookings] = useState<Booking[]>([])
-  const [services, setServices] = useState<string[]>([])
-  const [masters, setMasters] = useState<string[]>([])
-  const [masterCategories, setMasterCategories] = useState<{ name: string; masters: string[] }[]>([])
-  const [crmLinked, setCrmLinked] = useState(false)
-  const [nextStep, setNextStep] = useState<{ key: 'agent'; count: number } | null>(null)
+  const [agenda, setAgenda] = useState<Agenda>(EMPTY_AGENDA)
+  const { drafts, bookings, services, masters, masterCategories, crmLinked, nextStep, nowMs, servicePrices, serviceMinutes } = agenda
+  const loading = !agenda.loaded
   const [hintHidden, setHintHidden] = useState(false)
-  // «Сейчас» для вечерней сверки: фиксируется при загрузке расписания, а не в рендере.
-  const [nowMs, setNowMs] = useState(0)
-  const [servicePrices, setServicePrices] = useState<Record<string, number | null>>({})
-  // «Минут» услуг салона: формы записи заранее показывают, когда мастер занят (находка основателя 28.12).
-  const [serviceMinutes, setServiceMinutes] = useState<ServiceMinutes>({})
   const [amounts, setAmounts] = useState<Record<string, string>>({})
-  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [showAddForm, setShowAddForm] = useState(false)
@@ -922,30 +888,40 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
     if (!analyticsLoaded) void loadAnalytics()
   }
 
-  const load = useCallback(async () => {
-    const [draftsRes, bookingsRes] = await Promise.all([
-      fetch('/api/planner/booking-drafts'),
-      fetch('/api/planner/bookings'),
-    ])
-    if (draftsRes.ok) setDrafts((await draftsRes.json()).drafts)
-    if (bookingsRes.ok) {
-      const data = await bookingsRes.json()
-      setBookings(data.bookings)
-      setServices(data.services || [])
-      setMasters(data.masters || [])
-      setMasterCategories(data.masterCategories || [])
-      setCrmLinked(Boolean(data.crmLinked))
-      setNowMs(Date.now())
-      setServicePrices(data.servicePrices || {})
-      setServiceMinutes(data.serviceMinutes || {})
-      const step = data.nextStep && data.nextStep.key === 'agent' ? data.nextStep : null
-      setNextStep(step)
-      if (step) {
-        try { setHintHidden(localStorage.getItem(`planner_hint_hidden_${step.key}`) === '1') } catch { setHintHidden(false) }
-      }
-    }
-    setLoading(false)
+  // Заявки и записи обновляются сами (просьба основателя 29.12): правила в src/lib/planner/autoRefresh.ts.
+  const refresherRef = useRef<AutoRefresh | null>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  const restoreScrollRef = useRef<(() => void) | null>(null)
+  const onLoginExpiredRef = useRef(onLoginExpired)
+  useEffect(() => { onLoginExpiredRef.current = onLoginExpired })
+
+  useEffect(() => {
+    let shown = EMPTY_AGENDA
+    const refresher = startAutoRefresh({
+      load: fetchAgenda,
+      apply: (data, { background }) => {
+        const next = mergeAgenda(shown, data, { background, nowMs: Date.now() })
+        if (next === shown) return
+        if (next.nextStep && next.nextStep.key !== shown.nextStep?.key) {
+          try { if (localStorage.getItem(`planner_hint_hidden_${next.nextStep.key}`) === '1') setHintHidden(true) } catch { /* приватный режим */ }
+        }
+        shown = next
+        if (background) restoreScrollRef.current = holdScroll(rootRef.current)
+        setAgenda(next)
+      },
+      onUnauthorized: () => onLoginExpiredRef.current(),
+    })
+    refresherRef.current = refresher
+    return () => refresher.stop()
   }, [])
+
+  useLayoutEffect(() => {
+    restoreScrollRef.current?.()
+    restoreScrollRef.current = null
+  }, [agenda])
+
+  // Любое действие с заявкой или записью: пока оно идёт, фон молчит, после него данные свежие.
+  const runAction: RunAction = action => (refresherRef.current ? refresherRef.current.act(action) : action())
 
   function hideHint() {
     setHintHidden(true)
@@ -953,39 +929,41 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
     try { localStorage.setItem(`planner_hint_hidden_${nextStep.key}`, '1') } catch { /* приватный режим: скрыто до перезагрузки */ }
   }
 
-  useEffect(() => { void load() }, [load])
+  // Соседнее действие могло начаться раньше, чем закончилось это: его кнопки не отпускаем.
+  function releaseBusy(id: string) {
+    setBusyId(prev => (prev === id ? null : prev))
+  }
 
   async function decideDraft(id: string, action: 'approve' | 'reject') {
     setBusyId(id)
     setError(null)
-    const res = await fetch('/api/planner/booking-drafts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ draftId: id, action }),
+    await runAction(async () => {
+      const res = await fetch('/api/planner/booking-drafts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ draftId: id, action }),
+      }).catch(() => null)
+      if (!res?.ok) {
+        const data = await readJson(res)
+        setError(busyErrorText(data, lang) || data.error || t(lang, 'decideFailed'))
+      }
     })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      setError(busyErrorText(data, lang) || data.error || t(lang, 'decideFailed'))
-    }
-    await load()
-    setBusyId(null)
+    releaseBusy(id)
   }
 
   async function cancelBooking(id: string) {
     if (!confirm(t(lang, 'confirmCancelPrompt'))) return
     setBusyId(id)
     setError(null)
-    const res = await fetch(`/api/planner/bookings/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'cancelled' }),
+    await runAction(async () => {
+      const res = await fetch(`/api/planner/bookings/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled' }),
+      }).catch(() => null)
+      if (!res?.ok) setError((await readJson(res)).error || t(lang, 'cancelFailed'))
     })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      setError(data.error || t(lang, 'cancelFailed'))
-    }
-    await load()
-    setBusyId(null)
+    releaseBusy(id)
   }
 
   // Evening reconciliation: past bookings nobody has marked yet. Only for a
@@ -1009,17 +987,15 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
     }
     if (!came && !confirm(t(lang, 'reconNoShowConfirm'))) return
     setBusyId(b.id)
-    const res = await fetch(`/api/planner/bookings/${b.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(came ? { status: 'completed', amount: suggestedAmount(b) } : { status: 'cancelled' }),
+    await runAction(async () => {
+      const res = await fetch(`/api/planner/bookings/${b.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(came ? { status: 'completed', amount: suggestedAmount(b) } : { status: 'cancelled' }),
+      }).catch(() => null)
+      if (!res?.ok) setError((await readJson(res)).error || t(lang, 'reconFailed'))
     })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      setError(data.error || t(lang, 'reconFailed'))
-    }
-    await load()
-    setBusyId(null)
+    releaseBusy(b.id)
   }
 
   const byDay = new Map<string, Booking[]>()
@@ -1030,9 +1006,11 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
   }
   const selectedBookings = byDay.get(selectedDateKey) || []
   const roster: SalonRoster = { services, masters, masterCategories }
+  // Открытая карточка показывает свежую запись: её могли перенести или отменить с другого устройства.
+  const openBooking = selectedBooking && (bookings.find(b => b.id === selectedBooking.id) ?? selectedBooking)
 
   return (
-    <main className="planner-shell plnr-page min-h-screen" data-planner-theme={theme}>
+    <main ref={rootRef} className="planner-shell plnr-page min-h-screen" data-planner-theme={theme}>
       {/* Founder: "растягиваешь планировщик на всю станицу... все сжатым
           смотрится" -- widened from the original max-w-3xl (768px). Not
           uncapped: on an ultrawide monitor a bare w-full would stretch
@@ -1091,7 +1069,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
             <h2 className="text-sm font-medium plnr-text-2 mb-2">{t(lang, 'draftsHeading')} ({drafts.length})</h2>
             <div className="space-y-3">
               {drafts.map(d => (
-                <div key={d.id} className="plnr-card rounded-xl p-4 space-y-2">
+                <div key={d.id} data-scroll-anchor className="plnr-card rounded-xl p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-medium">{d.service_name}{d.master_name ? ` — ${d.master_name}` : ''}</div>
                     {d.channel && <div className="text-xs plnr-text-2 shrink-0">{CHANNEL_LABEL[d.channel] || d.channel}</div>}
@@ -1142,7 +1120,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
             <p className="text-xs plnr-text-3 mb-2">{t(lang, 'reconHint')}</p>
             <div className="space-y-2">
               {unconfirmed.map(b => (
-                <div key={b.id} className="plnr-card rounded-xl p-3 flex items-center gap-3 flex-wrap">
+                <div key={b.id} data-scroll-anchor className="plnr-card rounded-xl p-3 flex items-center gap-3 flex-wrap">
                   <div className="min-w-0 flex-1 basis-56">
                     <div className="font-medium truncate">{b.service_name}{b.master_name ? ` — ${b.master_name}` : ''}</div>
                     <div className="text-sm plnr-text-2 truncate">
@@ -1183,7 +1161,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
           </section>
         )}
 
-        <section>
+        <section data-scroll-anchor>
           <div className="flex items-center gap-1 mb-3">
             <button
               type="button"
@@ -1249,14 +1227,14 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
         </section>
       </div>
 
-      {selectedBooking && (
+      {openBooking && (
         <BookingActionsModal
-          booking={selectedBooking}
+          booking={openBooking}
           lang={lang}
           onClose={() => setSelectedBooking(null)}
-          onMessage={selectedBooking.conversation_id ? () => { setMessageFor(selectedBooking); setSelectedBooking(null) } : null}
-          onReschedule={() => { setRescheduleFor(selectedBooking); setSelectedBooking(null) }}
-          onCancel={() => { setSelectedBooking(null); void cancelBooking(selectedBooking.id) }}
+          onMessage={openBooking.conversation_id ? () => { setMessageFor(openBooking); setSelectedBooking(null) } : null}
+          onReschedule={() => { setRescheduleFor(openBooking); setSelectedBooking(null) }}
+          onCancel={() => { setSelectedBooking(null); void cancelBooking(openBooking.id) }}
         />
       )}
       {selectedClient && (
@@ -1270,17 +1248,26 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang }: {
           serviceMinutes={serviceMinutes}
           initialDate={selectedDateKey}
           onClose={() => setShowAddForm(false)}
-          onSaved={() => { setShowAddForm(false); void load() }}
+          runAction={runAction}
+          onSaved={() => setShowAddForm(false)}
         />
       )}
       {messageFor && (
         <MessageModal booking={messageFor} lang={lang} onClose={() => setMessageFor(null)} onSent={() => setMessageFor(null)} />
       )}
       {rescheduleFor && (
-        <RescheduleModal booking={rescheduleFor} bookings={bookings} serviceMinutes={serviceMinutes} lang={lang} onClose={() => setRescheduleFor(null)} onSaved={() => { setRescheduleFor(null); void load() }} />
+        <RescheduleModal booking={rescheduleFor} bookings={bookings} serviceMinutes={serviceMinutes} lang={lang} onClose={() => setRescheduleFor(null)} runAction={runAction} onSaved={() => setRescheduleFor(null)} />
       )}
     </main>
   )
+}
+
+// Действие под защитой самообновления, см. PlannerDashboard.
+type RunAction = <R>(action: () => Promise<R>) => Promise<R>
+
+// Тело ответа с ошибкой; связь оборвалась или пришёл не JSON: пусто, форма покажет свою строку.
+async function readJson(res: Response | null) {
+  return (await res?.json().catch(() => null)) ?? {}
 }
 
 function ModalShell({ title, lang, onClose, children }: { title: string; lang: Lang; onClose: () => void; children: React.ReactNode }) {
@@ -1384,12 +1371,13 @@ function masterBusyState(args: {
   return { busyLine: intervals.length ? masterBusyLine(masterName, intervals, lang) : null, clash }
 }
 
-function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, onClose, onSaved }: {
+function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, runAction, onClose, onSaved }: {
   lang: Lang
   roster: SalonRoster
   bookings: Booking[]
   serviceMinutes: ServiceMinutes
   initialDate: string
+  runAction: RunAction
   onClose: () => void
   onSaved: () => void
 }) {
@@ -1435,21 +1423,23 @@ function AddBookingModal({ lang, roster, bookings, serviceMinutes, initialDate, 
     const phone = manualBookingPhone(clientPhone)
     if ('error' in phone) { setError(t(lang, 'phoneIncomplete')); return }
     setSaving(true)
-    const res = await fetch('/api/planner/bookings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serviceName, masterName, date, time, clientName, clientPhone: phone.phone ?? '' }),
+    await runAction(async () => {
+      const res = await fetch('/api/planner/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serviceName, masterName, date, time, clientName, clientPhone: phone.phone ?? '' }),
+      }).catch(() => null)
+      const data = await readJson(res)
+      setSaving(false)
+      if (!res?.ok) {
+        const localized = data.code === 'master_required' ? t(lang, 'masterRequired')
+          : data.code === 'service_without_masters' ? t(lang, 'noMasterForService')
+          : busyErrorText(data, lang)
+        setError(localized || data.error || t(lang, 'saveFailed'))
+        return
+      }
+      onSaved()
     })
-    const data = await res.json().catch(() => ({}))
-    setSaving(false)
-    if (!res.ok) {
-      const localized = data.code === 'master_required' ? t(lang, 'masterRequired')
-        : data.code === 'service_without_masters' ? t(lang, 'noMasterForService')
-        : busyErrorText(data, lang)
-      setError(localized || data.error || t(lang, 'saveFailed'))
-      return
-    }
-    onSaved()
   }
 
   return (
@@ -1647,11 +1637,12 @@ function MessageModal({ booking, lang, onClose, onSent }: { booking: Booking; la
   )
 }
 
-function RescheduleModal({ booking, bookings, serviceMinutes, lang, onClose, onSaved }: {
+function RescheduleModal({ booking, bookings, serviceMinutes, lang, runAction, onClose, onSaved }: {
   booking: Booking
   bookings: Booking[]
   serviceMinutes: ServiceMinutes
   lang: Lang
+  runAction: RunAction
   onClose: () => void
   onSaved: () => void
 }) {
@@ -1672,15 +1663,17 @@ function RescheduleModal({ booking, bookings, serviceMinutes, lang, onClose, onS
     if (clash) { setError(masterBusyMessage(clash, lang)); return }
     setSaving(true)
     setError(null)
-    const res = await fetch(`/api/planner/bookings/${bookingId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date, time }),
+    await runAction(async () => {
+      const res = await fetch(`/api/planner/bookings/${bookingId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, time }),
+      }).catch(() => null)
+      const data = await readJson(res)
+      setSaving(false)
+      if (!res?.ok) { setError(busyErrorText(data, lang) || data.error || t(lang, 'rescheduleFailed')); return }
+      onSaved()
     })
-    const data = await res.json().catch(() => ({}))
-    setSaving(false)
-    if (!res.ok) { setError(busyErrorText(data, lang) || data.error || t(lang, 'rescheduleFailed')); return }
-    onSaved()
   }
 
   return (
