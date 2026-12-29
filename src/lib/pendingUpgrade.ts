@@ -37,6 +37,14 @@ export function pendingUpgradeFromSearch(search: string): PendingUpgrade | null 
   return null
 }
 
+// Гость нажал «Подключить» на самой /upgrade (№ 37, 28.12.2026): вход, который эти же параметры прочитает
+// (pendingUpgradeFromSearch, postLoginRedirectFromSearch) и вернёт сюда с выбранным тарифом и периодом.
+// next нужен для письма, открытого в другом браузере: /login кладёт его в метаданные нового аккаунта.
+// Все части адреса из закрытых списков, чужой адрес сюда не попадает.
+export function upgradeLoginUrl(plan: PendingUpgrade['plan'], period: BillingPeriod): string {
+  return `/login?next=/upgrade&plan=${plan}&period=${period}`
+}
+
 // The one place that decides whether a stored entry still counts: valid
 // plan+period AND saved within the last 30 minutes.
 function freshPendingUpgrade(raw: string | null, now: number): PendingUpgrade | null {

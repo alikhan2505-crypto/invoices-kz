@@ -51,6 +51,20 @@ describe('QR «Проверить продавца по БИН» на беспл
     expect(vb[1]).toBe(vb[2])
     expect(svg).toContain('fill="#fff"')
   })
+
+  it('у SVG есть собственный размер: без него в скачанном PDF вместо QR тёмный обрезок (№ 36, 28.12.2026)', () => {
+    // html2canvas рисует картинку через drawImage с размером naturalWidth. Если в SVG только viewBox, браузер
+    // сообщает выдуманные 150x150, а рисует в другом масштабе, и в PDF попадает кусок кода.
+    const uri = docQrDataUri(docQrUrl('schet', TOO_BIN))
+    const svg = decodeURIComponent(uri.replace('data:image/svg+xml;charset=utf-8,', ''))
+    const open = svg.slice(0, svg.indexOf('>'))
+    const dim = Number(open.match(/viewBox="0 0 (\d+) /)![1])
+    const width = Number(open.match(/ width="(\d+)"/)?.[1])
+    const height = Number(open.match(/ height="(\d+)"/)?.[1])
+    expect(width).toBeGreaterThan(0)
+    expect(height).toBe(width)
+    expect(width % dim).toBe(0)
+  })
 })
 
 describe('QR подключён в четыре генератора только при showWatermark', () => {
