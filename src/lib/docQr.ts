@@ -14,6 +14,7 @@ import { validateBinIin } from './kzIdentifiers'
 //  - На документе нет слов «долг есть/нет», «надёжен»: мы не гарантируем результат от своего имени, QR только ведёт на проверку.
 //  - Рисуем сами SVG (QRCode.create синхронный): генераторы актов и накладных собирают HTML синхронно, а
 //    картинкой data:image/svg+xml QR одинаково выходит на экране, в печати и в html2pdf.
+//    Для html2pdf у SVG обязателен собственный размер (width и height), см. docQrDataUri.
 
 export type DocQrKind = 'schet' | 'avr' | 'kp' | 'nakladnaya'
 
@@ -51,8 +52,12 @@ export function docQrDataUri(text: string, color = '#1C2056'): string {
       path += `M${start + margin} ${y + margin}h${x - start}v1h-${x - start}z`
     }
   }
+  // width и height обязательны (28.12.2026): html2canvas рисует картинку через drawImage с размером
+  // naturalWidth, а у SVG с одним viewBox браузер сообщает выдуманные 150x150 и рисует в другом масштабе.
+  // В скачанном PDF вместо кода выходил его увеличенный угол. На листе размер задаёт стиль <img>.
+  const size = dim * 8
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges">` +
     `<rect width="${dim}" height="${dim}" fill="#fff"/><path d="${path}" fill="${color}"/></svg>`
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
