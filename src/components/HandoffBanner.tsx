@@ -96,13 +96,15 @@ export default function HandoffBanner() {
       style={{
         position: 'fixed', left: 16, right: 16, marginInline: 'auto', width: 'fit-content', zIndex: 60,
         bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
-        display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', justifyContent: 'center',
+        display: 'flex', alignItems: 'center', gap: 4,
         maxWidth: 'calc(100vw - 32px)', padding: '4px 4px 4px 16px', borderRadius: 16, fontSize: 13,
       }}
     >
-      <span style={{ color: 'var(--nav-text-secondary)' }}>{t.from(name)}</span>
-      <a href={handoffReturnHref(handoff, window.location.hostname)} style={{ color: 'var(--nav-accent)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 8px' }}>{t.back(name)}</a>
-      <button type="button" onClick={dismiss} aria-label={t.close} style={{ color: 'var(--nav-text-muted)', fontSize: 20, lineHeight: 1, minWidth: 44, minHeight: 44 }}>×</button>
+      <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, minWidth: 0 }}>
+        <span style={{ color: 'var(--nav-text-secondary)' }}>{t.from(name)}</span>
+        <a href={handoffReturnHref(handoff, window.location.hostname)} style={{ color: 'var(--nav-accent)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{t.back(name)}</a>
+      </span>
+      <button type="button" onClick={dismiss} aria-label={t.close} style={{ color: 'var(--nav-text-muted)', fontSize: 20, lineHeight: 1, minWidth: 44, minHeight: 44, flexShrink: 0 }}>×</button>
     </div>
   )
 }
