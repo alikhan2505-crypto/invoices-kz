@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, createElement } from 'react'
 import { byText, click, json, mountPage, pageText, unmountPage, waitFor } from '@/lib/kaspiShop/pageTestKit'
 import { aiAgentSetupDict } from '@/lib/i18n/aiAgentSetup'
+import { withoutHours } from '@/lib/aiAgent/businessProfile'
 
 const h = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn() },
@@ -50,7 +51,7 @@ const LONG = 'Ремонтируем стиральные машины на до
 const SALON = { name: 'QA Салон', phone: '+77763555177', address: 'Алматы, Абая 10', hours: '10:00-20:00', services: 2, masters: 1 }
 
 // Сервер: один черновик, сохранение и привязка меняют его, как настоящий маршрут.
-let srv: { agent: Record<string, any>; salon: typeof SALON | null; offline: boolean; fail: boolean; posts: any[] }
+let srv: { agent: Record<string, any>; salon: typeof SALON | null; offline: boolean; fail: boolean; failLoad: boolean; posts: any[] }
 const other = { template: 'other', salonLinked: false }
 
 function serve() {
@@ -63,10 +64,13 @@ function serve() {
       const body = JSON.parse(String(init.body))
       srv.posts.push(body)
       if (srv.fail) return json(500, { error: 'boom' })
+      // Привязка салона с часами убирает строку часов из описания, как saveDraft.
+      if (body.draft && body.template === 'salon' && srv.salon?.hours && !srv.agent.salonLinked) srv.agent.businessDescription = withoutHours(srv.agent.businessDescription)
       if (body.draft) Object.assign(srv.agent, body.template === 'salon' ? { template: srv.salon ? 'salon' : null, salonLinked: !!srv.salon } : { template: body.template, salonLinked: false })
       else Object.assign(srv.agent, { name: body.name, businessDescription: body.businessDescription })
       return json(200, { agent: { id: 'a1' } })
     }
+    if (url.startsWith('/api/ai-agent/settings?agentId=a1') && srv.failLoad) return json(500, { error: 'boom' })
     if (url.startsWith('/api/ai-agent/settings?agentId=a1')) return json(200, {
       wizard: true, agent: { ...srv.agent }, connections: [], kaspiShops: [], salon: srv.salon,
       prefill: { companyName: 'ТОО «Тест Pro»', phone: '87010000000', requisites: 'ready' },
@@ -97,7 +101,7 @@ beforeEach(() => {
   sessionStorage.clear(); localStorage.clear()
   h.user = 'u1'; h.plan = 'pro'
   for (const f of [h.router.push, h.router.replace, h.sdk]) f.mockReset()
-  srv = { agent: { id: 'a1', name: 'ТОО «Тест Pro»', tone: 'friendly', goal: 'answer_questions', collectFields: ['name', 'phone'], businessDescription: '', isEnabled: false, isDraft: true, launchedAt: null, ...other }, salon: null, offline: false, fail: false, posts: [] }
+  srv = { agent: { id: 'a1', name: 'ТОО «Тест Pro»', tone: 'friendly', goal: 'answer_questions', collectFields: ['name', 'phone'], businessDescription: '', isEnabled: false, isDraft: true, launchedAt: null, ...other }, salon: null, offline: false, fail: false, failLoad: false, posts: [] }
   serve()
 })
 afterEach(async () => { await unmountPage(); vi.restoreAllMocks() })
@@ -188,11 +192,66 @@ describe('№ 38: на шаге 2 видно шаблон, «Изменить» 
     expect(step()).toBe('1')
     expect(document.querySelectorAll('[data-template]')).toHaveLength(4)
   })
-  it('шаблон неизвестен: «Другое» за человека не выдумываем', async () => {
+  it('черновик из списка, шаблон по полям не узнать: не выдумываем, «Выбрать» ведёт к карточкам', async () => {
     srv.agent.template = null
-    await open('?agent=a1&step=2')
+    await open('?agent=a1')
+    expect(step()).toBe('2')
     expect(field(s.descLabel)).toBeTruthy()
-    expect(button(s.templateChange)).toBeNull()
+    expect(pageText()).toContain(`${s.templateLabel}: ${s.templateNone}`)
+    await click(button(s.templateChoose))
+    expect(step()).toBe('1')
+    expect(document.querySelectorAll('[data-template]')).toHaveLength(4)
+    expect(document.querySelector('[data-template][aria-pressed="true"]')).toBeNull()
+  })
+  it('«Салон» и обратно: часы, которые убрала привязка, не считаются сохранёнными', async () => {
+    srv.salon = SALON
+    srv.agent.template = 'services'
+    await open('?agent=a1&step=2')
+    await type(s.hoursLabel, '9-18')
+    await type(s.descLabel, LONG)
+    await click(button(s.next))
+    expect(srv.agent.businessDescription).toContain('9-18')
+    await click(button(s.back))
+    for (const key of ['salon', 'services']) {
+      await click(button(s.templateChange))
+      await click(document.querySelector(`[data-template="${key}"]`))
+    }
+    expect(srv.agent.businessDescription).not.toContain('9-18')
+    expect(field(s.hoursLabel).value).toBe('9-18')
+    await reload('?agent=a1')
+    expect(step()).toBe('2')
+    expect(field(s.hoursLabel).value).toBe('9-18')
+    await click(button(s.next))
+    expect(srv.agent.businessDescription).toContain('9-18')
+    expect(sessionStorage.length).toBe(0)
+  })
+  it('смена карточки без правок лишней копии не оставляет', async () => {
+    srv.agent.template = 'services'
+    await open('?agent=a1&step=2')
+    // Из базы адрес вернётся без лишних пробелов: это не правка владельца.
+    await type(s.addressLabel, 'Абая  1 ')
+    await type(s.descLabel, LONG)
+    await click(button(s.next))
+    await click(button(s.back))
+    await click(button(s.templateChange))
+    await click(document.querySelector('[data-template="shop"]'))
+    expect(sessionStorage.length).toBe(0)
+  })
+  it('шаблон записан, а загрузка упала: адрес уже про новый шаблон', async () => {
+    for (const [from, to, qs] of [[null, 'services', '&template=salon'], ['services', 'salon', '']] as const) {
+      srv.agent.template = from
+      srv.failLoad = false
+      await reload(`?agent=a1&step=2${qs}`)
+      await click(button(s.templateChange))
+      srv.failLoad = true
+      await click(document.querySelector(`[data-template="${to}"]`))
+      expect(document.querySelector('[data-template]'), to).toBeNull()
+      srv.failLoad = false
+      await reload()
+      expect(step(), to).toBe('1')
+      expect(document.querySelector('[data-template][aria-pressed="true"]')?.getAttribute('data-template'), to).toBe(to)
+      await unmountPage()
+    }
   })
   it('карточка «Услуги» называет примеры', () => {
     expect(s.templates.services.text).toBe('СТО, ремонт, клининг и другие услуги. Рассказывает об услугах и собирает заявки: имя, телефон и задачу клиента.')

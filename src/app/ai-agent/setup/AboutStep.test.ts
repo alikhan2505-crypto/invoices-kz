@@ -36,11 +36,14 @@ describe('шаг 2: строка «Шаблон: …» и «Изменить»',
       expect(off(html, s.templateChange), key).toBe(false)
     }
   })
-  it('шаблон неизвестен: строки нет, поля на месте', () => {
+  it('шаблон неизвестен: названия не выдумываем, «Выбрать» есть', () => {
     const html = render({ template: null })
+    expect(lines(html)).toContain(`${s.templateLabel}: ${s.templateNone}`)
+    for (const key of TEMPLATE_KEYS) expect(lines(html), key).not.toContain(`${s.templateLabel}: ${s.templates[key].title}`)
+    expect(off(html, s.templateChoose)).toBe(false)
     expect(html).not.toContain(s.templateChange)
-    expect(lines(html)).not.toContain(`${s.templateLabel}:`)
     expect(html).toContain(s.descPlaceholder.other)
+    expect(off(render({ template: null, saving: true }), s.templateChoose)).toBe(true)
   })
   it('вместо полей спрашивают про планировщик: строка тоже есть', () => {
     const html = render({ template: 'salon', askPlanner: true, link: null })

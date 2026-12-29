@@ -346,8 +346,18 @@ export default function SetupWizard() {
     setRequisites(l.prefill.requisites)
     setConnections(l.connections)
     setKaspiShops(l.kaspiShops)
-    if (keepForm) return false
     const server = formFromAgent(l.agent)
+    if (keepForm) {
+      // Привязка салона убирает из описания часы: то, что сервер поменял сам,
+      // сохранённым в форме больше не считаем.
+      const before = agent ? formFromAgent(agent) : EMPTY_FORM
+      setSavedForm(prev => {
+        const saved = { ...prev }
+        for (const f of Object.keys(server) as (keyof AboutForm)[]) if (server[f] !== before[f]) saved[f] = server[f]
+        return saved
+      })
+      return false
+    }
     const unsaved = readUnsavedAbout(l.agent.id, userIdRef.current)
     const salonFill = unsaved?.salonFill === true && l.agent.salonLinked
     const opened = fillForm({ form: server, filled: {} }, l, key, { saved, justLinked: justLinked || salonFill })
@@ -378,10 +388,11 @@ export default function SetupWizard() {
     try {
       const id = await postTemplate(key, agent?.id)
       if (!id || !aliveRef.current) return
-      // Черновик уже есть -- сразу в адрес: обновление страницы продолжит его,
-      // даже если загрузка ниже не удастся, а «Назад» с шага 2 вернёт к
-      // карточкам этого же агента, а не создаст второго.
-      if (!agent) { salonHintRef.current = key === 'salon'; pinUrl(id, 1, 'replace') }
+      // Черновик и выбор уже записаны -- сразу в адрес: обновление страницы
+      // продолжит его с этим шаблоном, даже если загрузка ниже не удастся, а
+      // «Назад» с шага 2 вернёт к карточкам этого же агента, а не создаст второго.
+      salonHintRef.current = key === 'salon'
+      pinUrl(id, step, 'replace')
       const loaded = await loadAgent(id)
       if (!loaded || !aliveRef.current) return
       applyLoaded(loaded, key, !!agent, loaded.agent.salonLinked && !agent?.salonLinked)

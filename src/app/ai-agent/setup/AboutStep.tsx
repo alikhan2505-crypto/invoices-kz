@@ -32,7 +32,7 @@ export default function AboutStep({ headingRef, ...p }: {
   s: AiAgentSetupDict
   tf: AiAgentFormsDict
   headingRef: Ref<HTMLHeadingElement>
-  // null: по полям агента шаблон не узнать, строку «Шаблон: …» не показываем.
+  // null: по полям агента шаблон не узнать, тогда «не выбран» и «Выбрать».
   template: TemplateKey | null
   form: AboutForm
   onChange: (patch: Partial<AboutForm>) => void
@@ -71,14 +71,12 @@ export default function AboutStep({ headingRef, ...p }: {
     <>
       <h2 ref={headingRef} tabIndex={-1} className="text-xl font-bold mb-1 outline-none" style={textStyle}>{s.aboutTitle}</h2>
       {/* С /salon и по ссылке с шаблоном шаг 1 пропускается: выбор должен быть виден и здесь. */}
-      {template && (
-        <div className="flex items-center gap-3 mt-2 mb-3">
-          <p id="setup-template" className="min-w-0 break-words text-sm" style={{ color: 'var(--nav-text-secondary)' }}>
-            {`${s.templateLabel}: `}<span className="font-semibold" style={textStyle}>{s.templates[template].title}</span>
-          </p>
-          <button type="button" onClick={p.onBack} disabled={locked} aria-describedby="setup-template" className={`${SECONDARY_BTN} flex-shrink-0`} style={textStyle}>{s.templateChange}</button>
-        </div>
-      )}
+      <div className="flex items-center gap-3 mt-2 mb-3">
+        <p id="setup-template" className="min-w-0 break-words text-sm" style={{ color: 'var(--nav-text-secondary)' }}>
+          {`${s.templateLabel}: `}<span className="font-semibold" style={textStyle}>{template ? s.templates[template].title : s.templateNone}</span>
+        </p>
+        <button type="button" onClick={p.onBack} disabled={locked} aria-describedby="setup-template" className={`${SECONDARY_BTN} flex-shrink-0`} style={textStyle}>{template ? s.templateChange : s.templateChoose}</button>
+      </div>
       {!p.askPlanner && <p className="text-sm mb-4" style={{ color: 'var(--nav-text-secondary)' }}>{s.aboutText}</p>}
     </>
   )

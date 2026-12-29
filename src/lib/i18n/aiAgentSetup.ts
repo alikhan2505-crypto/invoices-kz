@@ -43,6 +43,9 @@ export interface AiAgentSetupDict {
   aboutText: string
   templateLabel: string
   templateChange: string
+  // Шаблон по полям агента не узнать (salonIntent.ts): название не выдумываем.
+  templateNone: string
+  templateChoose: string
   nameLabel: string
   nameNeeded: string
   phoneLabel: string
@@ -185,6 +188,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     aboutText: 'Агент расскажет это клиентам. Проверьте поля и нажмите «Дальше».',
     templateLabel: 'Шаблон',
     templateChange: 'Изменить',
+    templateNone: 'не выбран',
+    templateChoose: 'Выбрать',
     nameLabel: 'Название',
     nameNeeded: 'Впишите название, без него нельзя пойти дальше',
     phoneLabel: 'Телефон для клиентов',
@@ -325,9 +330,11 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
 
     aboutTitle: 'Өзіңіз туралы айтып беріңіз',
     aboutText: 'Агент клиенттерге осыны айтады. Өрістерді тексеріп, «Әрі қарай» батырмасын басыңыз.',
-    // № 38, 29.12.2026: templateLabel, templateChange и примеры в карточке «Қызмет көрсету» на вычитке
+    // № 38, 29.12.2026: templateLabel, templateChange, templateNone, templateChoose и примеры в карточке «Қызмет көрсету» на вычитке
     templateLabel: 'Үлгі',
     templateChange: 'Өзгерту',
+    templateNone: 'таңдалмаған',
+    templateChoose: 'Таңдау',
     nameLabel: 'Атауы',
     nameNeeded: 'Атауын жазыңыз, онсыз әрі қарай өту мүмкін емес',
     phoneLabel: 'Клиенттерге арналған телефон',
@@ -470,6 +477,8 @@ export const aiAgentSetupDict: Record<Lang, AiAgentSetupDict> = {
     aboutText: 'The agent will tell this to customers. Check the fields and press “Next”.',
     templateLabel: 'Template',
     templateChange: 'Change',
+    templateNone: 'not selected',
+    templateChoose: 'Choose',
     nameLabel: 'Name',
     nameNeeded: 'Enter a name to continue',
     phoneLabel: 'Phone for customers',
