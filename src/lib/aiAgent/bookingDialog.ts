@@ -10,7 +10,7 @@ import {
 } from './bookingReply'
 import { almatyDay, phonesIn, plain, writtenPhones } from './bookingTime'
 import { splitSentences } from './sentences'
-import { missingFromDialog, openFrom, readTurn, type Turn } from './bookingTurn'
+import { asksOnce, missingFromDialog, openFrom, readTurn, type Turn } from './bookingTurn'
 
 // Ход агента салона целиком: ответ модели, вызовы инструмента, принудительный вызов и последняя
 // проверка. Клиенту отсюда не может уйти обещание, за которым нет строки в базе: что бы модель ни
@@ -70,6 +70,12 @@ const sameRequest = (a: Asked, b: Asked) =>
   (!a.service || !b.service || mentionsService(a.service, b.service) || mentionsService(b.service, a.service))
   && (!a.date || !b.date || a.date === b.date) && (!a.time || !b.time || a.time === b.time)
   && (!a.name || !b.name || a.name.slice(0, 3) === b.name.slice(0, 3))
+// Модель назвала день или время, которых клиент не говорил, получила отказ и в том же ходе исправилась.
+const corrected = (f: FailedCall, fact: BookingFact): boolean => {
+  const wrong = f.outcome.missing ?? []
+  const asked = askedIn(f.input)
+  return sameRequest({ ...asked, date: wrong.includes('requested_date') ? '' : asked.date, time: wrong.includes('requested_time') ? '' : asked.time }, askedBy(fact))
+}
 const sameRow = (a: BookingFact, b: BookingFact) =>
   new Date(a.startsAt).getTime() === new Date(b.startsAt).getTime() && plain(a.service) === plain(b.service) && plain(a.customerName ?? '').trim() === plain(b.customerName ?? '').trim()
 
@@ -130,7 +136,8 @@ export async function runBookingDialog(o: {
         isNew = true
       }
       if (!created.some(r => sameRow(r, outcome.fact))) created.push(outcome.fact)
-      failed = failed.filter(f => !sameRequest(askedIn(f.input), askedBy(outcome.fact)))
+      const once = asksOnce(words, facts.services)
+      failed = failed.filter(f => !(sameRequest(askedIn(f.input), askedBy(outcome.fact)) || (once && corrected(f, outcome.fact))))
       return true
     }
     const now = askedIn(input)

@@ -1,5 +1,5 @@
 import type { BookingToolInput } from './bookingDrafts'
-import { foldRe, hintsDay, hintsTime, mentionedDays, mentionedTimes, phonesIn, plain, timeMatches, type TimeMention } from './bookingTime'
+import { asksDay, dayNumbers, foldRe, hintsDay, hintsTime, mentionedDays, mentionedTimes, phonesIn, plain, timeMatches, type TimeMention } from './bookingTime'
 import { splitSentences } from './sentences'
 
 // Что из переданного моделью действительно прозвучало в диалоге. Принудительный вызов инструмента
@@ -233,11 +233,32 @@ export function agreedTimes(w: DialogWords): TimeMention[] {
   ]
 }
 
+// «Маникюр 31 в 12:00»: число месяца без месяца и переписка, в которой оно уже не час.
+function numberDays(w: DialogWords, now: number): { date: string; words: DialogWords }[] {
+  return w.lines.flatMap((l, i) => (l.from !== 'client' ? [] : dayNumbers(l.text, w.lines[i - 1]?.from === 'agent' && asksDay(w.lines[i - 1].text), l.at ?? now)
+    .map(({ date, rest }) => ({ date, words: { lines: w.lines.map(x => (x === l ? { ...l, text: rest } : x)) } }))))
+}
+
+/** День и время прозвучали: инструменту есть с чем работать. Какой это день, решает модель. */
+export const slotNamed = (w: DialogWords, now = Date.now()) =>
+  (agreedDays(w, now).length > 0 && agreedTimes(w).length > 0) || numberDays(w, now).some(d => agreedTimes(d.words).length > 0)
+
 // ── мастер и пожелания: модель любит дописать своё ──
 
 // «Динара завтра не работает», «у Ларисы занято»: этого мастера агент не предлагает.
 const NOT_FREE = foldRe(/занят|заброниров|недоступ|отдыха|выходн|отпуск|уже\s+(?:есть|назначен\p{L}*)\s+запис|(?<!\p{L})(?:не|нет|жоқ|not|off|busy|taken|booked)(?!\p{L})|бос\s+емес|істемей|n't|unavailable/u)
 const CLAUSE = foldRe(/[,;]|:\s|\s[—–-]\s|(?<!\p{L})(?:но|а|зато|или|либо|немесе|but|or)(?!\p{L})/u)
+
+// Как зовут саму клиентку: «меня зовут Динара» и ответ на вопрос об имени. Мастера могут звать так же.
+const CALLS_SELF = foldRe(/(?<!\p{L})(?:зовут|мо[её]\s+имя|имя|я|это|атым|есімім|name\s+is|i'm|i\s+am)[\s:,-]+(\p{L}{2,})/gu)
+const ASKS_NAME = foldRe(/зовут|(?<!\p{L})имя|(?<!\p{L})аты(?:ңыз|\s)|есім|(?<!\p{L})name/u)
+const saidNames = (w: DialogWords) => w.lines.flatMap((l, i) => {
+  if (l.from !== 'client') return []
+  const t = plain(l.text)
+  const asked = w.lines[i - 1]?.from === 'agent' ? plain(w.lines[i - 1].text) : ''
+  const answer = ASKS_NAME.test(asked) && !/мастер|шебер|master|stylist/u.test(asked) ? t.match(/^[^\p{L}]*(\p{L}+(?:\s\p{L}+)?)\s*(?:$|[^\p{L}\s])/u)?.[1] : undefined
+  return [...[...t.matchAll(CALLS_SELF)].map(m => m[1]), ...(answer ? [answer] : [])]
+})
 
 /**
  * Кого из мастеров клиент выбрал. last: сказал «к Ларисе», ответил именем на вопрос о мастере или
@@ -246,7 +267,10 @@ const CLAUSE = foldRe(/[,;]|:\s|\s[—–-]\s|(?<!\p{L})(?:но|а|зато|ил
  */
 function chosenMasters(w: DialogWords, masters: string[], own: string, time: string): { refused: Set<string>; allowed: (name: string) => boolean; last: string | null } {
   const agreed = new Set(accepted(w))
-  const isOwn = (name: string) => mastersIn(own, masters).includes(name)
+  const ownNames = mastersIn(own, masters)
+  const isOwn = (name: string) => ownNames.includes(name)
+  // «Спасибо, Динара!» это обращение к клиентке. «Свободны Лариса и Динара» и «к Динаре» всё же мастера.
+  const offers = (p: string, listed: boolean) => [...new Set(masterMentions(p, masters).filter(m => m.to || listed || !isOwn(m.name)).map(m => m.name))]
   const named = new Set<string>()
   const offeredBy = new Set<string>()
   const refused = new Set<string>()
@@ -259,7 +283,7 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
   for (const l of w.lines) {
     if (l.from === 'agent') {
       former = null
-      const parts = splitSentences(l.text).map(s => ({ question: s.text.includes('?'), free: plain(s.text).split(CLAUSE).filter(p => !NOT_FREE.test(p)).map(p => ({ p, who: mastersIn(p, masters) })).filter(p => p.who.length > 0) })).filter(s => s.free.length > 0)
+      const parts = splitSentences(l.text).map(s => ({ question: s.text.includes('?'), free: plain(s.text).split(CLAUSE).filter(p => !NOT_FREE.test(p)).map(p => ({ p, who: offers(p, masterMentions(s.text, masters).some(m => !m.to && !isOwn(m.name))) })).filter(p => p.who.length > 0) })).filter(s => s.free.length > 0)
       const free = parts.flatMap(s => s.free)
       const all = [...new Set(free.flatMap(p => p.who))]
       asked = all
@@ -391,9 +415,10 @@ export interface Grounded {
 /**
  * Оставляет в аргументах инструмента только то, что прозвучало, и называет недостающее из услуги, дня и
  * времени. Имя и телефон решает исполнитель: у него есть ещё сохранённые контакты и номер WhatsApp.
- * since: когда создана последняя заявка, мастер из прежней просьбы на новую не переходит.
+ * since: когда создана последняя заявка, мастер из прежней просьбы на новую не переходит. knownName: имя
+ * клиента, сохранённое раньше.
  */
-export function groundBookingInput(raw: BookingToolInput, words: DialogWords, services: string[] = [], now = Date.now(), o: { masters?: string[]; since?: number } = {}): Grounded {
+export function groundBookingInput(raw: BookingToolInput, words: DialogWords, services: string[] = [], now = Date.now(), o: { masters?: string[]; since?: number; knownName?: string | null } = {}): Grounded {
   const client = clientTexts(words)
   const input: BookingToolInput = { ...raw }
   const missing: BookingField[] = []
@@ -405,11 +430,13 @@ export function groundBookingInput(raw: BookingToolInput, words: DialogWords, se
   // «Завтра» отсчитывается от дня, когда это написано, а не от сегодняшнего.
   const date = text(raw.requested_date)
   const days = agreedDays(words, now)
-  const dayKnown = !!date && days.some(d => d.includes(date))
+  const said = !!date && days.some(d => d.includes(date))
+  const byNumber = said ? undefined : numberDays(words, now).find(d => d.date === date)
+  const dayKnown = said || !!byNumber
   if (!dayKnown) delete input.requested_date
 
   const time = text(raw.requested_time)
-  const times = agreedTimes(words)
+  const times = agreedTimes(byNumber?.words ?? words)
   const timeKnown = !!time && times.some(m => timeMatches(m, time))
   if (!timeKnown) delete input.requested_time
   const recent = client.slice(-3).filter(t => !refuses(t))
@@ -421,7 +448,7 @@ export function groundBookingInput(raw: BookingToolInput, words: DialogWords, se
   if (!timeKnown && !confirm) missing.push('requested_time')
 
   const fresh = words.lines.filter((l, i) => i === words.lines.length - 1 || l.at === undefined || l.at > since)
-  const own = text(raw.customer_name)
+  const own = [text(raw.customer_name), o.knownName ?? '', ...(masters.length ? saidNames(words) : [])].join(', ')
   const chosen = chosenMasters({ lines: fresh }, masters, own, time)
   const asked = text(raw.master_name)
   if (asked) {

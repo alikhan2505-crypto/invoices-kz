@@ -41,13 +41,12 @@ export function buildBookingToolExecutor(
       const saidPhone = lastSaidPhone(clientTexts(words))
       const facts = await loadBookingFacts(supabase, conversationId, salonInfo.services, salonInfo.masters)
       const since = Math.max(-Infinity, ...facts.rows.map(r => (r.createdAt ? new Date(r.createdAt).getTime() : -Infinity)))
-      const { input, missing: unsaid, confirm, forOther } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since })
-
       const { data: conv } = await supabase
         .from('ai_agent_conversations')
         .select('collected_name, collected_phone, channel, external_thread_id')
         .eq('id', conversationId)
         .single()
+      const { input, missing: unsaid, confirm, forOther } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since, knownName: conv?.collected_name || known?.name })
       // WhatsApp's external_thread_id IS the customer's own number (see
       // whatsappWebhookHandler.ts: external_thread_id: params.from, the
       // wa_id every inbound message carries) -- live gap found 18.09.2026:

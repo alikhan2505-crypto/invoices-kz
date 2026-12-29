@@ -1,9 +1,9 @@
 import { activeRows, ASKING, ASKS_CONTACTS, matching, type BookingFact, type BookingFacts, type Mentions } from './bookingClaims'
 import {
-  agreedDays, agreedTimes, asksBack, BOOK_VERB, booksPerson, clientTexts, currentText, INFO, lastSaidPhone, mastersIn, mentionsService, refuses, type BookingField, type DialogWords,
+  agreedDays, agreedTimes, asksBack, BOOK_VERB, booksPerson, booksSelf, clientTexts, currentText, INFO, lastSaidPhone, mastersIn, mentionsService, refuses, slotNamed, type BookingField, type DialogWords,
 } from './bookingGrounding'
 import { leftover, type Leftover } from './bookingLeftover'
-import { almatyDay, foldRe, mentionedDays, mentionedTimes, phonesIn, plain } from './bookingTime'
+import { almatyDay, foldRe, hintsMoreDays, mentionedDays, mentionedTimes, phonesIn, plain } from './bookingTime'
 import { splitSentences } from './sentences'
 
 // Что клиент делает этим сообщением: записывается, просит ещё одну запись, меняет прежнюю, отказывается
@@ -187,7 +187,7 @@ export function readTurn(w: DialogWords, facts: BookingFacts, now = Date.now(), 
 
   // Для новой просьбы день и время прежней заявки не годятся.
   const scope = open ? found.lines : w
-  const slot = (agreedDays(scope, now).length > 0 && agreedTimes(scope).length > 0) || !!open?.slot || (!!open?.left && open.times.length > 0 && open.days.length > 0)
+  const slot = slotNamed(scope, now) || !!open?.slot || (!!open?.left && open.times.length > 0 && open.days.length > 0)
   const waiting = rows.length === 0 || !!open
   const asking = splitSentences(plain(lastToClient)).filter(s => ASKING.test(s.text)).map(s => s.text)
   const askedContacts = asking.some(s => ASKS_CONTACTS.test(s))
@@ -203,6 +203,15 @@ export function readTurn(w: DialogWords, facts: BookingFacts, now = Date.now(), 
   const step = !refused && !change && !other && (contacts || ASKS_OWN.test(t) || agreed || (about && !asksOnly && (names || BOOK_VERB.test(t))))
   return { about, refuses: refused, asksInfo: INFO.test(t), asked: back || ASKS_SLOT.test(t), change, asksBesides, separate, own, open, slot, contacts, step }
 }
+
+const SEVERAL = foldRe(/(?<!\p{L})(?:двое|двоих|двоим|вдвоем|трое|троих|втроем|обе|обеих|оба|обоих|екеуі\p{L}*|both|две|два\s+раза)(?!\p{L})/u)
+/** В последних словах клиента ровно одна запись: ни «ещё», ни второго дня, времени, услуги или человека. */
+export const asksOnce = (w: DialogWords, services: string[], now = Date.now()): boolean =>
+  clientTexts(w).slice(-3).every(text => {
+    const m = readClient(text, services, now)
+    return m.days.length < 2 && m.times.length < 2 && m.services.length < 2 && !ANOTHER.test(plain(text)) && !SEVERAL.test(plain(text))
+      && !hintsMoreDays(text, now) && !(booksPerson(text) && booksSelf(text))
+  })
 
 /** Чего не хватает, если инструмент так и не был вызван. */
 export function missingFromDialog(w: DialogWords, open: OpenRequest | null, now = Date.now()): BookingField[] {

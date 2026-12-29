@@ -80,7 +80,8 @@ const KK_DONE = '(?!түсін)\\p{L}{2,}(?:дым|дім|тым|тім|дық|�
 const KAZAKH = /[әғқңөұүһі]|(?<!\p{L})(?:ертен|бугин|ушин|бен|сиз\p{L}*|жаксы|салем|рахмет|керек|жаз(?:у|ыныз)\p{L}*|болады|саган|маган)(?!\p{L})/iu
 /** Ответ или клиент по-казахски, в том числе без казахских букв. */
 export const isKazakh = (text: string) => KAZAKH.test(text) || /\p{L}{2,}ныз(?!\p{L})/u.test(plain(text))
-const KK_OWN = new RegExp(fold(`^(?:${KK_DONE}|\\p{L}+[лн](?:ған|ген))$`), 'u')
+// «Кез келген уақыт» это «любое время», хотя по форме «пришедший».
+const KK_OWN = new RegExp(fold(`^(?!келген$)(?:${KK_DONE}|\\p{L}+[лн](?:ған|ген))$`), 'u')
 const byForm = (raw: string, text: string) =>
   (KAZAKH.test(raw) ? text.replace(/\p{L}+/gu, word => (KK_OWN.test(word) ? word : '_'.repeat(word.length))) : text)
 // «Вы выбрали», «вы написали»: рассказ о клиенте, а не о сделанном.
@@ -91,7 +92,8 @@ const REQUESTS = foldRe(/\?|(?<!\p{L})(?:напиши|укажи|назови|п
 // Просьба назвать недостающее. Обещание, которое стоит после неё, это условие: «напишите имя, и я оформлю».
 export const ASKS_CONTACTS = foldRe(/зовут|обращаться|представ(?:ьтесь|иться)|(?<!\p{L})(?:ваше\s+)?имя|телефон|номер|контакт|аты(?:ңыз|\s)|есім|нөмір|(?:your|'s)\s+name|phone|number|contact/u)
 export const ASKING = foldRe(/\?|осталось\s+(?:\p{L}+\s+)?(?:узнать|назвать|написать|указать|имя|телефон|номер)|(?:имя|телефон|номер)\p{L}*,?\s+пожалуйста|понадоб|необходим|напиши|укажи|назови|подскажи|скажи|уточни|пришли|остав|(?<!\p{L})дайте|сообщи|нуж(?:н|ен)|айтыңыз|жазыңыз|жіберіңіз|please|tell|send|share|need/u)
-const DETAILS = foldRe(/услуг|врем|(?<!\p{L})(?:день|дат[ау]|час)|қызмет|уақыт|күн|service|time|day|date/u)
+// «Когда» и «қашан» спрашивают о дне, только если это вопрос, а не «когда владелец подтвердит».
+const DETAILS = foldRe(/услуг|врем|(?<!\p{L})(?:день|дат[ау]|час|во\s+сколько|(?:к|на)\s+скольки)|қызмет|уақыт|күн|нешеде|нешеге|service|time|day|date|^(?!.*(?:подтверд|ответ|раста|жауап|confirm|repl|answer)).*(?<!\p{L})(?:когда|қашан|when)(?!\p{L}).*\?/u)
 const asks = (text: string) => ASKING.test(text) && (ASKS_CONTACTS.test(text) || DETAILS.test(text))
 /** Ответ спрашивает то, чего не хватает для заявки. */
 export const asksForDetails = (reply: string) => splitSentences(plain(reply)).some(s => asks(s.text))
@@ -119,7 +121,9 @@ const YOURS = has('(?:ваш|тво)\\p{L}*\\s+(?:\\p{L}+\\s+)?(?:мест[оа]
 const GENERAL = has('при\\s+\\p{L}+|бесплатн\\p{L}*|платн\\p{L}*|предоплат\\p{L}*|стоит\\s+\\d+|стоимость|free|зовут|можно|\\p{L}+(?:уға|уге)\\s+болады|обычно|всегда|ведется|ведем|каждый|любо[ейм]|любое|usually|always|any')
 
 // Предложение, а не сделанное: «могу записать к Динаре», «рассмотрите запись к другому мастеру».
-const OFFER = foldRe(/(?<!\p{L})(?:мо(?:гу|жем|жете)|предл(?:ага|ож)\p{L}*|рассмотрите|попроб\p{L}*|либо|или|ұсын\p{L}*|немесе|can|could|how\s+about|would|\p{L}+'d|happy\s+to)(?!\p{L})/u)
+const OFFER = foldRe(/(?<!\p{L})(?:мо(?:гу|жем|жете)|предл(?:ага|ож)\p{L}*|рассмотрите|попроб\p{L}*|либо|или|ұсын\p{L}*|немесе|жазуға\s+дайын\p{L}*|can|could|how\s+about|would|\p{L}+'d|happy\s+to)(?!\p{L})/u)
+// «To check your appointment status, please contact us»: для чего звонить, а не то, что запись есть.
+const PURPOSE = /^\s*(?:(?:and|or|but)\s+)?to\s+(?:check|verify|find\s+out|look\s+up|see|know|get)(?!\p{L})/u
 // «У Ларисы в это время уже есть запись», «назначен другой клиент»: чужая. «У Ларисы ваша запись» нет.
 const OTHERS_ROW = /(?<!\p{L})у\s+(?!(?:вас|тебя|нас)(?!\p{L}))\p{L}+\s+.*(?:запис|друг\p{L}+\s+клиент)/u
 const FOR_CLIENT = /(?<!\p{L})(?:ваш\p{L}*|тво\p{L}*|на\s+(?:вас|тебя)|у\s+нас|(?:для|за)\s+(?:вас|вами|тебя|тобой))(?!\p{L})/u
@@ -210,7 +214,7 @@ const RULES: Rule[] = [
   { kind: 'contact', future: true, contextual: true, verb: w("(?:owner|manager|salon|admin|administrator|stylist|master|they|he|she|we|someone|team)(?:'ll|\\s+will)\\s+(?:\\p{L}+\\s+){0,3}(?:confirm|contact|call|reach|get\\s+(?:back|in\\s+touch)|review|be\\s+in\\s+touch|let\\s+you\\s+know|message|text)") },
 
   // ── всё готово ──
-  { kind: 'done', contextual: true, verb: w("вс[её]\\s+(?:готово|оформлено|сделано|устроено|подтверждено|передано|отправлено)|готово|договорились|принято|оформлено|подтверждено|бәрі\\s+дайын|дайын|келістік|all\\s+(?:set|done)|done|you're\\s+good\\s+to\\s+go") },
+  { kind: 'done', contextual: true, verb: w("вс[её]\\s+(?:готово|оформлено|сделано|устроено|подтверждено|передано|отправлено)|готово|договорились|принято|оформлено|подтверждено|бәрі\\s+дайын|(?<!жазуға\\s)дайын|келістік|all\\s+(?:set|done)|done|you're\\s+good\\s+to\\s+go") },
   { kind: 'done', contextual: true, verb: w('(?:я|мы|уже)\\s+все\\s+(?:уже\\s+)?(?:передал|отправил|оформил|сделал|записал|устроил)[аи]?|все\\s+(?:уже\\s+)?(?:передал|отправил|оформил|сделал|записал|устроил)[аи]?|вопрос\\s+(?:\\p{L}+\\s+){0,3}(?:решен|закрыт|улажен)') },
   { kind: 'visit', future: true, contextual: true, unless: /любо[ей]|(?<!\p{L})с\s+\d.*до\s+\d/u, verb: w('(?:приходите|приезжайте|подходите)(?=.*(?<!\\p{L})(?:в|к)\\s+\\d{1,2})') },
   { kind: 'visit', future: true, contextual: true, needs: foldRe(/\d{1,2}[:.]\d{2}|сағат\s*\d|(?<!\p{L})at\s+\d/u), unless: foldRe(/дейін|бастап|until|between/u), verb: w("келіңіз(?:ші|дер)?|(?<=^[^\\p{L}]*|[,;]\\s*)(?:(?:please|just|so)\\s+)?come(?!\\s+to\\s+think)") },
@@ -446,7 +450,7 @@ function readClaims(reply: string, ctx: ClaimContext): (FalseClaim & { holds: bo
     // «Имя и телефон, пожалуйста, заявка уже летит»: часть о контактах остальное не оправдывает.
     const states = (part: string) => part.trim() !== '' && ![REQUESTS, ADMITS, GENERAL, CONDITION, CONDITION_BEFORE].some(open => open.test(part))
       && !/(?<!\p{L})(?:не|not|no)(?!\p{L})/u.test(part) && !CLIENT_DID.test(part) && !othersRow(part)
-    const own = (part: string) => partsOf(part).filter(p => !PERSONAL.test(p) && !OFFER.test(p)).join('')
+    const own = (part: string) => partsOf(part).filter(p => !PERSONAL.test(p) && !OFFER.test(p) && !PURPOSE.test(p)).join('')
     const rest = own(told)
     const settled = !isQuestion && states(told)
     // «Застолбила вам 15:00, подскажите телефон?»: утверждение перед вопросом.
