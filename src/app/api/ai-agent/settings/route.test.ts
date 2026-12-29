@@ -189,9 +189,12 @@ describe('POST draft с agentId: смена шаблона', () => {
 describe('GET: данные для мастера', () => {
   it('обычный Про: мастера нет, лишних данных нет', async () => {
     h.user = 'u2'
-    fake.tables.ai_agents = [{ id: 'b1', user_id: 'u2', ...ROW }]
+    fake.tables.ai_agents = [{ id: 'b1', user_id: 'u2', ...ROW, salon_site_id: 's-foreign' }]
     const json = await (await get('?agentId=b1')).json()
     expect(json.wizard).toBe(false)
+    // Связан ли салон, знают и настройки обычного Про: совет про Kaspi Shop салону не нужен.
+    expect(json.agent.salonLinked).toBe(true)
+    expect(json.agent).not.toHaveProperty('template')
     expect(json).not.toHaveProperty('salon')
     expect(json).not.toHaveProperty('prefill')
   })
