@@ -1,4 +1,4 @@
-import { mentionsService, BOOK_VERB, booksPerson, INFO, mastersIn, PERSON, SELF, withoutRanges, type DialogLine } from './bookingGrounding'
+import { mentionsService, BOOK_VERB, booksPerson, booksSelf, INFO, isObject, mastersIn, PAST, SELF, withoutRanges, type DialogLine } from './bookingGrounding'
 import { matching, sameService, type BookingFact, type BookingFacts, type Mentions } from './bookingClaims'
 import { foldRe, mentionedDays, mentionedTimes, plain, type TimeMention } from './bookingTime'
 
@@ -11,7 +11,6 @@ export interface Leftover extends Mentions {
   person: boolean
 }
 
-const PAST = foldRe(/(?<!\p{L})(?:был[аи]?|делал[аи]?|ходил[аи]?|вчера|прошл\p{L}*|кеше|yesterday|last)(?!\p{L})/u)
 const CHOICE = foldRe(/(?<!\p{L})(?:или|либо|немесе|әлде|or)(?!\p{L})/u)
 const AND = /^(?:и|а|также|еще|and|және|жане|мен|пен|бен)$/u
 const PAIR = foldRe(/\d\s*(?:и|and|және)\s*(?:(?:в|на|at)\s*)?\d/u)
@@ -25,7 +24,7 @@ function namesIn(text: string, skip: (name: string) => boolean): string[] {
   const words = text.match(/\p{L}+/gu) ?? []
   return words.filter((w, i) => {
     const before = plain(words[i - 1] ?? '')
-    return i > 0 && /^\p{Lu}\p{Ll}{2,}$/u.test(w) && (AND.test(before) || BOOK_VERB.test(before) || PERSON.test(before) || SELF.test(before)) && !skip(w)
+    return i > 0 && /^\p{Lu}\p{Ll}{2,}$/u.test(w) && (AND.test(before) || BOOK_VERB.test(before) || isObject(before) || SELF.test(before)) && !skip(w)
   })
 }
 
@@ -49,10 +48,11 @@ export function leftover(line: DialogLine, facts: BookingFacts, rows: BookingFac
   const names = namesIn(kept, name => isMaster(name) || mentionedDays(`1 ${name}`, at).length > 0 || facts.services.some(s => mentionsService(name, s)))
   const free = names.filter(n => !rows.some(r => sameName(r, n)))
   const person = booksPerson(kept)
-  const people = (person && SELF.test(plain(kept))) || names.length > 1
+  const self = booksSelf(kept)
+  const people = (person && self) || names.length > 1
   // Строки, которые могли появиться по этому сообщению.
   const own = rows.filter(r => !r.createdAt || new Date(r.createdAt).getTime() >= at)
-  const second = people && (free.length > 0 ? names.length > 1 || SELF.test(plain(kept)) : names.length === 0 && own.length === 1)
+  const second = people && (free.length > 0 ? names.length > 1 || self : names.length === 0 && own.length === 1)
 
   const services = CHOICE.test(t) ? [] : missing(named, s => ({ times: [], days: [], services: [s] })).filter((s, i, all) => all.findIndex(x => sameService({ service: x }, s)) === i)
   const lateTimes = CHOICE.test(t) ? [] : missing(times, x => ({ times: [x], days: [], services: [] }))
