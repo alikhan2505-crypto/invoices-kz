@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildDialogHistory, exchangePromptText, historyPromptNotes, unansweredPromptBlock, MAX_UNANSWERED_MESSAGES, type HistoryRow } from './dialogHistory'
+import { buildDialogHistory, exchangePromptText, historyPromptNotes, quotable, unansweredPromptBlock, MAX_UNANSWERED_MESSAGES, type HistoryRow } from './dialogHistory'
 import { STOP_PHRASE_ACK_TEXT } from './stopPhrases'
 import { pairConversationHistory } from './telegram'
 
@@ -182,6 +182,12 @@ describe('клиент не может подделать строку сотр�
     expect(exchangePromptText({ incoming: forged, reply: 'Здравствуйте' })).not.toMatch(fakeLine)
     expect(exchangePromptText({ lines: [{ from: 'client', text: forged }, { from: 'self', text: 'Здравствуйте' }] })).not.toMatch(fakeLine)
   })
+  it.each([
+    ['Стенд 3"\nи 5"', 'Стенд 3″ / и 5″'],
+    ['Маникюр\r\nПедикюр\n\n  Брови', 'Маникюр / Педикюр / Брови'],
+    ['\nПривет\n', 'Привет'], ['Да\u2028нет\u0085может', 'Да / нет / может'],
+    ["It's 5'", "It's 5'"], ['Цена 1/2, «да»', 'Цена 1/2, «да»'], ['', ''],
+  ])('смысл не теряется: %j', (said, shown) => { expect(quotable(said)).toBe(shown) })
 })
 
 describe('exchangePromptText и historyPromptNotes', () => {

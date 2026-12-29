@@ -233,6 +233,9 @@ export async function handleExternalApiIncoming(conn: ExternalApiConnection, par
   let urgent: boolean
   let extractedFields: Record<string, string> | undefined
   const budgetDepleted = !(await hasAiAgentBudget(agent.user_id))
+  // ИИ сейчас не ответит (обучение: черновик ждёт владельца, или кошелёк пуст): на первое сообщение
+  // клиент получает стартовый сценарий. Вопрос останется в истории неотвеченным, ИИ его увидит.
+  if (isFirstMessage && (agent.status === 'training' || budgetDepleted) && await runStartFlow()) return
   // Hoisted: the same catalogue prices the model is shown are matched against
   // its reply afterwards to decide whether a product photo goes with it.
   let catalog: Awaited<ReturnType<typeof loadAgentCatalog>> = []

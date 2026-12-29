@@ -77,7 +77,7 @@ function makeInstagramFlowSender(conn: TenantConnection, recipientId: string, co
       return false
     }
     // Шаг уже у клиента: сбой записи доставку не отменяет.
-    await insertFlowStepRow(supabase, conversationId, step)
+    await insertFlowStepRow(supabase, conversationId, step, [])
     return true
   }
 }
@@ -620,6 +620,9 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
   // depleted wallet also skips the real Anthropic cost of a reply that was
   // never going to be billed -- see hasAiAgentBudget's own comment.
   const budgetDepleted = !(await hasAiAgentBudget(agent.user_id))
+  // ИИ сейчас не ответит (обучение: черновик ждёт владельца, или кошелёк пуст): на первое сообщение
+  // клиент получает стартовый сценарий. Вопрос останется в истории неотвеченным, ИИ его увидит.
+  if (isFirstMessage && (agent.status === 'training' || budgetDepleted) && await runStartFlow()) return
   // Hoisted: the same catalogue prices the model is shown are matched against
   // its reply afterwards to decide whether a product photo goes with it.
   let catalog: Awaited<ReturnType<typeof loadAgentCatalog>> = []

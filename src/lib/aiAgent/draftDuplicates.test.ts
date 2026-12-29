@@ -68,7 +68,7 @@ describe('createDraft (счёт)', () => {
   const make = (extra: Partial<typeof base> = {}) => createDraft(db as any, { ...base, ...extra })
   const drafts = () => db.tables.ai_agent_invoice_drafts
   const seed = (status: string, secAgo: number) => {
-    db.tables.ai_agent_invoice_drafts = [{ id: 'd0', conversation_id: 'cv', source: 'ai_tool', status, total: 3000, items: [{ qty: 1, unitPrice: 3000, name: 'Чехол', type: 'product' }], created_at: new Date(Date.now() - secAgo * 1000).toISOString() }]
+    db.tables.ai_agent_invoice_drafts = [{ id: 'd0', conversation_id: 'cv', customer_name: 'Айгуль', customer_phone: '+77011234567', source: 'ai_tool', status, total: 3000, items: [{ qty: 1, unitPrice: 3000, name: 'Чехол', type: 'product' }], created_at: new Date(Date.now() - secAgo * 1000).toISOString() }]
   }
 
   it('тот же счёт следом: второй черновик не создаётся', async () => {
@@ -82,7 +82,46 @@ describe('createDraft (счёт)', () => {
     expect(await make({ autoSend: true })).toEqual({ draftId: 'd0', sent: true })
     expect(drafts()).toHaveLength(1)
   })
+  it('то же имя другими буквами и тот же номер через 8: это повтор', async () => {
+    seed('auto_sent', 10)
+    expect(await make({ autoSend: true, customerName: ' айгуль', customerPhone: '8 (701) 123-45-67' })).toEqual({ draftId: 'd0', sent: true })
+    expect(drafts()).toHaveLength(1)
+  })
   it.each([
+    ['имя', { customerName: 'ТОО Ромашка' }, { customer_name: 'ТОО Ромашка', customer_phone: '+77011234567' }],
+    ['телефон', { customerPhone: '87019998877' }, { customer_name: 'Айгуль', customer_phone: '87019998877' }],
+  ])('клиент исправил %s, счёт ждёт владельца: обновлён тот же черновик', async (_what, extra, saved) => {
+    seed('pending_approval', 10)
+    expect(await make(extra)).toEqual({ draftId: 'd0', sent: false })
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0]).toMatchObject({ ...saved, status: 'pending_approval' })
+  })
+  it.each(['auto_sent', 'approved_sent', 'sending'])('клиент исправил имя, прежний счёт уже ушёл (%s): новый счёт, старый не тронут', async (status) => {
+    seed(status, 10)
+    expect(await make({ customerName: 'ТОО Ромашка' })).toMatchObject({ sent: false })
+    expect(drafts().map((d: any) => d.customer_name)).toEqual(['Айгуль', 'ТОО Ромашка'])
+  })
+  it('владелец одобрил прежний счёт в этот же миг: он не меняется, создаётся новый', async () => {
+    seed('pending_approval', 10)
+    const from = db.from.bind(db)
+    db.from = (table: string) => {
+      const q = from(table)
+      const update = q.update.bind(q)
+      q.update = (patch) => { if (table === 'ai_agent_invoice_drafts') drafts()[0].status = 'sending'; return update(patch) }
+      return q
+    }
+    await make({ customerName: 'ТОО Ромашка' })
+    expect(drafts().map((d: any) => d.customer_name)).toEqual(['Айгуль', 'ТОО Ромашка'])
+  })
+  it('после исправления повтор того же счёта узнаётся по новым данным', async () => {
+    seed('auto_sent', 60)
+    const fixed = await make({ customerName: 'ТОО Ромашка' })
+    drafts()[1].created_at = new Date().toISOString()
+    expect(await make({ customerName: 'ТОО Ромашка' })).toEqual({ draftId: fixed.draftId, sent: false })
+    expect(drafts()).toHaveLength(2)
+  })
+  it.each([
+    ['другой человек с другим номером', () => seed('pending_approval', 10), { customerName: 'Дана', customerPhone: '87019998877' }],
     ['прошло время', () => seed('pending_approval', 600), {}],
     ['другие позиции', () => seed('pending_approval', 10), { items: [{ ...item, qty: 2 }], total: 6000 }],
     ['отклонён', () => seed('rejected', 10), {}],

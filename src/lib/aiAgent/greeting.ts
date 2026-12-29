@@ -26,6 +26,8 @@ const GREETINGS = [
   'salem', 'salam', 'salemetsiz be', 'salamatsyz ba', 'salamatsiz ba', 'assalamu alaikum', 'assalamualaikum',
   'assalamu aleikum', 'salam aleikum', 'privet', 'zdravstvuyte', 'zdravstvuite',
   'dobryi den', 'dobryy den', 'dobriy den', 'dobryi vecher', 'dobryy vecher', 'dobriy vecher', 'dobroe utro',
+  // просят само меню, и готовая фраза, которую Meta подставляет клиенту из рекламы: сути в ней нет
+  'меню', 'каталог', 'начать', 'старт', 'можно узнать об этом подробнее',
 ]
 
 // Слова, которые бывают рядом с приветствием и ничего не спрашивают.
@@ -44,7 +46,7 @@ function words(text: string): string[] {
 const toSet = (list: string[]) => new Set(list.map(p => words(p).join(' ')))
 const GREETING_SET = toSet(GREETINGS)
 const FILLER_SET = toSet(FILLERS)
-const MAX_PHRASE_WORDS = 3
+const MAX_PHRASE_WORDS = 5
 
 const START_COMMAND = /^\/(?:start|menu)(?:@[a-z0-9_]+)?(?:\s+[a-z0-9_-]+)?$/i
 const QUESTION_MARK = /[?？❓❔⁉]/u

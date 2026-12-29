@@ -26,14 +26,16 @@ export const FLOW_STALE_TEXT = 'Этот сценарий уже неактуа�
 // после успешной отправки: без неё модель не знала, что клиента уже поприветствовали и о чём спросили
 // («да» в ответ на «Хотите записаться?»), а владелец не видел шаг в «Диалогах». is_ai_generated: false,
 // модели этот текст как её собственный не приписывается (dialogHistory.ts).
-export async function insertFlowStepRow(supabase: SupabaseClient, conversationId: string, step: FlowStep): Promise<boolean> {
+// noButtons: что записать у шага без кнопок. Каналы, которые шлют шаг сами, пишут [], по нему лимит
+// ответов отличает шаг от ответа (rateLimit.ts). Сайт и API отдают поле наружу, там остаётся null.
+export async function insertFlowStepRow(supabase: SupabaseClient, conversationId: string, step: FlowStep, noButtons: [] | null = null): Promise<boolean> {
   const { error } = await supabase.from('ai_agent_messages').insert({
     conversation_id: conversationId,
     direction: 'outbound',
     text: step.text,
     is_ai_generated: false,
     status: 'sent',
-    buttons: step.buttons.length > 0 ? step.buttons.map((b, i) => ({ label: b.label, payload: `btn:${step.id}:${i}` })) : null,
+    buttons: step.buttons.length > 0 ? step.buttons.map((b, i) => ({ label: b.label, payload: `btn:${step.id}:${i}` })) : noButtons,
   })
   if (error) console.error('ai-agent: flow step row insert failed for conversation', conversationId, ':', error.message)
   return !error
