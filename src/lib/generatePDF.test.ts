@@ -39,6 +39,14 @@ function scriptOpenTags(html: string): string[] {
   return html.match(/<script[^>]*>/gi) || []
 }
 
+describe('generateInvoicePDF: примечание', () => {
+  it('переносы строк видны, длинное слово переносится, разметка экранируется', async () => {
+    const html = await generateInvoicePDF({ ...base, note: 'Первая\nВторая <b>x</b>' })
+    expect(html).toContain('<b>Примечание:</b> Первая\nВторая &lt;b&gt;x&lt;/b&gt;</div>')
+    expect(html).toMatch(/\.note \{[^}]*white-space: pre-line;[^}]*overflow-wrap: anywhere;/)
+  })
+})
+
 describe('generateInvoicePDF — экранирование', () => {
   it('escapes hostile client/item/profile/bank text', async () => {
     const html = await generateInvoicePDF({

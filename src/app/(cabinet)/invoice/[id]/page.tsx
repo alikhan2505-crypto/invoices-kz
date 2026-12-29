@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
 import { generateInvoicePDF } from '@/lib/generatePDF'
 import { formatDateTime, formatDate, formatDateSafe } from '@/lib/date'
+import { invoiceNoteText } from '@/lib/invoiceNote'
 import { generateKP } from '@/lib/generateKP'
 import KpLangPicker, { useKpDocLang } from '@/components/KpLangPicker'
 import { generateAVR } from '@/lib/generateAVR'
@@ -746,12 +747,8 @@ export default function InvoicePage() {
   // Письму и PDF с подписью хватает Базового: там окно прежнее, «Продлите Про» завысило бы цену вдвое.
   const renewPro = proLapsed && upgradePlan === 'pro'
   const gate = proGateCtaDict[lang]
-  // Older invoices carry a static "Оплата в течение Nх дней" note from
-  // before due-date-based notes existed -- for display (and for regenerated
-  // PDFs), always show the due-date-derived sentence when a due date is on
-  // record, same as the create-page's live note. Falls back to whatever's
-  // actually stored only when there's no due date to derive from.
-  const displayNote = invoice.due_date ? t.paymentDueNote(formatDate(invoice.due_date, lang)) : invoice.note
+  // Срок из due_date на языке экрана плюс свой текст продавца: см. src/lib/invoiceNote.ts.
+  const displayNote = invoiceNoteText(invoice, lang)
   const displayContractDate = invoice.contract_date ? formatDateSafe(invoice.contract_date) : undefined
 
   const serviceTotal = calcServiceTotal(services)
@@ -1074,7 +1071,7 @@ export default function InvoicePage() {
             transition={{ duration: reduceMotion ? 0 : 0.35, ease: EASE, delay: reduceMotion ? 0 : 0.14 }}
           >
             <div className="text-xs uppercase tracking-wide mb-2" style={{ color: 'var(--nav-text-muted)' }}>{t.noteHeader}</div>
-            <div className="text-sm" style={{ color: 'var(--nav-text-secondary)' }}>{displayNote}</div>
+            <div className="text-sm whitespace-pre-line wrap-anywhere" style={{ color: 'var(--nav-text-secondary)' }}>{displayNote}</div>
           </motion.div>
         )}
 

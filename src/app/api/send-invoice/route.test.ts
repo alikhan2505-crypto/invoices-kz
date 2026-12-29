@@ -127,6 +127,18 @@ describe('POST /api/send-invoice', () => {
     expect(state.invoiceUpdates[0].filters).toContainEqual(['status', 'draft'])
   })
 
+  // № 43: в письме то же примечание, что на странице счёта: срок и свой текст, без устаревшей даты.
+  it('примечание письма: актуальный срок и свой текст', async () => {
+    state.invoice = { ...INVOICE, due_date: '2027-01-10', note: 'Без НДС' }
+    await POST(req({ invoiceId: 'inv-1' }))
+    state.invoice = { ...INVOICE, due_date: '2027-01-10', note: 'Принимается оплата до 20 авг. 2026 г.' }
+    await POST(req({ invoiceId: 'inv-1' }))
+    const html = sendMock.mock.calls.map(c => c[0].html.replaceAll('\u00a0', ' '))
+    expect(html[0]).toContain('Принимается оплата до 10 янв. 2027 г.<br>Без НДС')
+    expect(html[1]).toContain('Принимается оплата до 10 янв. 2027 г.')
+    expect(html[1]).not.toContain('20 авг. 2026')
+  })
+
   it('falls back to the invoice client_email when no override is passed', async () => {
     const res = await POST(req({ invoiceId: 'inv-1' }))
     expect(res.status).toBe(200)

@@ -138,7 +138,7 @@ export function buildInvoiceEmailHtml(inv: InvoiceEmailInput): string {
     ${inv.note ? `
     <div style="border:1px solid #e0e0e0; border-left:3px solid #1C2056; padding:12px 16px; margin-bottom:24px; background:#fafafa;">
       <div style="font-size:11px; color:#888; margin-bottom:4px; text-transform:uppercase; letter-spacing:0.5px;">Примечание</div>
-      <div style="font-size:13px; color:#333;">${escapeHtml(inv.note)}</div>
+      <div style="font-size:13px; color:#333;">${escapeHtml(inv.note).replace(/\r?\n/g, '<br>')}</div>
     </div>
     ` : ''}
 
