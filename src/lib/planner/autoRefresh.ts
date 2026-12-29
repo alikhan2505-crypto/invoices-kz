@@ -3,12 +3,15 @@
 // видимость вкладки проверяются тестами. Правила:
 // - запрос в пути всегда один, ответ заменённого запроса на экран не попадает;
 // - экраном пользуются: шаг 10 секунд; стоит без касаний: 30 секунд, а касание или возврат сразу дают свежее;
-// - в скрытой вкладке и во время действия человека опроса нет;
+// - во время действия человека опроса нет; в скрытой вкладке тоже нет, а если из неё слышен звук новой заявки
+//   (pollHidden), то раз в 60 секунд;
 // - сбой оставляет прежние данные и не останавливает опрос; 401 останавливает его до проверки входа.
 
 const REFRESH_INTERVAL_MS = 10_000
 // Планшет на стойке открыт весь день: каждый опрос это вызов функции и запросы к базе, а они не бесплатны.
 const IDLE_INTERVAL_MS = 30_000
+// Скрытая вкладка со звуком. Чаще браузер скрытым вкладкам таймеры и не даёт.
+const HIDDEN_INTERVAL_MS = 60_000
 // Столько после открытия, возврата или касания экран считается занятым.
 const ACTIVE_FOR_MS = 3 * 60_000
 // Первый сбой подряд повторяем раньше: сразу после возврата в приложение сеть телефона часто ещё не готова.
@@ -38,11 +41,14 @@ export type AutoRefresh = {
   stop: () => void
 }
 
-export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
-  load: (signal: AbortSignal, info: { background: boolean }) => Promise<T>
+export function startAutoRefresh<T>({ load, apply, onUnauthorized, pollHidden = () => false }: {
+  // hidden: экрана никто не видит, хватит самого лёгкого ответа.
+  load: (signal: AbortSignal, info: { background: boolean; hidden: boolean }) => Promise<T>
   // background: обновление само по себе, а не после действия человека.
   apply: (data: T, info: { background: boolean }) => void
   onUnauthorized: () => Promise<void> | void
+  // Опрашивать ли скрытую вкладку. Спрашиваем каждый раз: звук могли выключить, а телефон его усыпляет.
+  pollHidden?: () => boolean
 }): AutoRefresh {
   type Request = { abort: AbortController; startedAt: number; background: boolean; done: Promise<void> }
   let current: Request | null = null
@@ -58,7 +64,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
 
   const visible = () => document.visibilityState !== 'hidden'
   const idle = () => Date.now() - activeAt >= ACTIVE_FOR_MS
-  const paused = () => stopped || checkingLogin || actions > 0 || !visible()
+  const paused = () => stopped || checkingLogin || actions > 0 || (!visible() && !pollHidden())
 
   function cancelCurrent() {
     const old = current
@@ -69,10 +75,10 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
   function schedule() {
     clearTimeout(timer)
     if (paused()) return
-    const step = failures === 1 ? RETRY_MS : idle() ? IDLE_INTERVAL_MS : REFRESH_INTERVAL_MS
+    const step = !visible() ? HIDDEN_INTERVAL_MS : failures === 1 ? RETRY_MS : idle() ? IDLE_INTERVAL_MS : REFRESH_INTERVAL_MS
     // Остаток шага, а не весь: частые уходы и возвраты иначе откладывали бы опрос без конца.
     const left = Math.min(step, Math.max(0, settledAt + step - Date.now()))
-    timer = setTimeout(() => { void request(true) }, left)
+    timer = setTimeout(() => { if (!paused()) void request(true) }, left)
   }
 
   function request(background: boolean): Promise<void> {
@@ -92,7 +98,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
     })
     let result: { data: T } | { error: unknown }
     try {
-      result = { data: await Promise.race([load(signal, { background: mine.background }), aborted]) }
+      result = { data: await Promise.race([load(signal, { background: mine.background, hidden: !visible() }), aborted]) }
     } catch (error) {
       result = { error }
     }
@@ -132,7 +138,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
   }
 
   function wake(force: boolean) {
-    if (paused()) return
+    if (paused() || !visible()) return
     const now = Date.now()
     if (!force && current && now - current.startedAt < WAKE_KEEP_REQUEST_MS) return
     if (!force && !current && now - freshAt < REFRESH_INTERVAL_MS) {
@@ -154,7 +160,7 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized }: {
 
   const onReturn = () => { activeAt = Date.now(); wake(false) }
   const onOnline = () => wake(true)
-  const onVisibility = () => { if (visible()) onReturn(); else clearTimeout(timer) }
+  const onVisibility = () => { if (visible()) onReturn(); else schedule() }
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('pageshow', onReturn)
   window.addEventListener('focus', onReturn)

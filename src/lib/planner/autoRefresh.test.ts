@@ -310,6 +310,84 @@ describe('экран стоит без касаний', () => {
   })
 })
 
+// Звук включён и разблокирован: скрытая вкладка на компьютере тоже узнаёт о заявках (просьба основателя 29.12).
+describe('скрытая вкладка со звуком', () => {
+  let sound: boolean
+  const infos: { background: boolean; hidden: boolean }[] = []
+  beforeEach(() => { sound = true; infos.length = 0 })
+  function startWithSound() {
+    refresher = startAutoRefresh<string>({
+      load: (signal, info) => { infos.push(info); return load(signal) },
+      apply: (data, { background }) => { applied.push({ data, background }) },
+      onUnauthorized,
+      pollHidden: () => sound,
+    })
+  }
+
+  it('раз в 60 секунд, ответ доходит до экрана', async () => {
+    startWithSound()
+    await answer(0, 'a')
+    setHidden(true)
+    await tick(59_900)
+    expect(pending).toHaveLength(1)
+    await tick(200)
+    expect(pending).toHaveLength(2)
+    expect(infos.at(-1)).toEqual({ background: true, hidden: true })
+    await answer(1, 'b')
+    expect(applied.at(-1)?.data).toBe('b')
+    await tick(60_000)
+    expect(pending).toHaveLength(3)
+  })
+
+  it('звук выключен или уснул: запросов нет, как раньше', async () => {
+    startWithSound()
+    await answer(0, 'a')
+    setHidden(true)
+    sound = false
+    await tick(300_000)
+    expect(pending).toHaveLength(1)
+    setHidden(false)
+    expect(pending).toHaveLength(2)
+  })
+
+  it('сбой и мигание связи опрос не учащают', async () => {
+    startWithSound()
+    await answer(0, 'a')
+    setHidden(true)
+    await tick(60_000)
+    pending[1].fail(new Error('x'))
+    await tick(30_000)
+    window.dispatchEvent(new Event('online'))
+    window.dispatchEvent(new Event('focus'))
+    await tick(29_000)
+    expect(pending).toHaveLength(2)
+    await tick(1_100)
+    expect(pending).toHaveLength(3)
+  })
+
+  it('возврат к вкладке: сразу и снова шаг 10 секунд', async () => {
+    startWithSound()
+    await answer(0, 'a')
+    setHidden(true)
+    await tick(30_000)
+    setHidden(false)
+    expect(pending).toHaveLength(2)
+    expect(infos.at(-1)).toEqual({ background: true, hidden: false })
+    await answer(1, 'b')
+    await tick(10_000)
+    expect(pending).toHaveLength(3)
+  })
+
+  it('пока идёт действие, молчит и скрытая вкладка', async () => {
+    startWithSound()
+    await answer(0, 'a')
+    void refresher!.act(() => new Promise(() => {}))
+    setHidden(true)
+    await tick(25_000)
+    expect(pending).toHaveLength(1)
+  })
+})
+
 describe('сколько вызовов сервера', () => {
   afterEach(() => { vi.unstubAllGlobals() })
   async function count(ms: number, touchEveryMs: number) {

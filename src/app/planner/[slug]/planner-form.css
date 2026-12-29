@@ -27,3 +27,70 @@
   -webkit-text-fill-color: var(--p-text);
   text-align: left;
 }
+
+/* Шапка с кнопкой звука (29.12.2026). Телефон: название и звук в первой строке, переключатели и «Добавить
+   бронь» во второй, обе без переноса даже на 320 px. От 640 px всё в одну строку. */
+.plnr-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 8px;
+}
+.plnr-head h1 {
+  line-height: 22px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.plnr-head-controls {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+@media (min-width: 640px) {
+  .plnr-head { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .plnr-head-controls { grid-column: auto; }
+}
+@media (max-width: 379px) {
+  .plnr-head-controls { gap: 6px; }
+  .plnr-head-controls > div > button { width: auto; min-width: 32px; padding-inline: 6px; }
+  .plnr-head-controls > button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+    padding: 4px 6px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+}
+/* Подпись и название не выше кнопки (две строки): когда звук включается касанием, карточки под пальцем
+   не сдвигаются. */
+.plnr-sound {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  touch-action: manipulation;
+}
+.plnr-sound svg { flex: none; }
+.plnr-sound-blocked {
+  padding: 0 8px;
+  background-color: var(--p-quiet);
+  color: var(--p-text);
+  box-shadow: inset 0 0 0 1px var(--p-accent);
+}
+.plnr-sound-blocked:hover { background-color: var(--p-quiet-hover); }
+.plnr-sound span {
+  max-width: 104px;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: left;
+}
+.plnr-sound:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
