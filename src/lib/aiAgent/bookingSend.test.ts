@@ -64,7 +64,7 @@ beforeEach(() => {
 describe('create_booking_draft: мастер занят', () => {
   const salon = { siteId: 's1', services: ['Маникюр'], masters: ['Лариса'], serviceMinutes: { 'маникюр': 90 } }
   const input = { service_name: 'Маникюр', master_name: 'Лариса', requested_date: '2027-01-15', requested_time: '16:00' }
-  const words = { client: ['Запишите к Ларисе на маникюр 15 января в 16:00'], agent: [] }
+  const words = { lines: [{ from: 'client' as const, text: 'Запишите к Ларисе на маникюр 15 января в 16:00' }] }
 
   it('время мастера занято: черновика нет, модель получает ошибку с занятым интервалом без имени клиента', async () => {
     h.conflict = busy

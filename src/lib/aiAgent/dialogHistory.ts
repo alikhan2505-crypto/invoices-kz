@@ -41,7 +41,11 @@ export interface UnansweredEntry {
   hoursAgo?: number
 }
 
+// Те же строки, что видит модель, с временем: «завтра», сказанное вчера, это сегодня. В промпт не идёт.
+export interface SaidLine extends DialogLine { at?: number }
+
 export interface DialogHistory {
+  said?: SaidLine[]
   conversationHistory?: DialogExchange[]
   unanswered?: UnansweredEntry[]
 }
@@ -167,6 +171,7 @@ export function buildDialogHistory(
   }
 
   const unanswered: UnansweredEntry[] = []
+  let waiting: Segment[] = []
   if (has(turn, 'self')) {
     turns.push(turn)
   } else {
@@ -181,7 +186,8 @@ export function buildDialogHistory(
     }
     if (context.length > 0) turns.push(context)
 
-    for (const [client, ...others] of open.slice(-MAX_UNANSWERED_MESSAGES)) {
+    waiting = open.slice(-MAX_UNANSWERED_MESSAGES)
+    for (const [client, ...others] of waiting) {
       const age = now - client.at
       unanswered.push({
         from: 'client', text: clip(client.text, MAX_CLIENT_TEXT),
@@ -194,7 +200,9 @@ export function buildDialogHistory(
     }
   }
 
+  const said = [...turns.slice(-opts.maxPairs), ...waiting].flat().map(({ from, text, at }): SaidLine => ({ from, text, ...(Number.isNaN(at) ? {} : { at }) }))
   return {
+    ...(said.length > 0 ? { said } : {}),
     ...(turns.length > 0 ? { conversationHistory: turns.slice(-opts.maxPairs).map(toExchange) } : {}),
     ...(unanswered.length > 0 ? { unanswered } : {}),
   }

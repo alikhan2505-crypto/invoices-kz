@@ -46,6 +46,14 @@ describe('createBookingDraft', () => {
     expect(drafts()).toHaveLength(2)
   })
 
+  it('клиент назвал другой номер: заявка та же, номер новый; номер чата названного не затирает', async () => {
+    await book()
+    await createBookingDraft(db as any, { ...base, customerPhone: '87019998877', phoneIsSaid: true })
+    await createBookingDraft(db as any, { ...base, customerPhone: '+77010000001', phoneIsSaid: false })
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].customer_phone).toBe('87019998877')
+  })
+
   it('прежний черновик уже решён владельцем: создаётся новый', async () => {
     await book()
     drafts()[0].status = 'confirmed'

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { groundBookingInput, lastSaidPhone, mentionsService, saidName, saidPhone } from './bookingGrounding'
-import { mentionedDays, mentionedTimes, timeMatches } from './bookingTime'
+import { groundBookingInput, lastSaidPhone, mentionsService, refuses, saidName, saidPhone, type DialogLine } from './bookingGrounding'
+import { mentionedDays, mentionedTimes, phonesIn, timeMatches } from './bookingTime'
 
 // Вторник, 29.12.2026, 14:00 по Алматы.
 const NOW = new Date('2026-12-29T14:00:00+05:00').getTime()
@@ -53,16 +53,63 @@ describe('имя, телефон, услуга', () => {
   })
 })
 
+describe('написания, которые код раньше не читал', () => {
+  it.each([
+    ['завтра в 15 00', '15:00'], ['завтра 1500', '15:00'], ['к трём', '15:00'], ['к трем часам', '15:00'], ['к пяти вечера', '17:00'], ['сагат уште', '15:00'], ['сагат 15 00-ге', '15:00'], ['на 30 в 15:00', '15:00'],
+    ['Алия 87773555177 15:00 завтра', '15:00'], ['завтра в 15 87773555177', '15:00'], ['завтра в 8 87773555177', '20:00'],
+  ])('время: %s = %s', (text, hm) => { expect(saysTime(text, hm)).toBe(true) })
+  it.each([['у меня 1500 тенге', '15:00'], ['онда ертең', '10:00'], ['на 30 декабря', '15:30'], ['за 15 000', '15:00']])('не время: %s, %s', (text, hm) => { expect(saysTime(text, hm)).toBe(false) })
+  it.each([
+    ['на 30 в 15:00', '2026-12-30'], ['сенбиде', '2027-01-02'], ['жумада', '2027-01-01'], ['дуйсенбиде', '2027-01-04'], ['сәрсенбіде', '2026-12-30'], ['tmrw', '2026-12-30'], ['on fri', '2027-01-01'], ['завтро', '2026-12-30'],
+    ['Алия 87773555177 30 декабря в 15:00', '2026-12-30'], ['30 желтоксан', '2026-12-30'],
+  ])('день: %s = %s', (text, day) => { expect(saysDay(text, day)).toBe(true) })
+  it.each<[string, string[]]>([
+    ['Алия 87773555177 2 человека', ['87773555177']], ['87773555177\n15:00 завтра', ['87773555177']], ['87773555177 87011112233', ['87773555177', '87011112233']], ['8.777.355.51.77', ['87773555177']],
+    ['+7 (777) 355-51-77', ['77773555177']], ['777 355 51 77 2 человека', ['7773555177']], ['7773555177', ['7773555177']], ['8777 355 51 77', ['87773555177']], ['7 777 355 51 77', ['77773555177']],
+    ['в 7 87773555177', ['87773555177']], ['+996 555 12 34 56 2 человека', ['996555123456']], ['+998901234567', ['998901234567']], ['877735551772', []], ['30 декабря в 15:00', []],
+  ])('номер: %s', (text, phones) => { expect(phonesIn(text)).toEqual(phones) })
+  it.each([
+    ['шаш қиюға жазыңыз', 'Стрижка женская'], ['шаш киюга жазыныз', 'Стрижка женская'], ['запишите на ногти', 'Маникюр'], ['a haircut please', 'Стрижка мужская'], ['тырнак жасату', 'Маникюр'], ['бояу', 'Маникюр'],
+  ])('услуга: %s, %s', (text, service) => { expect(mentionsService(text, service)).toBe(text !== 'бояу') })
+  it('«Салон красоты» это не окрашивание', () => { expect(mentionsService('у вас салон красоты?', 'Окрашивание')).toBe(false) })
+  it.each(['Подождите, я ещё подумаю', 'завтра не получится, давайте потом', 'минутку', 'Нет', 'кейін жазамын', "I'll think about it"])('отказ или пауза: %s', (text) => { expect(refuses(text)).toBe(true) })
+  it.each(['да', 'Нет, на 16:00', 'нет, лучше 87011112233', 'позже, в 17:00', 'Алия', 'Запишите на маникюр, а потом на педикюр'])('не отказ: %s', (text) => { expect(refuses(text)).toBe(false) })
+})
+
 describe('groundBookingInput', () => {
   const full = { service_name: 'Маникюр', requested_date: '2026-12-30', requested_time: '15:00', customer_name: 'Алия', customer_phone: '87773555177' }
+  const c = (text: string, at?: number): DialogLine => ({ from: 'client', text, at })
+  const a = (text: string, at?: number): DialogLine => ({ from: 'agent', text, at })
+  const ground = (input: Record<string, string>, ...lines: DialogLine[]) => groundBookingInput(input, { lines }, ['Маникюр', 'Педикюр'], NOW)
   it('всё прозвучало: ничего не меняется', () => {
-    expect(groundBookingInput(full, { client: ['Запишите меня на маникюр завтра в 15:00', 'Алия, 87773555177'], agent: [] }, NOW)).toEqual({ input: full, missing: [] })
+    expect(ground(full, c('Запишите меня на маникюр завтра в 15:00'), c('Алия, 87773555177'))).toEqual({ input: full, missing: [] })
   })
   it('время и услугу назвал агент, клиент согласился', () => {
-    expect(groundBookingInput(full, { client: ['хочу завтра', 'да, Алия 87773555177'], agent: ['Записать вас на маникюр в 15:00?'] }, NOW).missing).toEqual([])
+    expect(ground(full, c('хочу завтра'), a('Записать вас на маникюр в 15:00?'), c('да, Алия 87773555177')).missing).toEqual([])
+    expect(ground(full, c('хочу завтра'), a('В 14:00 Лариса занята. Записать на маникюр в 15:00?'), c('да, Алия 87773555177')).missing).toEqual([])
+    expect(ground(full, c('хочу завтра'), a('Свободно в 11:00 и в 15:00. Записать на маникюр в 15:00?'), c('да')).missing).toEqual([])
+  })
+  it.each([
+    ['список окон', 'Маникюр: свободно в 11:00, 13:00 и 15:00.', 'Алия'], ['часы работы', 'Работаем с 15:00 до 20:00, маникюр делаем.', 'Алия'], ['открытие', 'Маникюр есть, открываемся в 15:00.', 'Алия'],
+    ['клиент отказался', 'Маникюр в 15:00?', 'не получится'], ['клиент спросил о другом', 'Маникюр в 15:00?', 'а парковка есть?'],
+  ])('время агента не выбор клиента: %s', (_w, offer, answer) => {
+    expect(ground(full, c('хочу завтра'), a(offer), c(answer)).missing).toContain('requested_time')
+  })
+  it('агент перечислил прайс: услуга не выбрана', () => {
+    expect(ground(full, c('завтра в 15:00'), a('У нас маникюр и педикюр'), c('Алия 87773555177')).missing).toEqual(['service_name'])
+  })
+  it('услуга незнакомым словом: верим модели, а без услуги нет', () => {
+    expect(ground(full, c('Запишите на коррекцию завтра в 15:00')).missing).toEqual([])
+    expect(ground(full, c('Запишите меня на завтра в 15:00')).missing).toEqual(['service_name'])
+    expect(ground(full, c('Запишите на педикюр завтра в 15:00')).missing).toEqual(['service_name'])
+  })
+  it('«завтра» считается от дня, когда это написано', () => {
+    const yesterday = NOW - 86_400_000
+    expect(ground(full, c('на маникюр завтра в 15:00', yesterday), c('Алия', NOW)).missing).toEqual(['requested_date'])
+    expect(ground({ ...full, requested_date: '2026-12-29' }, c('на маникюр завтра в 15:00', yesterday), c('Алия', NOW)).missing).toEqual([])
   })
   it('выдуманное отброшено', () => {
-    expect(groundBookingInput(full, { client: ['Запишите меня'], agent: [] }, NOW)).toEqual({ input: {}, missing: ['service_name', 'requested_date', 'requested_time'] })
-    expect(groundBookingInput({ ...full, requested_date: '2027-01-03' }, { client: ['на маникюр завтра в 15:00'], agent: [] }, NOW).missing).toEqual(['requested_date'])
+    expect(ground(full, c('Запишите меня'))).toEqual({ input: {}, missing: ['service_name', 'requested_date', 'requested_time'] })
+    expect(ground({ ...full, requested_date: '2027-01-03' }, c('на маникюр завтра в 15:00')).missing).toEqual(['requested_date'])
   })
 })

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendIntoConversation } from './channelSend'
 import { validateBookingInput, normalizeBookingToolInput, resolveAgainstList, type BookingToolInput } from './bookingDrafts'
-import { groundBookingInput, lastSaidPhone, type BookingField, type DialogWords } from './bookingGrounding'
+import { clientTexts, groundBookingInput, lastSaidPhone, type BookingField, type DialogWords } from './bookingGrounding'
 import { createdMessage, failedMessage, missingMessage, type BookingTool, type BookingToolOutcome } from './bookingReply'
 import type { BookingFact, BookingFacts } from './bookingClaims'
 import { createNotification } from '@/lib/notifications'
@@ -38,7 +38,8 @@ export function buildBookingToolExecutor(
   return {
     loadFacts: () => loadBookingFacts(supabase, conversationId, salonInfo.services),
     execute: async (raw: BookingToolInput, words: DialogWords): Promise<BookingToolOutcome> => {
-      const { input, missing: unsaid } = groundBookingInput(raw, words)
+      const saidPhone = lastSaidPhone(clientTexts(words))
+      const { input, missing: unsaid } = groundBookingInput(raw, words, salonInfo.services)
 
       const { data: conv } = await supabase
         .from('ai_agent_conversations')
@@ -56,7 +57,7 @@ export function buildBookingToolExecutor(
       // already reach the customer on. Explicit/previously-collected values
       // still win -- this is only the last resort.
       const whatsappPhone = conv?.channel === 'whatsapp' && conv?.external_thread_id ? `+${conv.external_thread_id}` : undefined
-      const norm = normalizeBookingToolInput(input, { name: conv?.collected_name || known?.name, phone: lastSaidPhone(words.client) || conv?.collected_phone || whatsappPhone })
+      const norm = normalizeBookingToolInput(input, { name: conv?.collected_name || known?.name, phone: saidPhone || conv?.collected_phone || whatsappPhone })
       // Ошибка в дате важнее нехватки контактов: просить телефон для прошедшего времени незачем.
       const validated = validateBookingInput(input)
       if (unsaid.length === 0 && !validated.ok) return notCreated(`${validated.error}.`, validated.past ? 'past' : 'invalid')
@@ -97,9 +98,10 @@ export function buildBookingToolExecutor(
         startsAt: validated.startsAt,
         customerName: norm.customerName,
         customerPhone: norm.customerPhone,
+        phoneIsSaid: saidPhone !== null,
         notes: norm.notes,
       })
-      const fact: BookingFact = { service: serviceName, master: masterName ?? null, startsAt: validated.startsAt, customerName: norm.customerName, state: 'pending' }
+      const fact: BookingFact = { service: serviceName, master: masterName ?? null, startsAt: validated.startsAt, customerName: norm.customerName, state: 'pending', createdAt: new Date().toISOString() }
       return { created: true, outcome: 'created', draftId, fact, message: createdMessage(fact) }
     },
   }
@@ -117,10 +119,10 @@ export async function loadBookingFacts(supabase: SupabaseClient, conversationId:
   try {
     const [drafts, bookings] = await Promise.all([
       supabase.from('ai_agent_booking_drafts')
-        .select('id, service_name, master_name, starts_at, customer_name, status, booking_id')
+        .select('id, service_name, master_name, starts_at, customer_name, status, booking_id, created_at')
         .eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(FACTS_LIMIT),
       supabase.from('salon_bookings')
-        .select('id, service_name, master_name, starts_at, client_name, status')
+        .select('id, service_name, master_name, starts_at, client_name, status, created_at')
         .eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(FACTS_LIMIT),
     ])
     if (drafts.error || bookings.error) throw new Error(drafts.error?.message || bookings.error?.message)
@@ -130,7 +132,7 @@ export async function loadBookingFacts(supabase: SupabaseClient, conversationId:
       const draft = (drafts.data || []).find(d => d.booking_id === b.id)
       return {
         service: b.service_name, master: b.master_name, startsAt: b.starts_at, customerName: b.client_name,
-        state: b.status === 'cancelled' ? 'cancelled' as const : 'confirmed' as const,
+        state: b.status === 'cancelled' ? 'cancelled' as const : 'confirmed' as const, createdAt: draft?.created_at ?? b.created_at,
         ...(draft && new Date(draft.starts_at).getTime() !== new Date(b.starts_at).getTime() ? { moved: true } : {}),
       }
     })
@@ -139,7 +141,7 @@ export async function loadBookingFacts(supabase: SupabaseClient, conversationId:
       rows.push({
         service: d.service_name, master: d.master_name, startsAt: d.starts_at, customerName: d.customer_name,
         // confirming и error владелец ещё решает: заявка у него в планировщике.
-        state: d.status === 'confirmed' ? 'confirmed' : d.status === 'rejected' ? 'rejected' : 'pending',
+        state: d.status === 'confirmed' ? 'confirmed' : d.status === 'rejected' ? 'rejected' : 'pending', createdAt: d.created_at,
       })
     }
     return { rows: rows.filter(r => new Date(r.startsAt).getTime() > Date.now() - FACTS_PAST_MS), services, loaded: true }
@@ -155,13 +157,13 @@ function busyForModel(c: MasterConflict): string {
 }
 
 // Клиент пишет очередью («запишите на 15:00», следом «к Динаре»): второй запрос видит оба сообщения и
-// снова зовёт инструмент. Та же запись (диалог, время, услуга, имя, телефон), которая ещё ждёт
-// владельца, дополняется, а не создаётся второй раз. Другое имя, услуга или время это другая запись:
+// снова зовёт инструмент. Та же запись (диалог, время, услуга, имя), которая ещё ждёт владельца,
+// дополняется, а не создаётся второй раз; «лучше другой номер» меняет в ней телефон. Другое имя, услуга или время это другая запись:
 // «меня и дочку на 15:00» должны остаться двумя. Два запроса, вставляющие одновременно, это не ловит:
 // для них нужен уникальный индекс в базе.
 async function findRepeatedBookingDraft(
   supabase: SupabaseClient,
-  args: { conversationId: string; serviceName: string; masterName?: string; startsAt: string; customerName: string; customerPhone: string; notes?: string },
+  args: { conversationId: string; serviceName: string; masterName?: string; startsAt: string; customerName: string; customerPhone: string; phoneIsSaid?: boolean; notes?: string },
 ): Promise<string | null> {
   const { data: pending } = await supabase
     .from('ai_agent_booking_drafts')
@@ -172,16 +174,18 @@ async function findRepeatedBookingDraft(
   const same = (a: string | null, b: string) => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase()
   const digits = (s: string | null) => (s ?? '').replace(/\D/g, '').slice(-10)
   const found = (pending || []).find(d =>
-    same(d.service_name, args.serviceName) && same(d.customer_name, args.customerName) && digits(d.customer_phone) === digits(args.customerPhone))
+    same(d.service_name, args.serviceName) && same(d.customer_name, args.customerName))
   if (!found) return null
 
   const master = args.masterName || found.master_name
   const notes = args.notes || found.notes
-  if (master === found.master_name && notes === found.notes) return found.id
+  // Номер чата WhatsApp названного клиентом не затирает.
+  const phone = args.phoneIsSaid && digits(found.customer_phone) !== digits(args.customerPhone) ? args.customerPhone : found.customer_phone
+  if (master === found.master_name && notes === found.notes && phone === found.customer_phone) return found.id
   // Условие на статус: владелец мог решить черновик прямо сейчас, тогда создаётся новый.
   const { data: updated } = await supabase
     .from('ai_agent_booking_drafts')
-    .update({ master_name: master, notes })
+    .update({ master_name: master, notes, customer_phone: phone })
     .eq('id', found.id)
     .eq('status', 'pending_approval')
     .select('id')
@@ -197,6 +201,8 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
   startsAt: string
   customerName: string
   customerPhone: string
+  // Номер клиент назвал сам, а не подставлен из профиля или WhatsApp.
+  phoneIsSaid?: boolean
   notes?: string
 }): Promise<string> {
   const repeated = await findRepeatedBookingDraft(supabase, args)

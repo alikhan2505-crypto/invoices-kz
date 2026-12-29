@@ -5,7 +5,7 @@ import { buildAgentReplyContext } from './replyContext'
 import { loadAgentCatalog } from './catalogContext'
 import { pickProductPhoto } from './productPhoto'
 import { buildInvoiceToolExecutor } from './invoiceSend'
-import { buildBookingToolExecutor } from './bookingSend'
+import { buildBookingToolExecutor, loadBookingFacts } from './bookingSend'
 import { modelDownReply } from './bookingReply'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
 import { isConversationRateLimited } from './rateLimit'
@@ -273,7 +273,7 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
       ...(salonInfo
         ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
         : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) }),
-      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true } : {}),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true, bookingFacts: () => loadBookingFacts(supabase, conversation.id) } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent

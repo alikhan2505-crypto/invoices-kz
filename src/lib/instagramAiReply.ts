@@ -1,8 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { promisesInvoice } from './aiAgent/invoiceDrafts'
 import { runBookingDialog, removeBookingPromises } from './aiAgent/bookingDialog'
+import type { BookingFacts } from './aiAgent/bookingClaims'
 import { BOOKING_TOOL_LINE, NO_BOOKING_HERE_LINE, bookingFactsBlock, dialogWords, type BookingTool } from './aiAgent/bookingReply'
-import { exchangePromptText, historyPromptNotes, quotable, unansweredPromptBlock, type DialogExchange, type UnansweredEntry } from './aiAgent/dialogHistory'
+import { exchangePromptText, historyPromptNotes, quotable, unansweredPromptBlock, type DialogExchange, type SaidLine, type UnansweredEntry } from './aiAgent/dialogHistory'
 
 // Phase 3 «счёт из чата»: the one tool the multi-tenant agent pipelines
 // may enable (see the invoiceTool param below). Schema mirrors
@@ -77,6 +78,8 @@ export async function generateAiReply(params: {
   // Сообщения клиента после последнего ответа модели (на них ответил сценарий, шаблон, сотрудник
   // или никто), см. aiAgent/dialogHistory.ts. Нет таких: промпт прежний до байта.
   unanswered?: UnansweredEntry[]
+  // Те же сообщения с временем, для проверки записи (bookingGrounding.ts). В промпт не попадают.
+  said?: SaidLine[]
   // Hours since the last message in this conversation (either direction),
   // before this one. Only meaningful alongside conversationHistory -- lets
   // the "не здоровайся заново" rule below relax after a real gap, instead
@@ -125,9 +128,12 @@ export async function generateAiReply(params: {
   // notification).
   // Весь ход с записью (факт из базы, вызовы, последняя проверка) в aiAgent/bookingDialog.ts.
   bookingTool?: BookingTool
-  // Агент салона отвечает там, где инструмента записи нет (публичный комментарий, салон не загрузился):
+  // Агент салона отвечает там, где записать нельзя (публичный комментарий, салон не загрузился):
   // обещать запись он всё равно не должен.
   noBookingPromises?: boolean
+  // Агент салона отвечает без инструмента записи, но слова сверяются с базой: «Другой вариант» заявок не
+  // создаёт, а его текст после одобрения уходит клиенту.
+  bookingFacts?: () => Promise<BookingFacts>
 }): Promise<{ replyText: string; urgent: boolean; extractedFields?: Record<string, string> }> {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY not configured')
@@ -181,9 +187,9 @@ export async function generateAiReply(params: {
 
   // Salon booking planner: a booking draft is NEVER a confirmed slot until the owner approves it in the
   // planner. The wording is guidance only; bookingDialog.ts guarantees it.
-  const bookingToolLine = params.bookingTool ? BOOKING_TOOL_LINE : params.noBookingPromises ? NO_BOOKING_HERE_LINE : ''
-  const bookingFacts = params.bookingTool ? await params.bookingTool.loadFacts() : null
-  const words = dialogWords(params.incomingText, params.conversationHistory, params.unanswered)
+  const bookingToolLine = params.bookingTool ? BOOKING_TOOL_LINE : params.noBookingPromises || params.bookingFacts ? NO_BOOKING_HERE_LINE : ''
+  const bookingFacts = await (params.bookingTool?.loadFacts() ?? params.bookingFacts?.()) ?? null
+  const words = dialogWords(params.incomingText, params.conversationHistory, params.unanswered, params.said)
 
   // Photos have no meaningful "написал: ..." line (incomingText is a
   // caption or the '[Фото]' placeholder the caller sets when there's none)
@@ -195,7 +201,7 @@ export async function generateAiReply(params: {
         : `Пользователь ${params.fromUsername} прислал(а) фото без подписи.`)
     : `Пользователь ${params.fromUsername} написал: "${quotable(params.incomingText)}"`
 
-  const textContent = `${params.businessContextLine} ${contextLine}${historyBlock}${unansweredPromptBlock(params.unanswered)}${bookingFacts ? bookingFactsBlock(bookingFacts) : ''}
+  const textContent = `${params.businessContextLine} ${contextLine}${historyBlock}${unansweredPromptBlock(params.unanswered)}${bookingFacts ? bookingFactsBlock(bookingFacts, !!params.bookingTool) : ''}
 
 ${messageLine}
 
@@ -341,7 +347,8 @@ REPLY: текст ответа без кавычек и пояснений${extr
     throw new Error('AI reply generation returned no text')
   }
   const reply = parseReply(textBlock.text.trim())
-  return params.noBookingPromises ? { ...reply, replyText: removeBookingPromises(reply.replyText, words, params.source) } : reply
+  if (!params.noBookingPromises && !bookingFacts) return reply
+  return { ...reply, replyText: removeBookingPromises(reply.replyText, words, { facts: bookingFacts ?? undefined, unavailable: params.noBookingPromises ? params.source : undefined }) }
 }
 
 // Tolerant of the model not matching the requested format exactly -- if no

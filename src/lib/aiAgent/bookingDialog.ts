@@ -1,10 +1,11 @@
 import type Anthropic from '@anthropic-ai/sdk'
-import { dropSentences, findFalseClaims, NO_BOOKING_FACTS, activeRows, type BookingFacts, type ClaimContext, type FalseClaim } from './bookingClaims'
-import {
-  aboutBooking, asksAnother, asksForDetails, bookingStep, contactsJustGiven, correctionPrompt, failedMessage, fallbackLang, honestReply, leavesOpen, noToolReply, slotNamed,
-  type BookingTool, type BookingToolOutcome,
-} from './bookingReply'
-import type { DialogWords } from './bookingGrounding'
+import { almatyHm } from '@/lib/planner/bookingConflict'
+import { activeRows, dropSentences, findFalseClaims, mentionsIn, NO_BOOKING_FACTS, type BookingFact, type BookingFacts, type ClaimContext, type FalseClaim, type Mentions } from './bookingClaims'
+import type { BookingToolInput } from './bookingDrafts'
+import { clientTexts, currentText, lastSaidPhone, mentionsService, type DialogWords } from './bookingGrounding'
+import { admitsNoChange, correctionPrompt, failedMessage, fallbackLang, honestReply, leavesOpen, noToolReply, type BookingTool, type BookingToolOutcome, type FailedCall } from './bookingReply'
+import { almatyDay, plain } from './bookingTime'
+import { asksForDetails, readTurn } from './bookingTurn'
 
 // Ход агента салона целиком: ответ модели, вызовы инструмента, принудительный вызов и последняя
 // проверка. Клиенту отсюда не может уйти обещание, за которым нет строки в базе: что бы модель ни
@@ -12,8 +13,9 @@ import type { DialogWords } from './bookingGrounding'
 
 export interface ParsedReply { replyText: string; urgent: boolean; extractedFields?: Record<string, string> }
 
-// Две-три записи одним сообщением («меня на 15:00 и дочку на 16:00») это нормально, больше похоже на зацикливание.
-const MAX_TOOL_CALLS = 3
+// Клиент платит за ответ один раз, сколько бы раз ни вызывалась модель, поэтому вызовов не больше
+// четырёх. Этого хватает и на три записи одним сообщением.
+const MAX_MODEL_CALLS = 4
 const CHANGES = new Set<FalseClaim['kind']>(['cancel', 'move', 'relay'])
 const CHEER = /^(?:отлично|супер|прекрасно|замечательно|здорово|хорошо|тамаша|керемет|great|perfect|awesome|wonderful)[^\p{L}]*$/iu
 
@@ -26,21 +28,46 @@ function withoutFalse(text: string, claims: FalseClaim[], honest: string, needsH
   return [CHEER.test(kept) ? '' : kept, honest].filter(Boolean).join(' ')
 }
 
+// ── одна и та же ли это запись ──
+
+const str = (v: unknown) => (typeof v === 'string' ? plain(v.trim()) : '')
+interface Asked { service: string; date: string; time: string; name: string }
+const askedIn = (i: BookingToolInput): Asked => ({ service: str(i.service_name), date: str(i.requested_date), time: str(i.requested_time), name: str(i.customer_name) })
+const askedBy = (f: BookingFact): Asked => ({ service: plain(f.service), date: almatyDay(new Date(f.startsAt).getTime()), time: almatyHm(f.startsAt), name: plain(f.customerName ?? '') })
+// Не названное не мешает: повтор «с недостающим» это та же заявка, а другое время, услуга или имя уже нет.
+const sameRequest = (a: Asked, b: Asked) =>
+  (!a.service || !b.service || mentionsService(a.service, b.service) || mentionsService(b.service, a.service))
+  && (!a.date || !b.date || a.date === b.date) && (!a.time || !b.time || a.time === b.time)
+  && (!a.name || !b.name || a.name.slice(0, 3) === b.name.slice(0, 3))
+const sameRow = (a: BookingFact, b: BookingFact) =>
+  new Date(a.startsAt).getTime() === new Date(b.startsAt).getTime() && plain(a.service) === plain(b.service) && plain(a.customerName ?? '').trim() === plain(b.customerName ?? '').trim()
+
 export async function runBookingDialog(o: {
   tool: BookingTool
   facts: BookingFacts
-  words: DialogWords & { lastToClient: string }
+  words: DialogWords
   baseMessages: Anthropic.MessageParam[]
   ask: (messages: Anthropic.MessageParam[], choice: 'auto' | 'force' | 'none') => Promise<Anthropic.Message>
   parse: (raw: string) => ParsedReply
 }): Promise<ParsedReply> {
   const { words } = o
   const facts: BookingFacts = { ...o.facts, rows: [...o.facts.rows] }
+  const turn = readTurn(words, facts)
   const messages = [...o.baseMessages]
-  let last: BookingToolOutcome | null = null
+  const created: BookingFact[] = []
+  // Строка появилась в этот ход, а не нашлась прежняя.
+  let isNew = false
+  let failed: FailedCall[] = []
+  let toolCalls = 0
+  let calls = 0
   let urgent = false
   let extracted: Record<string, string> | undefined
   let raw = ''
+
+  const ask = (list: Anthropic.MessageParam[], choice: 'auto' | 'force' | 'none') => {
+    calls++
+    return o.ask(list, choice)
+  }
 
   // Текст для клиента или null, если модель ничего не написала.
   const read = (message: Anthropic.Message | null): string | null => {
@@ -54,30 +81,55 @@ export async function runBookingDialog(o: {
     return parsed.replyText
   }
 
+  // Запоминает результат вызова. false: дальше звать инструмент незачем.
+  const record = (input: BookingToolInput, outcome: BookingToolOutcome): boolean => {
+    toolCalls++
+    if (outcome.created) {
+      const known = facts.rows.findIndex(r => sameRow(r, outcome.fact))
+      if (known >= 0) facts.rows[known] = { ...facts.rows[known], ...outcome.fact }
+      else {
+        facts.rows.unshift(outcome.fact)
+        isNew = true
+      }
+      if (!created.some(r => sameRow(r, outcome.fact))) created.push(outcome.fact)
+      failed = failed.filter(f => !sameRequest(askedIn(f.input), askedBy(outcome.fact)))
+      return true
+    }
+    const now = askedIn(input)
+    // Эта же запись уже есть: неудачный повтор ничего не меняет.
+    if (created.some(r => sameRequest(now, askedBy(r)))) return true
+    if (now.service && now.date && now.time && activeRows(facts).some(r => sameRequest(now, askedBy(r)))) return true
+    const before = failed.find(f => sameRequest(askedIn(f.input), now))
+    failed = [...failed.filter(f => f !== before), { input, outcome }]
+    // Второй раз не хватает того же: третий вызов ничего не даст.
+    return before?.outcome.message !== outcome.message
+  }
+
   const runTools = async (first: Anthropic.Message): Promise<Anthropic.Message | null> => {
     let message = first
-    for (let calls = 1; message.stop_reason === 'tool_use'; calls++) {
+    while (message.stop_reason === 'tool_use') {
       const call = message.content.find(b => b.type === 'tool_use')
-      if (!call || call.type !== 'tool_use' || calls > MAX_TOOL_CALLS) return message
+      if (!call || call.type !== 'tool_use') return message
+      const input = (call.input ?? {}) as BookingToolInput
       let outcome: BookingToolOutcome
       try {
-        outcome = await o.tool.execute((call.input ?? {}) as Record<string, unknown>, words)
+        outcome = await o.tool.execute(input, words)
       } catch (err) {
         log('booking tool executor failed', err)
         const error = 'Внутренняя ошибка, оформить заявку сейчас не получилось.'
         outcome = { created: false, outcome: 'not_created', error, reason: 'internal', message: failedMessage(error) }
       }
-      last = outcome
-      if (outcome.created) facts.rows.unshift(outcome.fact)
-      const { created, outcome: name, message: explain, ...rest } = outcome
+      const useful = record(input, outcome)
+      const { created: ok, outcome: name, message: explain, ...rest } = outcome
       messages.push(
         { role: 'assistant', content: message.content },
-        { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify({ created, outcome: name, message: explain, ...('fact' in rest ? {} : rest) }) }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify({ created: ok, outcome: name, message: explain, ...('fact' in rest ? {} : rest) }) }] },
       )
+      // Что с заявкой, известно и без модели: ответит honestReply.
+      if (calls >= MAX_MODEL_CALLS) return null
       try {
-        message = await o.ask(messages, calls < MAX_TOOL_CALLS ? 'auto' : 'none')
+        message = await ask(messages, useful && calls < MAX_MODEL_CALLS - 1 ? 'auto' : 'none')
       } catch (err) {
-        // Заявка уже создана или нет, это известно и без модели: ответит honestReply.
         log('model failed after the booking tool', err)
         return null
       }
@@ -85,32 +137,42 @@ export async function runBookingDialog(o: {
     return message
   }
 
-  const outcomeNow = () => last as BookingToolOutcome | null
-  const context = (): ClaimContext => ({
-    facts,
-    aboutBooking: outcomeNow() !== null || aboutBooking(words),
-    newRequestOpen: outcomeNow() ? !outcomeNow()!.created : asksAnother(words),
-    strict: unfinished() || (aboutBooking(words) && activeRows(facts).length === 0),
-  })
+  // Просьба, под которую строки нет: неудачный вызов этого хода или новая просьба мимо инструмента.
+  const openNow = (): { open: Mentions | null; pending: boolean } => {
+    if (failed.length > 0) {
+      const { service, date, time } = askedIn(failed[failed.length - 1].input)
+      return { open: mentionsIn(`${service} ${date} ${time}`, facts, Date.now(), false), pending: true }
+    }
+    return isNew ? { open: null, pending: false } : { open: turn.open, pending: !!turn.open }
+  }
   // Клиент записывался в этот ход, а заявки нет: ответ обязан это показать.
-  const unfinished = () => (outcomeNow() ? !outcomeNow()!.created : bookingStep(words, facts) && activeRows(facts).length === 0)
-  const isVague = (text: string | null) => text !== null && unfinished() && !leavesOpen(text)
+  const unfinished = () => failed.length > 0 || (!isNew && turn.step && (activeRows(facts).length === 0 || !!turn.open))
+  const context = (): ClaimContext => {
+    const { open, pending } = openNow()
+    return {
+      facts, open, newRequestOpen: pending, change: turn.change, aboutBooking: toolCalls > 0 || turn.about || turn.change,
+      strict: unfinished(),
+    }
+  }
+  const isVague = (text: string | null) => text !== null && (turn.change ? !admitsNoChange(text) : unfinished() && !leavesOpen(text))
   const check = (text: string | null) => (text === null ? [] : findFalseClaims(text, context()))
 
-  let reply = read(await runTools(await o.ask(messages, 'auto')))
+  let reply = read(await runTools(await ask(messages, 'auto')))
   let claims = check(reply)
 
   // Инструмент не вызван, а день, время и контакты уже есть или модель что-то пообещала: заявка должна
-  // появиться сейчас. Без дня и времени вызывать нечего, проверка ниже просто уберёт обещание.
-  if (!outcomeNow() && reply !== null && slotNamed(words) && !isChange(claims)) {
+  // появиться сейчас. Без дня и времени вызывать нечего, проверка ниже просто уберёт обещание. Отказ,
+  // «подумаю» и просьба о переносе согласием не считаются, что бы модель ни написала.
+  if (toolCalls === 0 && reply !== null && turn.slot && !turn.refuses && !turn.change && !isChange(claims)) {
     // «Вы записаны», когда заявка ещё ждёт владельца: новую создавать не нужно.
     const confirmed = { ...facts, rows: facts.rows.map(r => (r.state === 'pending' ? { ...r, state: 'confirmed' as const } : r)) }
     const promised = findFalseClaims(reply, { ...context(), facts: confirmed }).length > 0
-    if (promised || contactsJustGiven(words, facts)) {
+    const silent = isVague(reply) && (lastSaidPhone(clientTexts(words)) !== null || activeRows(facts).length > 0)
+    if (promised || turn.contacts || silent) {
       console.error('generateAiReply: booking details are known but the tool was not called -- forcing the tool call')
       try {
-        const forced = await runTools(await o.ask(messages, 'force'))
-        if (outcomeNow()) reply = read(forced)
+        const forced = await runTools(await ask(messages, 'force'))
+        if (toolCalls > 0) reply = read(forced)
       } catch (err) {
         log('forced booking tool call failed', err)
       }
@@ -118,14 +180,14 @@ export async function runBookingDialog(o: {
     }
   }
 
-  let change = isChange(claims)
-  if (reply !== null && (claims.length > 0 || isVague(reply))) {
+  let change = turn.change || isChange(claims)
+  if (reply !== null && calls < MAX_MODEL_CALLS && (claims.length > 0 || isVague(reply))) {
     console.error('generateAiReply: reply claims a booking the database does not have -- asking to rewrite')
     try {
-      const fixed = read(await o.ask([
+      const fixed = read(await ask([
         ...messages,
         { role: 'assistant', content: raw },
-        { role: 'user', content: correctionPrompt(facts, claims.map(c => c.text), outcomeNow(), change) },
+        { role: 'user', content: correctionPrompt(facts, claims.map(c => c.text), failed, { change, open: openNow().pending }) },
       ], 'none'))
       if (fixed !== null) {
         reply = fixed
@@ -137,24 +199,36 @@ export async function runBookingDialog(o: {
     }
   }
 
-  const honest = () => honestReply(fallbackLang(words.client.slice(-3).join(' ')), { facts, last: outcomeNow(), words, aboutChange: change })
+  const honest = () => honestReply(fallbackLang(clientTexts(words).slice(-3).join(' ')), { facts, words, change, refuses: turn.refuses, open: isNew ? null : turn.open, failures: failed, created })
   if (reply === null) {
-    if (!outcomeNow()) throw new Error('AI reply generation returned no text')
+    if (toolCalls === 0) throw new Error('AI reply generation returned no text')
     reply = honest()
   } else if (claims.length > 0) {
     console.error('generateAiReply: the model insists on a false booking claim -- removing it')
-    // Вопрос о недостающем остался: добавлять нечего. Заявка есть или речь о переносе: клиенту нужна правда.
-    reply = withoutFalse(reply, claims, honest(), kept => change || !asksForDetails(kept) || (outcomeNow()?.created ?? activeRows(facts).length > 0))
+    // Вопрос о недостающем или отказ остался: добавлять нечего. Иначе клиенту нужна правда.
+    const hasRow = created.length > 0 || (failed.length === 0 && !turn.open && activeRows(facts).length > 0)
+    reply = withoutFalse(reply, claims, honest(), kept => (change ? !admitsNoChange(kept) : hasRow || !asksForDetails(kept)))
   } else if (isVague(reply)) {
-    // Слов обещания нет, но и о том, что заявка не оформлена, ни слова: за такой ответ не ручаемся.
-    reply = honest()
+    // Слов обещания нет, но и о том, что заявка не оформлена, ни слова. Ответ на вопрос клиента (цена,
+    // адрес) остаётся, правда дописывается к нему.
+    reply = !turn.change && (turn.asksInfo || /[\d₸]/.test(reply)) ? `${reply} ${honest()}` : honest()
   }
   return { replyText: reply, urgent, ...(extracted ? { extractedFields: extracted } : {}) }
 }
 
-/** Агент салона отвечает там, где инструмента записи нет (комментарий, салон не загрузился). */
-export function removeBookingPromises(reply: string, words: DialogWords, source: 'comment' | 'dm'): string {
-  const claims = findFalseClaims(reply, { facts: NO_BOOKING_FACTS, aboutBooking: aboutBooking(words), newRequestOpen: false })
+/**
+ * Агент салона отвечает там, где инструмента записи нет. facts: что по диалогу есть в базе. unavailable:
+ * записать отсюда нельзя вовсе (комментарий, салон не загрузился), тогда спрашивать данные незачем.
+ */
+export function removeBookingPromises(reply: string, words: DialogWords, o: { facts?: BookingFacts; unavailable?: 'comment' | 'dm' }): string {
+  const facts = o.facts ?? NO_BOOKING_FACTS
+  const turn = readTurn(words, facts)
+  const claims = findFalseClaims(reply, { facts, aboutBooking: turn.about || turn.change, newRequestOpen: !!turn.open, open: turn.open, change: turn.change })
   if (claims.length === 0) return reply
-  return withoutFalse(reply, claims, noToolReply(fallbackLang(words.client[words.client.length - 1]), source), () => true)
+  const lang = fallbackLang(currentText(words))
+  const change = turn.change || isChange(claims)
+  // Строка есть или речь об отмене: базу прочитали, значит, правду сказать можно.
+  const known = !!o.facts && (change || activeRows(facts).length > 0)
+  const honest = o.unavailable && !known ? noToolReply(lang, o.unavailable) : honestReply(lang, { facts, words, change, refuses: turn.refuses, open: turn.open })
+  return withoutFalse(reply, claims, honest, kept => !!o.unavailable || !asksForDetails(kept))
 }

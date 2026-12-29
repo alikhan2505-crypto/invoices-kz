@@ -8,9 +8,19 @@ const ago = (sec: number) => new Date(NOW - sec * 1000).toISOString()
 const inb = (text: string, extra: Partial<HistoryRow> = {}): HistoryRow => ({ direction: 'inbound', text, status: 'sent', created_at: ago(3600), ...extra })
 const out = (text: string, extra: Partial<HistoryRow> = {}): HistoryRow => ({ direction: 'outbound', text, status: 'sent', is_ai_generated: true, created_at: ago(3500), ...extra })
 const canned = (text: string) => out(text, { is_ai_generated: false })
-const build = (rows: HistoryRow[], opts: Partial<Parameters<typeof buildDialogHistory>[1]> = {}) => buildDialogHistory(rows, { maxPairs: 5, now: NOW, ...opts })
+const build = (rows: HistoryRow[], opts: Partial<Parameters<typeof buildDialogHistory>[1]> = {}) => {
+  const { said: _said, ...prompt } = buildDialogHistory(rows, { maxPairs: 5, now: NOW, ...opts })
+  return prompt
+}
 
 describe('buildDialogHistory', () => {
+  it('said: те же строки с временем, старое и чужое помечено', () => {
+    const rows = [inb('a'), out('b'), canned('c'), inb('d', { created_at: ago(60) })]
+    expect(buildDialogHistory(rows, { maxPairs: 5, now: NOW }).said).toEqual([
+      { from: 'client', text: 'a', at: NOW - 3_600_000 }, { from: 'self', text: 'b', at: NOW - 3_500_000 }, { from: 'other', text: 'c', at: NOW - 3_500_000 }, { from: 'client', text: 'd', at: NOW - 60_000 },
+    ])
+  })
+
   it('диалог, где на всё ответила модель: ровно то же, что раньше', () => {
     const rows = Array.from({ length: 8 }, (_, i) => [inb(`in${i}`), out(`out${i}`)]).flat()
     expect(build(rows, { maxPairs: 3 })).toEqual({ conversationHistory: pairConversationHistory(rows, 3) })

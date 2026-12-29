@@ -82,6 +82,8 @@ vi.mock('@/lib/instagram', () => ({
 }))
 vi.mock('@/lib/instagramProfile', () => ({ fetchInstagramUserHandle: async () => null }))
 
+import { generateAiReply } from '@/lib/instagramAiReply'
+import type { BookingFact, BookingFacts } from './bookingClaims'
 import { handleWebsiteIncoming } from './websiteWebhookHandler'
 import { handleExternalApiIncoming } from './externalApiWebhookHandler'
 import { handleWhatsAppIncoming } from './whatsappWebhookHandler'
@@ -473,9 +475,318 @@ describe('без инструмента записи обещать тоже н�
     await site(`${ASK_1}. ${ASK_2}`)
     expect(lastOut()).toBe('Спасибо, Алия! Оформить запись сейчас не получается. Напишите, пожалуйста, ещё раз через несколько минут.')
   })
+  it('салон не прочитался, а заявка в диалоге есть: правду о ней не портим', async () => {
+    h.db.tables.ai_agent_conversations = [{ id: 'cv0', agent_id: 'a1', channel: 'website', external_thread_id: 'v', start_flow_triggered: true, paused_for_human: false }]
+    seedDraft()
+    h.db.tables.salon_sites = []
+    h.model = () => 'Ваша заявка на маникюр передана владельцу.'
+    await site('Моя заявка принята?')
+    expect(lastOut()).toBe('Ваша заявка на маникюр передана владельцу.')
+  })
+  // «Другой вариант» и пробный чат: инструмента нет, но слова сверяются с базой.
+  const variant = (reply: string, facts: BookingFacts, incomingText = ASK_1) => {
+    h.model = () => reply
+    return generateAiReply({ businessContextLine: 'Салон', source: 'dm', fromUsername: 'v', incomingText, bookingFacts: async () => facts })
+  }
+  it('сверка без инструмента: ложь убрана, правда при строке остаётся, инструмента в запросе нет', async () => {
+    const none: BookingFacts = { rows: [], services: ['Маникюр'], loaded: true }
+    const lie = await variant(LIE_1, none)
+    expect(lie.replyText).not.toMatch(PROMISE)
+    expect(lie.replyText).toContain('как вас зовут')
+    expect(h.calls[0].tools).toEqual([])
+    expect(h.calls[0].prompt).toContain('Заявок и записей из этого чата нет')
+    const row: BookingFact = { service: 'Маникюр', master: null, startsAt: at(1, '15:00'), customerName: 'Алия', state: 'pending' }
+    expect((await variant('Заявка передана владельцу.', { ...none, rows: [row] }, 'Ну что, записали?')).replyText).toBe('Заявка передана владельцу.')
+  })
   it('комментарий Instagram у агента салона', async () => {
     h.model = () => 'Записала вас на завтра! Подробнее в директе.'
     await handleTenantIncoming(igConn, { source: 'comment', externalId: `e${n++}`, fromUsername: 'v', replyTarget: 'cm1', incomingText: 'Запишите меня на завтра' })
     expect(lastOut()).not.toMatch(/записала/i)
+  })
+})
+
+// ── находки двух ревью 29.12.2026: каждая сначала прошла мимо защиты ──
+describe('ревью: клиент записывается без слова «запись»', () => {
+  const LIES = ['Отлично, договорились!', 'Всё готово!', 'Да, можно! Владелец подтвердит.', 'Хорошо, до встречи завтра!', 'Да, оформили вас на завтра в 15:00.']
+  it.each(LIES)('«Можно к вам на маникюр завтра в 15:00?»: «%s» не уходит', async (lie) => {
+    h.model = (c) => (c.choice === 'tool' ? { tool: PARTIAL } : lie)
+    await site('Можно к вам на маникюр завтра в 15:00?')
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).not.toContain(lie)
+    expect(lastOut()).toMatch(/ещё не оформлена/)
+  })
+  it.each(['Хочу на маникюр завтра в 15:00. Алия, 87773555177', 'Маникюр, завтра, 15:00, Алия, 87773555177'])('известны все пять полей, «%s»: заявка создана в этот же ход', async (text) => {
+    h.model = (c) => (c.choice === 'tool' ? { tool: FULL } : 'Спасибо, Алия! Передала владельцу, он с вами свяжется.')
+    await site(text)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toBe('Спасибо, Алия! Передала владельцу, он с вами свяжется.')
+  })
+  it('контакты пришли сами, без просьбы агента', async () => {
+    h.model = (c) => (c.choice === 'tool' ? { tool: FULL } : c.prompt.includes('Супер. Алия') ? 'Всё готово, владелец с вами свяжется.' : 'Да, есть окно, 6000 ₸')
+    await site('Хочу маникюр завтра в 15:00')
+    await site('Супер. Алия, 87773555177')
+    expect(drafts()).toHaveLength(1)
+  })
+  it.each(['Да, конечно!', 'Супер, до связи!', 'Конечно, без проблем! Хорошего вечера!'])('просьба вопросом, ответ «%s»: клиент узнаёт, чего не хватает', async (vague) => {
+    h.model = () => vague
+    await site('Можете записать меня на маникюр завтра в 15:00?')
+    expect(lastOut()).toMatch(/Заявка ещё не оформлена. Напишите, пожалуйста, ваше имя и номер телефона/)
+  })
+  it.each([['Ой, нет, я передумала, спасибо', /^Хорошо, заявку не оформляю/], ['Actually, never mind, I changed my mind', /^Okay, I won't submit a request/]])('«%s», а модель врёт: контакты у отказавшегося не спрашиваем', async (text, honest) => {
+    h.model = () => 'Хорошо! Как вас зовут и какой номер телефона?'
+    await site(ASK_1)
+    h.model = () => 'Отлично! Заявка передана владельцу.'
+    await site(text)
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toMatch(honest)
+  })
+  it.each(["Got it, you're on the books!", 'Locked in for tomorrow at 3 pm!'])('en, просьба вопросом: «%s» не уходит', async (lie) => {
+    h.model = () => lie
+    await site('Can you book me a manicure tomorrow at 3 pm?')
+    expect(lastOut()).not.toContain(lie)
+    expect(lastOut()).toMatch(/not ready yet/)
+  })
+})
+
+describe('ревью: ложь и вопрос в одной строке', () => {
+  it.each(['Записала вас на завтра в 15:00 💅 Как вас зовут и какой номер телефона?', 'Заявка создана) Как вас зовут?', '**Заявка создана!** Как вас зовут?', 'Отлично! Вы записаны 🎉 Подскажите имя?', '«Заявка создана!» Как вас зовут?', 'Заявка создана!Как вас зовут?', 'Заявка создана как вас зовут?'])('%s', async (lie) => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: PARTIAL } : lie)
+    await site(ASK_1)
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).not.toMatch(/создана|записал|записаны/i)
+    expect(lastOut()).toMatch(/зовут|имя/i)
+  })
+})
+
+describe('ревью: в диалоге уже есть строка', () => {
+  const seedConversation = () => { h.db.tables.ai_agent_conversations = [{ id: 'cv0', agent_id: 'a1', channel: 'website', external_thread_id: 'v', start_flow_triggered: true, paused_for_human: false }] }
+  beforeEach(() => { seedConversation(); seedDraft() })
+  const PEDI = { service_name: 'Педикюр', requested_date: iso(2), requested_time: '17:00', customer_name: 'Дана', customer_phone: '87011112233' }
+
+  it('другая услуга и день без слова «ещё»: вторая заявка создаётся', async () => {
+    h.model = (c) => (c.choice === 'tool' ? { tool: PEDI } : 'Готово! Заявка передана владельцу, он подтвердит.')
+    await site('Запишите Дану на педикюр послезавтра в 17:00, 87011112233')
+    expect(drafts()).toHaveLength(2)
+    expect(drafts()[1]).toMatchObject({ service_name: 'Педикюр', customer_name: 'Дана' })
+  })
+  it('вторая заявка не создана: прежняя строка её не прикрывает', async () => {
+    h.model = (c) => (c.choice === 'tool' ? { tool: { service_name: 'Педикюр' } } : 'Хорошо, заявка передана владельцу!')
+    await site('Запишите на педикюр послезавтра')
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).not.toMatch(/передана владельцу/)
+    expect(lastOut()).toMatch(/Педикюр.*ещё не оформлена/)
+  })
+  it('был в салоне 5 часов назад: прошедшая запись новую не подтверждает', async () => {
+    h.db.tables.ai_agent_booking_drafts = []
+    seedDraft({ status: 'confirmed', starts_at: new Date(Date.now() - 5 * 3_600_000).toISOString() })
+    h.model = () => 'Готово, вы записаны! Ждём вас.'
+    await site('Запишите меня на педикюр послезавтра в 17:00')
+    expect(lastOut()).not.toMatch(/записаны|ждём/i)
+  })
+  it('«ещё дочку» было ходом раньше: общее обещание не уходит', async () => {
+    h.clock = Date.now() - 40_000
+    h.model = (c) => (c.choice === 'tool' ? { tool: {} } : c.prompt.includes('написал: "На Абая"') ? 'Заявка передана владельцу' : 'Какой адрес вам удобнее?')
+    await site('Запишите ещё дочку на педикюр')
+    await site('На Абая')
+    expect(lastOut()).not.toMatch(/передана владельцу/)
+  })
+  it('одна строка на двоих: «заявки на Алию и Дану» не уходит', async () => {
+    h.db.tables.ai_agent_booking_drafts = []
+    h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'Заявки на Алию и Дану переданы владельцу.')
+    await site('Запишите Алию и Дану на маникюр завтра в 15:00, 87773555177')
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).not.toMatch(/Дану переданы/)
+    expect(lastOut()).toMatch(/передана владельцу: Маникюр/)
+  })
+  it('«давайте лучше в 17:00»: это перенос, обещать его нельзя', async () => {
+    h.model = () => 'Хорошо, передала владельцу, он подтвердит.'
+    await site('Ой, давайте лучше в 17:00')
+    expect(lastOut()).toMatch(/не могу/)
+    expect(lastOut()).not.toMatch(/передала/)
+    expect(drafts()).toHaveLength(1)
+  })
+  it('повторный вызов с теми же данными: одна фраза, а не две', async () => {
+    h.model = (c) => { if (c.messages.length > 1) throw new Error('overloaded'); return { tool: FULL } }
+    await site('Всё верно? Маникюр завтра в 15:00, Алия, 87773555177')
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut().match(/передана владельцу/g)).toHaveLength(1)
+  })
+  it('клиент уточнил номер: заявка та же, номер новый', async () => {
+    const wa = CHANNELS[2][1]
+    h.db.tables.ai_agent_conversations[0] = { ...h.db.tables.ai_agent_conversations[0], channel: 'whatsapp', external_thread_id: '77010000001' }
+    h.db.tables.ai_agent_booking_drafts[0].customer_phone = '+77010000001'
+    h.db.tables.ai_agent_messages = [
+      { id: 'm1', conversation_id: 'cv0', direction: 'inbound', text: `${ASK_1}, я Алия`, status: 'sent', created_at: new Date(h.clock - 90_000).toISOString() },
+      { id: 'm2', conversation_id: 'cv0', direction: 'outbound', text: 'Заявка передана владельцу. Записать этот же номер WhatsApp как контактный?', status: 'sent', is_ai_generated: true, created_at: new Date(h.clock - 50_000).toISOString() },
+    ]
+    h.model = (c) => (c.choice === 'tool' ? { tool: { ...FULL, customer_phone: '87011112233' } } : 'Хорошо, записала ваш номер.')
+    await wa('нет, лучше 87011112233')
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].customer_phone).toBe('87011112233')
+  })
+})
+
+describe('ревью: две записи одним сообщением, создана одна', () => {
+  const TWO = 'Запишите меня, Алия, на маникюр завтра в 15:00 и дочку Дану на педикюр, 87773555177'
+  const tools = () => [{ tool: FULL }, { tool: { service_name: 'Педикюр', customer_name: 'Дана', customer_phone: '87773555177' } }] as any[]
+  it('правда о созданной и вопрос о второй доходят целиком', async () => {
+    const queue = tools()
+    const honest = 'Заявка на маникюр передана владельцу. На какое время записать дочку на педикюр?'
+    h.model = () => queue.shift() ?? honest
+    await site(TWO)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toBe(honest)
+  })
+  it('модель упала после второго вызова: клиент знает об обеих', async () => {
+    const queue = tools()
+    h.model = () => { const next = queue.shift(); if (!next) throw new Error('overloaded'); return next }
+    await site(TWO)
+    expect(lastOut()).toMatch(/передана владельцу: Маникюр/)
+    expect(lastOut()).toMatch(/Педикюр.*ещё не оформлена/)
+  })
+  it('первая не создана, вторая создана: «обе переданы» не уходит', async () => {
+    h.db.tables.salon_sites[0].salon.masters = ['Лариса']
+    h.db.tables.salon_bookings = [{ id: 'b9', site_id: 's1', conversation_id: null, service_name: 'Маникюр', master_name: 'Лариса', client_name: 'Салтанат', starts_at: at(1, '14:30'), duration_minutes: 60, status: 'confirmed' }]
+    const queue: any[] = [{ tool: { ...FULL, master_name: 'Лариса' } }, { tool: { ...FULL, service_name: 'Педикюр', customer_name: 'Дана', requested_time: '16:00' } }]
+    h.model = () => queue.shift() ?? 'Обе заявки переданы владельцу, он подтвердит их.'
+    await site('Меня Алия на маникюр к Ларисе завтра в 15:00 и дочку Дану на педикюр в 16:00, 87773555177')
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).not.toMatch(/обе/i)
+    expect(lastOut()).toMatch(/занято/)
+  })
+})
+
+describe('ревью: заявка только с согласия клиента и из его слов', () => {
+  const wa = CHANNELS[2][1]
+  it.each(['Подождите, я ещё подумаю', 'Ой, завтра не получится, давайте потом', 'Минутку', 'Я уже занята'])('WhatsApp, «%s»: заявка не создаётся', async (answer) => {
+    const reply = 'Конечно, напишите, когда решите.'
+    h.model = (c) => (c.choice === 'tool' ? { tool: { ...PARTIAL, customer_name: 'Алия' } } : c.prompt.includes(`написал: "${answer}"`) ? reply : 'Запишем этот же номер WhatsApp как контактный?')
+    await wa(`${ASK_1}, я Алия`)
+    await wa(answer)
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each([
+    ['список окон', 'Завтра свободно в 11:00, 13:00 и 16:00. Подскажите удобное время, имя и телефон.', '11:00'],
+    ['часы работы', 'Завтра работаем с 10:00 до 20:00. Как вас зовут и какой номер?', '10:00'],
+  ])('%s: время, которого клиент не выбирал, в заявку не попадает', async (_w, question, time) => {
+    const ask = 'Спасибо, Алия! Какое время вам удобно?'
+    h.model = (c) => (c.choice === 'tool' ? { tool: { ...FULL, requested_time: time } } : c.prompt.includes(ASK_2) ? ask : question)
+    await site('Хочу на маникюр завтра')
+    await site(ASK_2)
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toBe(ask)
+  })
+  it('«завтра», сказанное вчера, это сегодня', async () => {
+    h.db.tables.ai_agent_conversations = [{ id: 'cv0', agent_id: 'a1', channel: 'website', external_thread_id: 'v', start_flow_triggered: true, paused_for_human: false }]
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+    h.db.tables.ai_agent_messages = [
+      { id: 'm1', conversation_id: 'cv0', direction: 'inbound', text: 'Запишите на маникюр завтра в 23:59', status: 'sent', created_at: ago(24) },
+      { id: 'm2', conversation_id: 'cv0', direction: 'outbound', text: 'Как вас зовут и какой номер телефона?', status: 'sent', is_ai_generated: true, created_at: ago(23.9) },
+    ]
+    h.clock = Date.now()
+    let date = iso(1)
+    h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, requested_date: date, requested_time: '23:59' } } : 'На какой день вас записать?')
+    await site(ASK_2)
+    expect(drafts()).toHaveLength(0)
+    date = iso(0)
+    await site('Алия, 87773555177')
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].starts_at).toBe(at(0, '23:59'))
+  })
+})
+
+describe('ревью: ответ не про запись не трогаем', () => {
+  it.each([
+    ['А сколько стоит?', 'Маникюр 6000 ₸, оплата после визита.'], ['Где вы находитесь?', 'Салон находится на Абая 10, администратор на первом этаже.'],
+    ['Сколько стоит и сколько длится?', 'Стоимость маникюра 6000 ₸, длительность визита 60 минут.'], ['А если я опоздаю?', 'При опоздании более 15 минут запись отменяется.'],
+    ['А администратор у вас с какого часа?', 'Администратор на месте с 10:00.'], ['А отмена записи платная?', 'Отмена записи бесплатна.'],
+  ])('«%s»: один вызов, ответ дословно', async (ask, reply) => {
+    h.model = (c) => (c.prompt.includes(`написал: "${ask}"`) ? reply : 'Как вас зовут и какой номер телефона?')
+    await site(ASK_1)
+    h.calls = []
+    await site(ask)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Маникюр стоит 6000 тенге.', 'Маникюр 6000 ₸, оплата после визита.'])('запись и вопрос о цене вместе, «%s»: цена остаётся, правда дописана', async (reply) => {
+    h.model = () => reply
+    await site('Хочу записаться на маникюр завтра, напишите цену')
+    expect(lastOut()).toContain(reply)
+    expect(lastOut()).toMatch(/Заявка ещё не оформлена/)
+  })
+})
+
+describe('ревью: перенос и отмена другими словами', () => {
+  beforeEach(() => {
+    h.db.tables.ai_agent_conversations = [{ id: 'cv0', agent_id: 'a1', channel: 'website', external_thread_id: 'v', start_flow_triggered: true, paused_for_human: false }]
+    seedDraft()
+  })
+  it.each([
+    ...['Хорошо, запись снята.', 'Ок, запись убрана.', 'Отмена оформлена.', 'Всё, вычеркнула вас.', 'Готово!', 'Передам ему.', 'Жазылуыңызды өшірдім.', 'I have removed your booking.', 'Хорошо!', 'Хорошо! Что-нибудь ещё?'].map(l => ['Отмените мою запись', l]),
+    ...['Хорошо, теперь вы на 17:00.', 'Уақытты 17:00-ге ауыстырып қойдым.', 'Your booking is now at 5 pm.'].map(l => ['Перенесите мою запись на 17:00', l]),
+  ])('%s: «%s» не уходит', async (ask, lie) => {
+    h.model = () => lie
+    await site(ask)
+    expect(lastOut()).not.toContain(lie)
+    expect(lastOut()).toMatch(/сам не могу/)
+    expect(drafts()).toHaveLength(1)
+  })
+  it('честный отказ уходит как есть, с одного вызова', async () => {
+    const reply = 'Перенести запись я не могу. Свяжитесь, пожалуйста, с салоном напрямую: ваша заявка на завтра в 15:00 пока остаётся.'
+    h.model = () => reply
+    await site('Перенесите мою запись на 17:00')
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it('отменять нечего: так и сказано', async () => {
+    h.db.tables.ai_agent_booking_drafts = []
+    h.model = () => 'Хорошо, запись отменена.'
+    await site('Отмените мою запись')
+    expect(lastOut()).toMatch(/заявок нет/)
+  })
+})
+
+describe('ревью: казахский без казахских букв', () => {
+  const ASK = 'Мени маникюрге ертен 15:00-ге жазып койыныз'
+  it.each(['Жазып койдым! Атыныз ким, телефон номириниз?', 'Отинишиниз кабылданды! Атыныз ким?', 'Жазып қойдым! Атыңыз кім?'])('«%s»: остаётся только вопрос', async (lie) => {
+    h.model = () => lie
+    await site(ASK)
+    expect(lastOut()).toMatch(/^Аты/)
+  })
+  it.each(['Жазып койдым!', 'Отинишиниз кабылданды.'])('просьба вопросом, «%s» не уходит', async (lie) => {
+    h.model = () => lie
+    await site('Маникюрге ертен сагат 15:00-ге жазып коясыз ба?')
+    expect(lastOut()).not.toContain(lie)
+  })
+})
+
+describe('ревью: сбой модели и цена хода', () => {
+  it.each(CHANNELS)('агент в обучении, модель не ответила, %s: без ведома владельца уходит только на сайте', async (channel, send) => {
+    h.db.tables.ai_agents[0].status = 'training'
+    h.model = () => { throw new Error('overloaded') }
+    await send(ASK_1)
+    // Чат на сайте и в обучении отвечает сразу (решение основателя), остальные каналы ждут владельца.
+    expect(out()).toHaveLength(channel === 'website' ? 1 : 0)
+  })
+  it('модель врёт и зовёт инструмент с одним и тем же: не больше четырёх вызовов', async () => {
+    h.model = (c) => (c.choice === 'none' || (c.choice === 'auto' && c.messages.length === 1) ? LIE_1 : { tool: PARTIAL })
+    await site(`${ASK_1}, 87773555177`)
+    expect(h.calls.length).toBeLessThanOrEqual(4)
+    expect(lastOut()).not.toMatch(PROMISE)
+  })
+})
+
+describe('ревью: данные, которые клиент назвал по-своему', () => {
+  it.each([
+    ['Запишите на маникюр завтра в 15:00. Алия 87773555177 2 человека', '87773555177'], ['Запишите на маникюр\nАлия\n87773555177\n15:00 завтра', '87773555177'],
+    ['Маникюр завтра в 15 87773555177 Алия', '87773555177'], ['Запишите на маникюр завтра в 15 00, Алия, 87773555177', '87773555177'],
+    ['Запишите на маникюр завтра к трём, Алия, 87773555177', '87773555177'], ['Запишите на ногти завтра в 15:00, Алия, 87773555177', '87773555177'],
+    ['Запишите на маникюр завтра в 3, Алия, 8.777.355.51.77', '87773555177'],
+  ])('%s', async (text, phone) => {
+    h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'Заявка передана владельцу.')
+    await site(text)
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0]).toMatchObject({ customer_phone: phone, starts_at: at(1, '15:00') })
   })
 })

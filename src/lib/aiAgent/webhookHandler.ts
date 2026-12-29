@@ -13,7 +13,7 @@ import { isGreetingOnly } from './greeting'
 import { buildAgentReplyContext } from './replyContext'
 import { loadAgentCatalog } from './catalogContext'
 import { buildInvoiceToolExecutor } from './invoiceSend'
-import { buildBookingToolExecutor } from './bookingSend'
+import { buildBookingToolExecutor, loadBookingFacts } from './bookingSend'
 import { modelDownReply } from './bookingReply'
 import { sendIntoConversation } from './channelSend'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from './wallet'
@@ -655,7 +655,7 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
             ? { bookingTool: buildBookingToolExecutor(supabase, { id: agent.id }, conversation.id, salonInfo) }
             : { invoiceTool: buildInvoiceToolExecutor(supabase, { id: agent.id, status: agent.status }, conversation.id) })
         : {}),
-      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true } : {}),
+      ...(agent.salon_site_id && !salonInfo ? { noBookingPromises: true, ...(params.source === 'dm' ? { bookingFacts: () => loadBookingFacts(supabase, conversation.id) } : {}) } : {}),
     })
     draftReply = result.replyText
     urgent = result.urgent
@@ -678,7 +678,8 @@ export async function handleTenantIncoming(conn: TenantConnection, params: Tenan
     // в истории неотвеченным, модель ответит на него со следующим сообщением.
     if (isFirstMessage && await runStartFlow()) return
     // Агент салона не оставляет клиента с просьбой о записи в тишине: сценария нет, говорим как есть.
-    if (agent.salon_site_id && params.source === 'dm') await sendIntoConversation(supabase, { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget }, modelDownReply(params.incomingText))
+    // В обучении без ведома владельца клиенту не уходит ничего.
+    if (agent.salon_site_id && agent.status !== 'training' && params.source === 'dm') await sendIntoConversation(supabase, { id: conversation.id, agent_id: conn.agentId, channel: 'instagram', external_thread_id: params.replyTarget }, modelDownReply(params.incomingText))
     return
   }
 

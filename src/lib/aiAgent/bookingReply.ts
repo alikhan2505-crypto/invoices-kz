@@ -1,8 +1,10 @@
 import { almatyHm } from '@/lib/planner/bookingConflict'
-import { quotable, type DialogExchange, type UnansweredEntry } from './dialogHistory'
-import { activeRows, ADMITS, REQUESTS, type BookingFact, type BookingFacts } from './bookingClaims'
-import { lastSaidPhone, saidAnyDay, saidAnyTime, type BookingField, type DialogWords } from './bookingGrounding'
-import { phonesIn, plain } from './bookingTime'
+import { quotable, type DialogExchange, type SaidLine, type UnansweredEntry } from './dialogHistory'
+import { activeRows, ADMITS, type BookingFact, type BookingFacts } from './bookingClaims'
+import { clientTexts, mentionsService, type BookingField, type DialogLine, type DialogWords } from './bookingGrounding'
+import { asksForDetails, missingFromDialog, type OpenRequest } from './bookingTurn'
+import { foldRe, plain } from './bookingTime'
+import { splitSentences } from './sentences'
 import type { BookingToolInput } from './bookingDrafts'
 
 // Запись через агента салона: что модель узнаёт из базы, когда инструмент вызывается принудительно и
@@ -37,15 +39,16 @@ const STATE_RU: Record<BookingFact['state'], string> = {
 }
 
 const describeRow = (r: BookingFact) =>
-  `${quotable(r.service)}, ${dayRu(r.startsAt)} (${WEEKDAY[local(r.startsAt).getUTCDay()]}), ${almatyHm(r.startsAt)}${r.master ? `, мастер ${quotable(r.master)}` : ''}${r.customerName ? `, на имя ${quotable(r.customerName)}` : ''}`
+  `${quotable(r.service)}, ${dayRu(r.startsAt)} (${WEEKDAY[local(r.startsAt).getUTCDay()]}), ${almatyHm(r.startsAt)}${r.master ? `, мастер ${quotable(r.master)}` : ''}${r.customerName ? `, на имя ${quotable(r.customerName)}` : ''}${new Date(r.startsAt).getTime() < Date.now() ? ' (это время уже прошло)' : ''}`
 
-export function bookingFactsBlock(facts: BookingFacts): string {
+// canBook: false там, где инструмента нет («Другой вариант», салон не загрузился).
+export function bookingFactsBlock(facts: BookingFacts, canBook = true): string {
   const head = '\n\nПРОВЕРЕНО ПО БАЗЕ, это важнее того, что написано в переписке.'
   if (!facts.loaded) return `${head} Узнать состояние заявок сейчас не удалось: не говори ни что заявка есть, ни что её нет.`
   if (facts.rows.length === 0) {
-    return `${head} Заявок и записей из этого чата нет. Если выше клиенту уже сказали, что заявка создана или передана, это была ошибка: извинись и оформи её сейчас через инструмент. Если клиент записывался другим способом, здесь этого не видно, посоветуй уточнить в салоне.`
+    return `${head} Заявок и записей из этого чата нет. Если выше клиенту уже сказали, что заявка создана или передана, это была ошибка: извинись${canBook ? ' и оформи её сейчас через инструмент' : ''}. Если клиент записывался другим способом, здесь этого не видно, посоветуй уточнить в салоне.`
   }
-  return `${head} Заявки и записи из этого чата:\n${facts.rows.map(r => `- ${describeRow(r)}: ${r.moved ? 'владелец изменил время, ' : ''}${STATE_RU[r.state]}.`).join('\n')}\nДругих нет. Для ещё одной записи нужен новый вызов инструмента.`
+  return `${head} Заявки и записи из этого чата:\n${facts.rows.map(r => `- ${describeRow(r)}: ${r.moved ? 'владелец изменил время, ' : ''}${STATE_RU[r.state]}.`).join('\n')}\nДругих нет.${canBook ? ' Для ещё одной записи нужен новый вызов инструмента.' : ''}`
 }
 
 export const BOOKING_TOOL_LINE = `\n\nЕсли клиент назвал конкретную услугу и удобные дату и время, вызови инструмент create_booking_draft сразу с тем, что уже известно: не выспрашивай имя и телефон по одному перед вызовом, инструмент сам вернёт, чего не хватает. Передавай только то, что клиент сам написал или с чем согласился; чего он не называл, не заполняй. Когда недостающее пришло следующим сообщением, вызови инструмент ещё раз со всеми данными. Заявка появляется ТОЛЬКО от вызова инструмента с результатом created: true, твои слова её не создают и владелец их не увидит. created: true: скажи, что заявка передана владельцу и он её подтвердит, но не пиши, что клиент уже «записан» или запись подтверждена. created: false: заявки НЕТ, не говори, что она создана, оформлена, принята или передана и что владелец её подтвердит или свяжется; по полю missing спроси недостающее, по полю error объясни причину и предложи другой вариант. Перенести или отменить запись ты не можешь, инструмента для этого нет: не говори, что перенёс, отменил или передашь такую просьбу, а честно скажи об этом и посоветуй связаться с салоном напрямую (назови телефон салона, если он есть в описании выше).`
@@ -64,69 +67,33 @@ export function missingMessage(missing: BookingField[], services: string[]): str
 
 export const failedMessage = (error: string) => `Заявка НЕ создана. ${error} Не говори, что она создана или передана.`
 
-export function correctionPrompt(facts: BookingFacts, falseTexts: string[], last: BookingToolOutcome | null, aboutChange: boolean): string {
-  const state = last && !last.created ? last.message
-    : !facts.loaded ? 'Узнать состояние заявок сейчас не удалось: не говори ни что заявка есть, ни что её нет.'
-    : facts.rows.length ? `В базе сейчас:\n${facts.rows.map(r => `- ${describeRow(r)}: ${STATE_RU[r.state]}.`).join('\n')}`
-      : 'В базе НЕТ ни заявки, ни записи этого клиента.'
-  return `Проверка перед отправкой: ответ клиенту НЕ ушёл, ${falseTexts.length ? `в нём неправда: ${falseTexts.map(t => `«${quotable(t)}»`).join('; ')}` : 'из него не видно, что заявка ещё не оформлена.'}\n${state}${aboutChange ? '\nПеренести или отменить запись ты не можешь и передать такую просьбу тоже: посоветуй связаться с салоном напрямую.' : ''}\nПерепиши ответ целиком на языке клиента и в том же формате (URGENT, REPLY и остальное). Оставь полезное, убери неправду, ничего не обещай за владельца, если заявки нет, и спроси недостающее. Об этой проверке не упоминай.`
+// Вызов инструмента, после которого заявки нет, и что в нём передавала модель.
+export interface FailedCall { input: BookingToolInput; outcome: Extract<BookingToolOutcome, { created: false }> }
+
+export function correctionPrompt(facts: BookingFacts, falseTexts: string[], failures: FailedCall[], turn: { change: boolean; open: boolean }): string {
+  const rows = facts.rows.length ? `В базе сейчас:\n${facts.rows.map(r => `- ${describeRow(r)}: ${STATE_RU[r.state]}.`).join('\n')}` : ''
+  const state = [
+    !facts.loaded && failures.length === 0 ? 'Узнать состояние заявок сейчас не удалось: не говори ни что заявка есть, ни что её нет.' : rows,
+    ...failures.map(f => f.outcome.message),
+    failures.length === 0 && turn.open && rows ? 'Новая просьба клиента НЕ оформлена, прежняя заявка к ней не относится.' : '',
+    facts.loaded && !rows && failures.length === 0 ? 'В базе НЕТ ни заявки, ни записи этого клиента.' : '',
+  ].filter(Boolean).join('\n')
+  const wrong = falseTexts.length ? `в нём неправда: ${falseTexts.map(t => `«${quotable(t)}»`).join('; ')}`
+    : turn.change ? 'из него не видно, что ты не можешь перенести или отменить запись.' : 'из него не видно, что заявка ещё не оформлена.'
+  return `Проверка перед отправкой: ответ клиенту НЕ ушёл, ${wrong}\n${state}${turn.change ? '\nПеренести или отменить запись ты не можешь и передать такую просьбу тоже: посоветуй связаться с салоном напрямую.' : ''}\nПерепиши ответ целиком на языке клиента и в том же формате (URGENT, REPLY и остальное). Оставь полезное, убери неправду, ничего не обещай за владельца, если заявки нет, и спроси недостающее. Об этой проверке не упоминай.`
 }
 
 // ── разговор ──
 
-/** Переписка, которую видит модель, разложенная на слова клиента и всё, что ушло ему. */
-export function dialogWords(incoming: string, history?: DialogExchange[], unanswered?: UnansweredEntry[]): DialogWords & { lastToClient: string } {
-  const client: string[] = []
-  const agent: string[] = []
-  for (const e of history ?? []) {
-    if ('lines' in e) for (const l of e.lines) (l.from === 'client' ? client : agent).push(l.text)
-    else { client.push(e.incoming); agent.push(e.reply) }
-  }
-  for (const e of unanswered ?? []) {
-    if (e.from === 'client') client.push(e.text)
-    else if (e.from === 'other') agent.push(e.text)
-  }
-  return { client: [...client, incoming], agent, lastToClient: agent[agent.length - 1] ?? '' }
-}
-
-const BOOKING_WORDS = /запис|запиш|заявк|брон|жазыл|жазы[пң]|жаз[аы]|book|appointment|reserv/u
-const ASKS_CONTACTS = /зовут|(?<!\p{L})(?:ваше\s+)?имя|телефон|номер|контакт|аты(?:ңыз|\s)|есім|нөмір|your\s+name|phone|number|contact/u
-const ASKS_BACK = /\?|(?<!\p{L})(?:сколько|почему|какой|какая|какие|где|қанша|қайда|неге|how|what|where|why)(?!\p{L})/u
-const DECLINES = /передума|(?<!\p{L})не\s+(?:надо|нужно|хочу|буду|смогу|стоит)|^\W*нет(?!\p{L})|в\s+другой\s+раз|керек\s+емес|never\s*mind|no\s+thank|changed\s+my\s+mind/u
-const ASKS_OWN = /запис(?:ан|али)|(?<!\p{L})мо\p{L}{1,3}\s+(?:запис|заявк|брон)|(?:запис|заявк|брон)\p{L}*\s+(?:прин|оформ|созда|подтв|есть)|my\s+(?:booking|request|appointment|reservation)|am\s+i\s+(?:booked|scheduled)|жазылдым|жазылуым|өтінімім/u
-const ANOTHER = /(?<!\p{L})(?:еще|также|тоже|втор\p{L}*|друг(?:ая|ую|ой)|тағы|another|also|second)(?!\p{L})/u
-
-export const aboutBooking = (w: DialogWords) =>
-  [...w.client.slice(-3), ...w.agent.slice(-2)].some(t => BOOKING_WORDS.test(plain(t)))
-
-/** День и время в разговоре названы: принудительному вызову есть с чем работать. */
-export const slotNamed = (w: DialogWords) => saidAnyDay(w) && saidAnyTime(w)
-
-/**
- * Структурный признак, без списка обещаний: клиент только что ответил на просьбу о контактах (или сразу
- * дал телефон), день и время уже названы, значит заявке пора появиться, что бы модель ни написала.
- */
-export function contactsJustGiven(w: DialogWords & { lastToClient: string }, facts: BookingFacts): boolean {
-  const incoming = plain(w.client[w.client.length - 1])
-  if (!slotNamed(w) || (DECLINES.test(incoming) && phonesIn(incoming).length === 0)) return false
-  // Именно просьба: «владелец позвонит на ваш номер» и «спасибо» в ответ это не контакты.
-  const asked = plain(w.lastToClient).split(/(?<=[.!?…])\s+|\n+/).some(s => ASKS_CONTACTS.test(s) && REQUESTS.test(s))
-  if (asked) return incoming.length <= 200 && !(ASKS_BACK.test(incoming) && phonesIn(incoming).length === 0)
-  return phonesIn(incoming).length > 0 && aboutBooking(w) && activeRows(facts).length === 0
-}
-
-/** Клиент двигает запись (дал контакты, назвал день или время) или спрашивает о своей: ответ должен быть ясным. */
-export function bookingStep(w: DialogWords & { lastToClient: string }, facts: BookingFacts): boolean {
-  const incoming = plain(w.client[w.client.length - 1])
-  const only = { client: [incoming], agent: [] }
-  return contactsJustGiven(w, facts) || ASKS_OWN.test(incoming)
-    || (aboutBooking(w) && (saidAnyDay(only) || saidAnyTime(only)) && !ASKS_BACK.test(incoming) && !DECLINES.test(incoming))
-}
-
-/** В новом сообщении клиент просит ещё одну запись, хотя одна уже есть. */
-export const asksAnother = (w: DialogWords) => {
-  const incoming = plain(w.client[w.client.length - 1])
-  return ANOTHER.test(incoming) && (BOOKING_WORDS.test(incoming) || saidAnyTime({ client: [incoming], agent: [] }))
+/** Переписка, которую видит модель, по порядку. said: она же с временем сообщений (живые каналы). */
+export function dialogWords(incoming: string, history?: DialogExchange[], unanswered?: UnansweredEntry[], said?: SaidLine[]): DialogWords {
+  const side = (from: string): DialogLine['from'] => (from === 'client' ? 'client' : 'agent')
+  const lines: DialogLine[] = said ? said.map(l => ({ from: side(l.from), text: l.text, at: l.at })) : [
+    ...(history ?? []).flatMap((e): DialogLine[] => ('lines' in e ? e.lines.map(l => ({ from: side(l.from), text: l.text }))
+      : [{ from: 'client', text: e.incoming }, { from: 'agent', text: e.reply }])),
+    ...(unanswered ?? []).filter(e => e.from !== 'in_progress').map(e => ({ from: side(e.from), text: e.text })),
+  ]
+  return { lines: [...lines, { from: 'client', text: incoming, at: Date.now() }] }
 }
 
 // ── запасные слова клиенту ──
@@ -144,55 +111,99 @@ const ASK: Record<FallbackLang, Record<BookingField, string>> = {
 }
 const list = (items: string[], and: string) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${and} ${items[items.length - 1]}`)
 
-function missingFromDialog(w: DialogWords): BookingField[] {
-  return [
-    ...(saidAnyDay(w) ? [] : ['requested_date' as const]), ...(saidAnyTime(w) ? [] : ['requested_time' as const]),
-    'customer_name', ...(lastSaidPhone(w.client) ? [] : ['customer_phone' as const]),
-  ]
+// second: одна заявка уже есть, поэтому «заявка ещё не оформлена» без уточнения прочтут про неё.
+function notReady(lang: FallbackLang, missing: BookingField[], service: string | undefined, second: boolean): string {
+  const ru = lang === 'ru'
+  const names = second ? { ...ASK[lang], customer_name: ru ? 'имя' : 'the name' } : ASK[lang]
+  const fields = list(missing.map(f => names[f]), ru ? 'и' : 'and')
+  if (ru) return `${!second ? 'Заявка' : service ? `Заявка на услугу «${service}»` : 'Вторая заявка'} ещё не оформлена. Напишите, пожалуйста, ${fields}.`
+  return `${!second ? 'Your request' : service ? `Your request for ${service}` : 'Your other request'} is not ready yet. Please send me ${fields}.`
 }
 
-/** Правда о заявке словами кода. Не проходит через модель, поэтому верна всегда. */
-export function honestReply(lang: FallbackLang, o: { facts: BookingFacts; last: BookingToolOutcome | null; words: DialogWords; aboutChange: boolean }): string {
+interface Known { facts: BookingFacts; words: DialogWords; open?: OpenRequest | null }
+
+// Чего правда не хватает. Модель могла не передать то, что клиент уже назвал: спрашивать это снова нельзя.
+function stillMissing(f: FailedCall, { facts, words, open }: Known): BookingField[] {
+  // Названные день и время уже заняты созданной заявкой: чьи они, код не знает.
+  if (activeRows(facts).length > 0 && !open) return f.outcome.missing ?? []
+  const dialog = missingFromDialog(words, open ?? null)
+  const service = open ? open.services.length > 0 : clientTexts(words).some(t => facts.services.some(s => mentionsService(t, s)))
+  return (f.outcome.missing ?? []).filter(field => f.input[field] || field === 'customer_name' || (field === 'service_name' ? !service : dialog.includes(field)))
+}
+
+function failureText(lang: FallbackLang, f: FailedCall, known: Known): string {
   const ru = lang === 'ru'
-  if (o.aboutChange) {
+  const { reason } = f.outcome
+  const missing = stillMissing(f, known)
+  if (missing.length) {
+    return notReady(lang, missing, known.facts.services.find(s => s === f.input.service_name) ?? known.open?.services[0], activeRows(known.facts).length > 0)
+  }
+  if (reason === 'busy') return ru ? 'К сожалению, это время занято. Какое другое время вам подойдёт?' : 'Unfortunately, this time is taken. What other time works for you?'
+  if (reason === 'past') return ru ? 'Это время уже прошло. На какой день и время вам удобно?' : 'That time has already passed. What day and time work for you?'
+  return ru ? 'Оформить заявку сейчас не получилось. Напишите, пожалуйста, ещё раз через пару минут.' : "I couldn't submit your request just now. Please write again in a couple of minutes."
+}
+
+function rowText(lang: FallbackLang, r: BookingFact): string {
+  const ru = lang === 'ru'
+  const d = local(r.startsAt)
+  const when = ru ? `${dayRu(r.startsAt)} в ${almatyHm(r.startsAt)}` : `${MONTH_EN[d.getUTCMonth()]} ${d.getUTCDate()} at ${almatyHm(r.startsAt)}`
+  if (r.state === 'confirmed') return ru ? `Запись подтверждена: ${r.service}, ${when}.` : `Your booking is confirmed: ${r.service}, ${when}.`
+  return ru ? `Ваша заявка передана владельцу: ${r.service}, ${when}. Запись станет действительной, когда он её подтвердит.`
+    : `Your request has been sent to the owner: ${r.service}, ${when}. The booking is valid once the owner confirms it.`
+}
+
+/** Правда о заявке словами кода. Не проходит через модель, поэтому верна всегда. created: созданные в этот ход. */
+export function honestReply(lang: FallbackLang, o: {
+  facts: BookingFacts
+  words: DialogWords
+  change?: boolean
+  // Отказался или передумал.
+  refuses?: boolean
+  open?: OpenRequest | null
+  failures?: FailedCall[]
+  created?: BookingFact[]
+}): string {
+  const ru = lang === 'ru'
+  const active = activeRows(o.facts)
+  const { failures = [], created = [] } = o
+  if (o.change) {
+    if (o.facts.loaded && active.length === 0) {
+      return ru ? 'В этом чате ваших заявок нет, отменять или переносить нечего. Если вы записывались другим способом, свяжитесь, пожалуйста, с салоном напрямую.'
+        : 'There are no requests from you in this chat, so there is nothing to move or cancel. If you booked another way, please contact the salon directly.'
+    }
     return ru ? 'Перенести или отменить запись я сам не могу. Пожалуйста, свяжитесь с салоном напрямую.'
       : "I can't move or cancel a booking myself. Please contact the salon directly."
   }
-  if (o.last && !o.last.created) {
-    if (o.last.missing?.length) {
-      const fields = list(o.last.missing.map(f => ASK[lang][f]), ru ? 'и' : 'and')
-      return ru ? `Заявка ещё не оформлена. Напишите, пожалуйста, ${fields}.` : `Your request is not ready yet. Please send me ${fields}.`
-    }
-    if (o.last.reason === 'busy') return ru ? 'К сожалению, это время занято. Какое другое время вам подойдёт?' : 'Unfortunately, this time is taken. What other time works for you?'
-    if (o.last.reason === 'past') return ru ? 'Это время уже прошло. На какой день и время вам удобно?' : 'That time has already passed. What day and time work for you?'
-    return ru ? 'Оформить заявку сейчас не получилось. Напишите, пожалуйста, ещё раз через пару минут.' : "I couldn't submit your request just now. Please write again in a couple of minutes."
+  if (o.refuses && active.length === 0) {
+    return ru ? 'Хорошо, заявку не оформляю. Если захотите записаться, напишите.' : "Okay, I won't submit a request. If you'd like to book later, just write to me."
+  }
+  if (failures.length || created.length) {
+    return [...created.map(r => rowText(lang, r)), ...new Set(failures.map(f => failureText(lang, f, o)))].join(' ')
   }
   if (!o.facts.loaded) {
     return ru ? 'Проверить заявку сейчас не получилось. Напишите, пожалуйста, ещё раз через пару минут.' : "I couldn't check your request just now. Please write again in a couple of minutes."
   }
-  const active = activeRows(o.facts)
-  if (active.length) {
-    return active.map(r => {
-      const d = local(r.startsAt)
-      const when = ru ? `${dayRu(r.startsAt)} в ${almatyHm(r.startsAt)}` : `${MONTH_EN[d.getUTCMonth()]} ${d.getUTCDate()} at ${almatyHm(r.startsAt)}`
-      if (r.state === 'confirmed') return ru ? `Запись подтверждена: ${r.service}, ${when}.` : `Your booking is confirmed: ${r.service}, ${when}.`
-      return ru ? `Ваша заявка передана владельцу: ${r.service}, ${when}. Запись станет действительной, когда он её подтвердит.`
-        : `Your request has been sent to the owner: ${r.service}, ${when}. The booking is valid once the owner confirms it.`
-    }).join(' ')
-  }
-  const fields = list(missingFromDialog(o.words).map(f => ASK[lang][f]), ru ? 'и' : 'and')
-  return ru ? `Заявка ещё не оформлена. Напишите, пожалуйста, ${fields}.` : `Your request is not ready yet. Please send me ${fields}.`
+  if (active.length && !o.open) return active.map(r => rowText(lang, r)).join(' ')
+  return notReady(lang, missingFromDialog(o.words, o.open ?? null), o.open?.services[0], active.length > 0)
 }
 
-/** Ответ спрашивает то, чего не хватает для заявки. */
-export const asksForDetails = (reply: string) =>
-  reply.includes('?') && (ASKS_CONTACTS.test(plain(reply)) || /услуг|врем|(?<!\p{L})(?:день|дат[ау]|час)|қызмет|уақыт|күн|service|time|day|date/u.test(plain(reply)))
-
+// «Больше ничего не нужно» это не просьба.
+const NOTHING_NEEDED = /(?<!\p{L})(?:не|ничего)\s+(?:\p{L}+\s+)?(?:нужн|понадоб)\p{L}*/gu
+const OFFERS = foldRe(/подойд|подход|удобн|устро|запис|запиш|хотите|верно|услов|(?<!\p{L})(?:или|как(?:ой|ая|ую|ое)|әлде|or|which)(?!\p{L})|suit|work|would\s+you|ыңғайлы|қай|жаз/u)
 /**
- * Из ответа видно, что дело не закончено: в нём вопрос, просьба или отказ. Нужно там, где заявку
+ * Из ответа видно, что дело не закончено: в нём вопрос о записи, просьба или отказ. Нужно там, где заявку
  * оформить не вышло: «Супер, до связи!» не ложь по словам, но клиент решит, что он записан.
  */
-export const leavesOpen = (reply: string) => REQUESTS.test(plain(reply)) || ADMITS.test(plain(reply))
+export function leavesOpen(reply: string): boolean {
+  const t = plain(reply).replace(NOTHING_NEEDED, ' ')
+  return asksForDetails(reply) || ADMITS.test(t) || (t.includes('?') && OFFERS.test(t))
+}
+
+const REFUSES_CHANGE = foldRe(/(?<!\p{L})не\s+(?:могу|можем|умею|получится|в\s+силах)|невозможно|свяж(?:итесь|ись)|обрат(?:итесь|иться|ись)|позвоните|напишите\s+(?:в\s+салон|владел|администратор)|can't|cannot|can\s+not|unable|contact|call\s+(?:the|us)|алма(?:ймын|ймыз)|мүмкін\s+емес|хабарлас(?:ыңыз|қан)|қоңырау\s+шал|байланысыңыз/u)
+const ABOUT_CHANGE = foldRe(/отмен|перен(?:ос|ест)|какую\s+запис|cancel|move|reschedul|ауыстыр|бас\s+тарт/u)
+/** Клиент просил перенести или отменить: из ответа видно, что агент этого не сделал. */
+export const admitsNoChange = (reply: string) =>
+  REFUSES_CHANGE.test(plain(reply)) || splitSentences(plain(reply)).some(s => s.text.includes('?') && ABOUT_CHANGE.test(s.text))
 
 /** Там, где записать нельзя вовсе. */
 export function noToolReply(lang: FallbackLang, source: 'comment' | 'dm'): string {
