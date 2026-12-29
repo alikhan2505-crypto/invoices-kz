@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js'
 import { generateAiReply } from '@/lib/instagramAiReply'
 import { buildBusinessContextLine, buildCatalogBlock, AgentTone, AgentGoal } from '@/lib/aiAgent/promptContext'
 import { loadAgentCatalog, storePinFor } from '@/lib/aiAgent/catalogContext'
+import { loadBookingFacts } from '@/lib/aiAgent/bookingSend'
+import { loadAgentSalonInfo } from '@/lib/aiAgent/salonContext'
 import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from '@/lib/aiAgent/dialogHistory'
 import { debitAiAgentWallet, hasAiAgentBudget } from '@/lib/aiAgent/wallet'
 import { getActivePlan } from '@/lib/plan'
@@ -140,6 +142,10 @@ export async function POST(req: NextRequest) {
         customInstructions: typeof agent.custom_instructions === 'string' ? agent.custom_instructions : undefined,
         channel: conversation.channel === 'telegram' ? 'telegram' : conversation.channel === 'whatsapp' ? 'whatsapp' : 'instagram',
       }) + catalogBlock,
+      // Одобренный вариант уйдёт клиенту: слова о заявке сверяются со строками этого диалога.
+      ...(agent.salon_site_id ? {
+        bookingFacts: async () => loadBookingFacts(supabase, conversation.id, (await loadAgentSalonInfo(supabase, agent.salon_site_id))?.services),
+      } : {}),
     })
     replyText = result.replyText
     urgent = result.urgent

@@ -76,8 +76,9 @@ export function refuses(text: string): boolean {
 
 const NOT_OFFER = foldRe(/занят|заброниров|недоступ|(?<!\p{L})нет\s+(?:мест|окон|врем)|работа(?:ем|ет|ют)|открыт|открыва|закры|график|режим|бос\s+емес|жұмыс|busy|taken|booked|open|clos|hours/u)
 
-/** «До 20:00», «с 10:00», «15:00–16:30»: часы работы и концы промежутков о записи не говорят. */
+/** «До 20:00», «с 10:00», «15:00–16:30», «10:00-ден 20:00-ге дейін»: часы работы и концы промежутков о записи не говорят. */
 export const withoutRanges = (text: string) => plain(text)
+  .replace(/\d{1,2}(?:[:.]\d{2})?\s*-?\s*[дтн][ае]н\s+\d{1,2}(?:[:.]\d{2})?\s*-?\s*[гк][ае](?!\p{L})/gu, ' ')
   .replace(/[–—-]\s*\d{1,2}[:.]\d{2}/g, ' ').replace(/(?<!\p{L})(?:до|с|from|until|till|by|between)\s+\d{1,2}(?:[:.]\d{2})?/gu, ' ')
 
 const sameTime = (a: TimeMention, b: TimeMention) => a.hours.some(h => b.hours.includes(h)) && (a.minute ?? 0) === (b.minute ?? 0)

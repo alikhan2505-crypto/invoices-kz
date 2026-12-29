@@ -5,16 +5,16 @@ import { SALON_STARTER_DEFINITION } from '@/lib/aiAgent/salonStarterFlow'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- подмена цепочек supabase-js и чужих SDK, как в соседних тестах */
 // Тестовый чат обязан вести себя как живой канал: на первый же вопрос отвечает ИИ, а не кнопки.
-const h = vi.hoisted(() => ({ db: null as any, prompts: [] as string[], debits: 0 }))
+const h = vi.hoisted(() => ({ db: null as any, prompts: [] as string[], debits: 0, reply: 'Ответ ИИ' }))
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
-    from(table: string) { const q = h.db.from(table); q.or = () => q; q.not = () => q; return q },
+    from(table: string) { const q = h.db.from(table); q.or = () => q; q.not = () => q; q.lte = () => q; return q },
     auth: { getUser: async () => ({ data: { user: { id: 'u1' } } }) },
   }),
 }))
 vi.mock('@anthropic-ai/sdk', () => ({
   default: class {
-    messages = { create: async (p: any) => { h.prompts.push(p.messages[0].content); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'URGENT: no\nREPLY: Ответ ИИ' }] } } }
+    messages = { create: async (p: any) => { h.prompts.push(p.messages[0].content); return { stop_reason: 'end_turn', content: [{ type: 'text', text: `URGENT: no\nREPLY: ${h.reply}` }] } } }
   },
 }))
 vi.mock('@/lib/aiAgent/wallet', () => ({
@@ -37,6 +37,7 @@ beforeEach(() => {
   h.db = new FakeDb()
   h.prompts = []
   h.debits = 0
+  h.reply = 'Ответ ИИ'
   vi.stubEnv('ANTHROPIC_API_KEY', 'test')
   h.db.tables.profiles = [{ id: 'u1', is_admin: true }]
   h.db.tables.ai_agents = [{ id: 'a1', user_id: 'u1', name: 'Салон', tone: 'friendly', goal: 'answer_questions', business_description: 'Салон', status: 'active', stop_phrases: [], history_pairs: 5, kaspi_catalog_off: true, salon_site_id: null }]
@@ -75,5 +76,39 @@ describe('тестовый чат: история', () => {
     expect(h.prompts[0]).toContain('Ты уже ответил(а): "ответ один"')
     expect(h.prompts[0]).not.toContain('Ты уже ответил(а): "ответ два"')
     expect(h.prompts[0]).not.toContain('Ты уже ответил(а): "ответ три"')
+  })
+})
+
+// Тестовый чат заявок не создаёт, поэтому обещать их не должен: владелец поверил бы, что запись есть.
+describe('тестовый чат: агент салона', () => {
+  const BOOK = 'Запишите меня на маникюр завтра в 15:00'
+  beforeEach(() => {
+    h.db.tables.ai_agents[0].salon_site_id = 's1'
+    h.db.tables.salon_sites = [{ id: 's1', salon: { name: 'Салон', services: [{ name: 'Маникюр', price: 6000 }], masters: [] } }]
+  })
+  it('обещание заявки не проходит, модель знает, что строк нет', async () => {
+    h.reply = 'Отлично! Заявка на маникюр передана владельцу. Как вас зовут и какой номер телефона?'
+    expect((await ask(BOOK)).replyText).toBe('Отлично! Как вас зовут и какой номер телефона?')
+    expect(h.prompts[0]).toContain('Заявок и записей из этого чата нет')
+    expect(h.db.tables.ai_agent_booking_drafts ?? []).toHaveLength(0)
+  })
+  it('услуги салона известны проверке: расписка «Маникюр, завтра, 15:00, есть!» не проходит', async () => {
+    h.reply = 'Маникюр, завтра, 15:00, есть! Имя?'
+    expect((await ask(BOOK)).replyText).toBe('Имя?')
+  })
+  it('цена уходит дословно', async () => {
+    h.reply = 'Маникюр стоит 6000 ₸.'
+    expect((await ask('Сколько стоит маникюр?')).replyText).toBe(h.reply)
+  })
+  it('салон не прочитался: обещаний тоже нет', async () => {
+    h.db.tables.salon_sites = []
+    h.reply = 'Заявка передана владельцу.'
+    expect((await ask(BOOK)).replyText).not.toContain('передана')
+  })
+  it('агент без салона: промпт и ответ прежние', async () => {
+    h.db.tables.ai_agents[0].salon_site_id = null
+    h.reply = 'Заявка передана владельцу.'
+    expect((await ask(BOOK)).replyText).toBe(h.reply)
+    expect(h.prompts[0]).not.toContain('ПРОВЕРЕНО ПО БАЗЕ')
   })
 })

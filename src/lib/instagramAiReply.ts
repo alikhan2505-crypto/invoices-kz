@@ -266,6 +266,7 @@ REPLY: текст ответа без кавычек и пояснений${extr
       tool: params.bookingTool,
       facts: bookingFacts,
       words,
+      context: params.businessContextLine,
       baseMessages,
       parse: parseReply,
       ask: (messages, choice) => client.messages.create({
@@ -348,7 +349,7 @@ REPLY: текст ответа без кавычек и пояснений${extr
   }
   const reply = parseReply(textBlock.text.trim())
   if (!params.noBookingPromises && !bookingFacts) return reply
-  return { ...reply, replyText: removeBookingPromises(reply.replyText, words, { facts: bookingFacts ?? undefined, unavailable: params.noBookingPromises ? params.source : undefined }) }
+  return { ...reply, replyText: removeBookingPromises(reply.replyText, words, { facts: bookingFacts ?? undefined, unavailable: params.noBookingPromises ? params.source : undefined, context: params.businessContextLine }) }
 }
 
 // Tolerant of the model not matching the requested format exactly -- if no

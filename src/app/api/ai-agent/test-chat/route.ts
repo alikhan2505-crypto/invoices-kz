@@ -4,6 +4,7 @@ import { generateAiReply } from '@/lib/instagramAiReply'
 import { debitAiAgentWallet, AI_AGENT_CREDITS_PER_AI_REPLY, hasAiAgentBudget, AI_AGENT_BUDGET_DEPLETED_REPLY } from '@/lib/aiAgent/wallet'
 import { findStopPhraseMatch, findTemplateMatch, STOP_PHRASE_ACK_TEXT } from '@/lib/aiAgent/webhookHandler'
 import { buildAgentReplyContext, pickPreviewChannel } from '@/lib/aiAgent/replyContext'
+import { NO_BOOKING_FACTS } from '@/lib/aiAgent/bookingClaims'
 import { buildDialogHistory } from '@/lib/aiAgent/dialogHistory'
 import { isGreetingOnly } from '@/lib/aiAgent/greeting'
 import { findFlowTriggerMatch, parseFlowDefinition, firstStep, flowStepPreviewText } from '@/lib/aiAgent/flow'
@@ -58,7 +59,8 @@ const MAX_RAW_HISTORY_ENTRIES = 60
 // channels answered with the canned text while the test chat showed a real
 // AI answer) and prompted without the catalog or delivery. Still not
 // mirrored: the invoice/booking tools -- they create real drafts in the
-// database, which a browser-only preview must not do.
+// database, which a browser-only preview must not do. A salon agent still
+// gets its reply checked for booking promises (bookingFacts below).
 //
 // `source` tells the panel what produced the reply (and whether it was paid).
 export async function POST(req: NextRequest) {
@@ -182,6 +184,8 @@ export async function POST(req: NextRequest) {
       source: 'dm',
       ...dialog,
       businessContextLine: replyContext.businessContextLine,
+      // Агент салона: инструмента записи здесь нет, и строк в базе у этого чата нет. Обещать запись нельзя.
+      ...(agent.salon_site_id ? { bookingFacts: async () => ({ ...NO_BOOKING_FACTS, services: replyContext.salonInfo?.services ?? [] }) } : {}),
     })
     replyText = result.replyText
   } catch (err: any) {

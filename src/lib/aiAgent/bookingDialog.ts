@@ -1,11 +1,11 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import { almatyHm } from '@/lib/planner/bookingConflict'
-import { activeRows, dropSentences, findFalseClaims, mentionsIn, NO_BOOKING_FACTS, type BookingFact, type BookingFacts, type ClaimContext, type FalseClaim, type Mentions } from './bookingClaims'
+import { activeRows, asksForDetails, dropSentences, findFalseClaims, isKazakh, mentionsIn, NO_BOOKING_FACTS, tellsTruth, type BookingFact, type BookingFacts, type ClaimContext, type FalseClaim, type Mentions } from './bookingClaims'
 import type { BookingToolInput } from './bookingDrafts'
 import { clientTexts, currentText, lastSaidPhone, mentionsService, type DialogWords } from './bookingGrounding'
-import { admitsNoChange, correctionPrompt, failedMessage, fallbackLang, honestReply, leavesOpen, noToolReply, type BookingTool, type BookingToolOutcome, type FailedCall } from './bookingReply'
-import { almatyDay, plain } from './bookingTime'
-import { asksForDetails, readTurn } from './bookingTurn'
+import { admitsNoChange, correctionPrompt, failedMessage, fallbackLang, honestReply, leavesOpen, noToolReply, salonPhoneLine, type BookingTool, type FallbackLang, type BookingToolOutcome, type FailedCall } from './bookingReply'
+import { almatyDay, phonesIn, plain, writtenPhones } from './bookingTime'
+import { readTurn, type Turn } from './bookingTurn'
 
 // Ход агента салона целиком: ответ модели, вызовы инструмента, принудительный вызов и последняя
 // проверка. Клиенту отсюда не может уйти обещание, за которым нет строки в базе: что бы модель ни
@@ -22,10 +22,34 @@ const CHEER = /^(?:отлично|супер|прекрасно|замечате
 const isChange = (claims: FalseClaim[]) => claims.some(c => CHANGES.has(c.kind))
 const log = (what: string, err: unknown) => console.error(`generateAiReply: ${what}:`, err instanceof Error ? err.message : err)
 
-function withoutFalse(text: string, claims: FalseClaim[], honest: string, needsHonest: (kept: string) => boolean): string {
-  const kept = dropSentences(text, new Set(claims.map(c => c.sentence)))
-  if (!needsHonest(kept)) return kept
-  return [CHEER.test(kept) ? '' : kept, honest].filter(Boolean).join(' ')
+// ── последнее слово ──
+
+const recentWords = (words: DialogWords) => clientTexts(words).slice(-3).join(' ')
+const samePhone = (a: string, b: string) => phonesIn(a)[0]?.slice(-10) === phonesIn(b)[0]?.slice(-10)
+
+/**
+ * Собирает ответ из правды модели и слов кода. enough: оставшегося довольно, добавлять нечего.
+ * Запасных слов по-казахски нет, а половина ответа на другом языке хуже целого: казахский текст модели
+ * уходит один, если в нём ответ на вопрос клиента, иначе уходит один запасной.
+ */
+function settle(o: {
+  reply: string; claims: FalseClaim[]; vague: boolean; enough: (kept: string) => boolean; honest: string; lang: FallbackLang
+  words: DialogWords; turn: Turn; failed: boolean; context: string; said: string[]
+}): string {
+  const { reply, claims, honest, lang, turn } = o
+  if (claims.length === 0 && !o.vague) return reply
+  const kept = dropSentences(reply, new Set(claims.map(c => c.sentence)))
+  const answers = kept !== '' && !turn.change && (turn.asksInfo || /[\d₸]/.test(kept))
+  const kazakh = isKazakh(reply) || isKazakh(recentWords(o.words))
+  const text = claims.length > 0 && o.enough(kept) ? kept
+    : kazakh ? (answers && turn.asksInfo && !o.failed ? kept : honest)
+      // Обещания не было, но о заявке ни слова: ответ на вопрос клиента (цена, адрес) остаётся.
+      : (claims.length > 0 ? kept && !CHEER.test(kept) : answers) ? `${kept} ${honest}` : honest
+
+  // Телефон салона, который модель назвала, мог уйти вместе с ложной фразой.
+  const phone = o.said.flatMap(writtenPhones).find(p => writtenPhones(o.context).some(known => samePhone(known, p)))
+  if (!phone || writtenPhones(text).some(p => samePhone(p, phone))) return text
+  return `${text} ${text !== honest && kazakh ? `☎ ${phone}` : salonPhoneLine(lang, phone)}`
 }
 
 // ── одна и та же ли это запись ──
@@ -46,6 +70,8 @@ export async function runBookingDialog(o: {
   tool: BookingTool
   facts: BookingFacts
   words: DialogWords
+  // Описание салона из промпта: по нему видно, что номер в ответе это телефон салона.
+  context: string
   baseMessages: Anthropic.MessageParam[]
   ask: (messages: Anthropic.MessageParam[], choice: 'auto' | 'force' | 'none') => Promise<Anthropic.Message>
   parse: (raw: string) => ParsedReply
@@ -63,6 +89,7 @@ export async function runBookingDialog(o: {
   let urgent = false
   let extracted: Record<string, string> | undefined
   let raw = ''
+  const said: string[] = []
 
   const ask = (list: Anthropic.MessageParam[], choice: 'auto' | 'force' | 'none') => {
     calls++
@@ -76,6 +103,7 @@ export async function runBookingDialog(o: {
     const parsed = o.parse(block.text.trim())
     if (!parsed.replyText.trim()) return null
     raw = block.text.trim()
+    said.push(parsed.replyText)
     urgent = urgent || parsed.urgent
     if (parsed.extractedFields) extracted = { ...extracted, ...parsed.extractedFields }
     return parsed.replyText
@@ -151,7 +179,7 @@ export async function runBookingDialog(o: {
     const { open, pending } = openNow()
     return {
       facts, open, newRequestOpen: pending, change: turn.change, aboutBooking: toolCalls > 0 || turn.about || turn.change,
-      strict: unfinished(),
+      strict: unfinished(), asked: turn.asked,
     }
   }
   const isVague = (text: string | null) => text !== null && (turn.change ? !admitsNoChange(text) : unfinished() && !leavesOpen(text))
@@ -187,7 +215,7 @@ export async function runBookingDialog(o: {
       const fixed = read(await ask([
         ...messages,
         { role: 'assistant', content: raw },
-        { role: 'user', content: correctionPrompt(facts, claims.map(c => c.text), failed, { change, open: openNow().pending }) },
+        { role: 'user', content: correctionPrompt(facts, [...new Set(claims.map(c => c.text))], failed, { change, open: openNow().pending }) },
       ], 'none'))
       if (fixed !== null) {
         reply = fixed
@@ -199,20 +227,21 @@ export async function runBookingDialog(o: {
     }
   }
 
-  const honest = () => honestReply(fallbackLang(clientTexts(words).slice(-3).join(' ')), { facts, words, change, refuses: turn.refuses, open: isNew ? null : turn.open, failures: failed, created })
+  const lang = fallbackLang(recentWords(words))
+  const honest = () => honestReply(lang, { facts, words, change, refuses: turn.refuses, open: isNew ? null : turn.open, failures: failed, created })
   if (reply === null) {
     if (toolCalls === 0) throw new Error('AI reply generation returned no text')
-    reply = honest()
-  } else if (claims.length > 0) {
-    console.error('generateAiReply: the model insists on a false booking claim -- removing it')
-    // Вопрос о недостающем или отказ остался: добавлять нечего. Иначе клиенту нужна правда.
-    const hasRow = created.length > 0 || (failed.length === 0 && !turn.open && activeRows(facts).length > 0)
-    reply = withoutFalse(reply, claims, honest(), kept => (change ? !admitsNoChange(kept) : hasRow || !asksForDetails(kept)))
-  } else if (isVague(reply)) {
-    // Слов обещания нет, но и о том, что заявка не оформлена, ни слова. Ответ на вопрос клиента (цена,
-    // адрес) остаётся, правда дописывается к нему.
-    reply = !turn.change && (turn.asksInfo || /[\d₸]/.test(reply)) ? `${reply} ${honest()}` : honest()
+    return { replyText: honest(), urgent, ...(extracted ? { extractedFields: extracted } : {}) }
   }
+  if (claims.length > 0) console.error('generateAiReply: the model insists on a false booking claim -- removing it')
+  // Вопрос о недостающем или отказ остался: добавлять нечего. Иначе клиенту нужна правда.
+  const hasRow = created.length > 0 || (failed.length === 0 && !turn.open && activeRows(facts).length > 0)
+  // Одна строка, и ответ о ней уже говорит: повторять то же словами кода незачем.
+  const told = (kept: string) => created.length < 2 && failed.length === 0 && tellsTruth(kept, context())
+  reply = settle({
+    reply, claims, vague: isVague(reply), honest: honest(), lang, words, turn, failed: failed.length > 0, context: o.context,
+    said: change ? said : said.slice(-1), enough: kept => (change ? admitsNoChange(kept) : hasRow ? told(kept) : asksForDetails(kept)),
+  })
   return { replyText: reply, urgent, ...(extracted ? { extractedFields: extracted } : {}) }
 }
 
@@ -220,15 +249,22 @@ export async function runBookingDialog(o: {
  * Агент салона отвечает там, где инструмента записи нет. facts: что по диалогу есть в базе. unavailable:
  * записать отсюда нельзя вовсе (комментарий, салон не загрузился), тогда спрашивать данные незачем.
  */
-export function removeBookingPromises(reply: string, words: DialogWords, o: { facts?: BookingFacts; unavailable?: 'comment' | 'dm' }): string {
+export function removeBookingPromises(reply: string, words: DialogWords, o: { facts?: BookingFacts; unavailable?: 'comment' | 'dm'; context?: string }): string {
   const facts = o.facts ?? NO_BOOKING_FACTS
   const turn = readTurn(words, facts)
-  const claims = findFalseClaims(reply, { facts, aboutBooking: turn.about || turn.change, newRequestOpen: !!turn.open, open: turn.open, change: turn.change })
-  if (claims.length === 0) return reply
-  const lang = fallbackLang(currentText(words))
+  // Базу прочитали: ответ проверяется так же строго, как в живом канале.
+  const strict = !!o.facts && turn.step && (activeRows(facts).length === 0 || !!turn.open)
+  const claims = findFalseClaims(reply, { facts, aboutBooking: turn.about || turn.change, newRequestOpen: !!turn.open, open: turn.open, change: turn.change, strict, asked: turn.asked })
+  const lang = fallbackLang(o.facts ? recentWords(words) : currentText(words))
   const change = turn.change || isChange(claims)
   // Строка есть или речь об отмене: базу прочитали, значит, правду сказать можно.
   const known = !!o.facts && (change || activeRows(facts).length > 0)
-  const honest = o.unavailable && !known ? noToolReply(lang, o.unavailable) : honestReply(lang, { facts, words, change, refuses: turn.refuses, open: turn.open })
-  return withoutFalse(reply, claims, honest, kept => !!o.unavailable || !asksForDetails(kept))
+  // Контакты названы, а оформить нечем: просить их снова незачем.
+  const honest = !known && (o.unavailable || turn.contacts) ? noToolReply(lang, o.unavailable ?? 'dm')
+    : honestReply(lang, { facts, words, change, refuses: turn.refuses, open: turn.open })
+  const vague = !!o.facts && !o.unavailable && (turn.change ? !admitsNoChange(reply) : strict && !leavesOpen(reply))
+  return settle({
+    reply, claims, vague, honest, lang, words, turn, failed: false, context: o.context ?? '', said: [reply],
+    enough: kept => (change ? admitsNoChange(kept) : !o.unavailable && asksForDetails(kept)),
+  })
 }

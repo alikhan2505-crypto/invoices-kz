@@ -44,10 +44,10 @@ function phoneRun(run: string): string | null {
   return digits >= 10 && digits <= 15 ? run.slice(0, end) : null
 }
 
+/** Номера из текста, как написаны. */
+export const writtenPhones = (text: string) => (text.match(PHONE) ?? []).map(phoneRun).filter(run => run !== null)
 /** Номера из текста, только цифры, по порядку. */
-export function phonesIn(text: string): string[] {
-  return (text.match(PHONE) ?? []).map(phoneRun).filter(run => run !== null).map(run => run.replace(/\D/g, ''))
-}
+export const phonesIn = (text: string) => writtenPhones(text).map(run => run.replace(/\D/g, ''))
 
 const withoutPhones = (text: string) => text.replace(PHONE, run => {
   const phone = phoneRun(run)

@@ -1,8 +1,8 @@
 import { almatyHm } from '@/lib/planner/bookingConflict'
 import { quotable, type DialogExchange, type SaidLine, type UnansweredEntry } from './dialogHistory'
-import { activeRows, ADMITS, type BookingFact, type BookingFacts } from './bookingClaims'
+import { activeRows, ADMITS, ADVISES, asksForDetails, type BookingFact, type BookingFacts } from './bookingClaims'
 import { clientTexts, mentionsService, type BookingField, type DialogLine, type DialogWords } from './bookingGrounding'
-import { asksForDetails, missingFromDialog, type OpenRequest } from './bookingTurn'
+import { missingFromDialog, type OpenRequest } from './bookingTurn'
 import { foldRe, plain } from './bookingTime'
 import { splitSentences } from './sentences'
 import type { BookingToolInput } from './bookingDrafts'
@@ -105,6 +105,8 @@ export function fallbackLang(incoming: string): FallbackLang {
   return letters.length > 0 && letters.filter(c => /[a-z]/i.test(c)).length > letters.length / 2 ? 'en' : 'ru'
 }
 
+export const salonPhoneLine = (lang: FallbackLang, phone: string) => (lang === 'en' ? `Salon phone: ${phone}.` : `Телефон салона: ${phone}.`)
+
 const ASK: Record<FallbackLang, Record<BookingField, string>> = {
   ru: { service_name: 'услугу', requested_date: 'дату', requested_time: 'время', customer_name: 'ваше имя', customer_phone: 'номер телефона' },
   en: { service_name: 'the service', requested_date: 'the date', requested_time: 'the time', customer_name: 'your name', customer_phone: 'your phone number' },
@@ -199,11 +201,11 @@ export function leavesOpen(reply: string): boolean {
   return asksForDetails(reply) || ADMITS.test(t) || (t.includes('?') && OFFERS.test(t))
 }
 
-const REFUSES_CHANGE = foldRe(/(?<!\p{L})не\s+(?:могу|можем|умею|получится|в\s+силах)|невозможно|свяж(?:итесь|ись)|обрат(?:итесь|иться|ись)|позвоните|напишите\s+(?:в\s+салон|владел|администратор)|can't|cannot|can\s+not|unable|contact|call\s+(?:the|us)|алма(?:ймын|ймыз)|мүмкін\s+емес|хабарлас(?:ыңыз|қан)|қоңырау\s+шал|байланысыңыз/u)
+const REFUSES_CHANGE = foldRe(/(?<!\p{L})не\s+(?:могу|можем|умею|получится|в\s+силах)|невозможно|can't|cannot|can\s+not|unable|алма(?:ймын|ймыз)|мүмкін\s+емес/u)
 const ABOUT_CHANGE = foldRe(/отмен|перен(?:ос|ест)|какую\s+запис|cancel|move|reschedul|ауыстыр|бас\s+тарт/u)
 /** Клиент просил перенести или отменить: из ответа видно, что агент этого не сделал. */
 export const admitsNoChange = (reply: string) =>
-  REFUSES_CHANGE.test(plain(reply)) || splitSentences(plain(reply)).some(s => s.text.includes('?') && ABOUT_CHANGE.test(s.text))
+  REFUSES_CHANGE.test(plain(reply)) || ADVISES.test(plain(reply)) || splitSentences(plain(reply)).some(s => s.text.includes('?') && ABOUT_CHANGE.test(s.text))
 
 /** Там, где записать нельзя вовсе. */
 export function noToolReply(lang: FallbackLang, source: 'comment' | 'dm'): string {

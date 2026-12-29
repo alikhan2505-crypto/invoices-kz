@@ -1,4 +1,4 @@
-import { activeRows, matching, type BookingFact, type BookingFacts, type Mentions } from './bookingClaims'
+import { activeRows, ASKING, ASKS_CONTACTS, matching, type BookingFact, type BookingFacts, type Mentions } from './bookingClaims'
 import {
   agreedDays, agreedTimes, asksBack, BOOK_VERB, clientTexts, currentText, INFO, lastSaidPhone, mentionsService, refuses, type DialogWords,
 } from './bookingGrounding'
@@ -10,11 +10,10 @@ import { splitSentences } from './sentences'
 // «запись»: «Хочу на маникюр завтра в 15:00» такая же просьба.
 
 const BOOKING_WORDS = foldRe(/запис|запиш|заявк|брон|жазыл|жазы[пң]|жаз[аы]|book|appointment|reserv/u)
-const ASKS_CONTACTS = foldRe(/зовут|обращаться|представ(?:ьтесь|иться)|(?<!\p{L})(?:ваше\s+)?имя|телефон|номер|контакт|аты(?:ңыз|\s)|есім|нөмір|your\s+name|phone|number|contact/u)
 const ASKS_NAME = foldRe(/зовут|(?<!\p{L})имя|(?<!\p{L})аты(?:ңыз|\s)|есім|name/u)
-const ASKING = foldRe(/\?|напиши|укажи|назови|подскажи|скажи|уточни|пришли|остав|сообщи|нужн|айтыңыз|жазыңыз|жіберіңіз|please|tell|send|need/u)
 const ASKS_OWN = foldRe(/запис(?:ан|али)|(?<!\p{L})мо\p{L}{1,3}\s+(?:запис|заявк|брон)|(?:запис|заявк|брон)\p{L}*\s+(?:прин|оформ|созда|подтв|есть)|my\s+(?:booking|request|appointment|reservation)|am\s+i\s+(?:booked|scheduled)|жазылдым|жазылуым|өтінімім/u)
 const WANTS = foldRe(/(?<!\p{L})(?:хочу|хотел\p{L}*|можно|можете|сможете|давайте|нужн\p{L}*|бола\s+ма|керек|want|like|could|can)(?!\p{L})/u)
+const ASKS_SLOT = foldRe(/^[^\p{L}]*(?:а\s+)?(?:есть|свободн\p{L}*)(?!\p{L})/u)
 const CONSENT = foldRe(/^[^\p{L}\d]*(?:да|ага|угу|ок|окей|okay|хорошо|конечно|верно|подходит|подойдет|устраивает|согласн\p{L}*|давайте|можно|именно|иә|ия|жарайды|болады|мақұл|дұрыс|yes|yeah|yep|sure|ok|correct|right)(?!\p{L})|(?:этот|тот|осы|same)\s+(?:же|нөмір|number)/u)
 const SAME_SLOT = foldRe(/(?:то|это|туда)\s+же|(?<!\p{L})(?:тоже|вместе|бірге)(?!\p{L})|сол\s+уақыт|same\s+(?:time|day)/u)
 const ANOTHER = foldRe(/(?<!\p{L})(?:еще|также|тоже|втор\p{L}*|друг(?:ая|ую|ой)|тағы|another|also|second)(?!\p{L})/u)
@@ -35,6 +34,8 @@ export interface Turn {
   refuses: boolean
   // Спросил о другом (цена, адрес): ответ на это терять нельзя.
   asksInfo: boolean
+  // Спросил, а не попросил: «Есть время в 15:00?». Тогда «есть!» это ответ.
+  asked: boolean
   // Просит отменить или перенести: инструмента нет, ответ обязан это сказать.
   change: boolean
   open: OpenRequest | null
@@ -135,7 +136,7 @@ export function readTurn(w: DialogWords, facts: BookingFacts, now = Date.now()):
   const asksOnly = back && !(BOOK_VERB.test(t) || (!INFO.test(t) && (said.services.length > 0 || WANTS.test(t))))
   const agreed = CONSENT.test(t) && slot && asking.some(s => s.includes('?') && (BOOKING_WORDS.test(s) || mentionedTimes(s, 'agent').length > 0))
   const step = !refused && !change && (contacts || ASKS_OWN.test(t) || agreed || (about && !asksOnly && (names || BOOK_VERB.test(t))))
-  return { about, refuses: refused, asksInfo: INFO.test(t), change, open, slot, contacts, step }
+  return { about, refuses: refused, asksInfo: INFO.test(t), asked: back || ASKS_SLOT.test(t), change, open, slot, contacts, step }
 }
 
 /** Чего не хватает, если инструмент так и не был вызван. */
@@ -147,8 +148,3 @@ export function missingFromDialog(w: DialogWords, open: OpenRequest | null, now 
     'customer_name' as const, ...(lastSaidPhone(clientTexts(w)) ? [] : ['customer_phone' as const]),
   ]
 }
-
-const DETAILS = foldRe(/услуг|врем|(?<!\p{L})(?:день|дат[ау]|час)|қызмет|уақыт|күн|service|time|day|date/u)
-/** Ответ спрашивает то, чего не хватает для заявки. */
-export const asksForDetails = (reply: string) =>
-  splitSentences(plain(reply)).some(s => ASKING.test(s.text) && (ASKS_CONTACTS.test(s.text) || DETAILS.test(s.text)))
