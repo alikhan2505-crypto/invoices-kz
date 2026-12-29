@@ -4,7 +4,7 @@ import { SampleDownloadTopLink } from '@/components/tools/ToolSampleDownload'
 import type { ToolLang } from '@/lib/tools-i18n'
 import { avrDict } from './dict'
 import { sampleCtaCopy, SAMPLE_CTA_TARGET_ID } from '@/lib/tools-i18n/sampleCta'
-import { avrGuidePath, avrSampleAnchorLabel, avrSampleCopy, buildAvrSampleDoc, SAMPLE_ANCHOR_ID } from './sample'
+import { avrSampleGuidePath, avrSampleAnchorLabel, avrSampleCopy, buildAvrSampleDoc, SAMPLE_ANCHOR_ID } from './sample'
 
 // Серверная обёртка блока «Образец» для /tools/avr на трёх языках. Не
 // клиентский компонент: страница передаёт его в AvrTool как children, так что
@@ -20,7 +20,7 @@ export default function AvrSample({ lang }: { lang: ToolLang }) {
         idPrefix="avr-sample"
         copy={avrSampleCopy[lang]}
         docs={{ no_vat: buildAvrSampleDoc('no_vat'), vat_16: buildAvrSampleDoc('vat_16') }}
-        guide={{ href: avrGuidePath(lang), label: avrDict[lang].guideLink }}
+        guide={{ href: avrSampleGuidePath(lang), label: avrDict[lang].sampleGuideLink }}
         labels={avrDict[lang].vatOptions}
       />
       {/* Кнопка под образцом: возвращает к форме (макет согласован 14.11.2026). */}

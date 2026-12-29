@@ -79,6 +79,8 @@ export interface AvrDict {
   remaining: (left: number, limit: number) => string
   /** Ссылка на гайд «документы ИП»; на en гайд русский — это помечено в тексте. */
   guideLink: string
+  /** Ссылка под образцом PDF на гайд «Акт выполненных работ: образец Р-1»; на en гайд русский — это помечено в тексте. */
+  sampleGuideLink: string
   faqTitle: string
   faq: AvrFaqItem[]
 }
@@ -158,6 +160,7 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     generate: 'Создать АВР — откроется для печати и скачивания',
     remaining: (left, n) => `Осталось ${left} из ${n} бесплатных актов в этом квартале`,
     guideLink: 'Чем АВР отличается от счёта и накладной →',
+    sampleGuideLink: 'Как заполнить акт по форме Р-1: образец и разбор граф',
     faqTitle: 'Частые вопросы',
     faq: [
       {
@@ -258,6 +261,7 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     generate: 'Акт жасау — басып шығаруға және жүктеуге ашылады',
     remaining: (left, n) => `Осы тоқсанда қалған тегін акт: ${left} / ${n}`,
     guideLink: 'ОЖА төлем шоты мен жүкқұжаттан немен ерекшеленеді →',
+    sampleGuideLink: 'Ж-1 нысаны бойынша ОЖА-ны қалай толтыру: үлгі және бағандарды талдау',
     faqTitle: 'Жиі қойылатын сұрақтар',
     faq: [
       {
@@ -357,6 +361,7 @@ export const avrDict: Record<ToolLang, AvrDict> = {
     generate: 'Create the AVR — opens for printing and download',
     remaining: (left, n) => `${left} of ${n} free certificates left this quarter`,
     guideLink: 'AVR vs invoice vs delivery note (in Russian) →',
+    sampleGuideLink: 'How to fill in the act, form R-1: sample and field guide (in Russian)',
     faqTitle: 'FAQ',
     faq: [
       {

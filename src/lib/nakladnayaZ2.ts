@@ -359,7 +359,7 @@ export const NAKLADNAYA_Z2_GUIDE: Guide = {
   slug: Z2_SLUG,
   updated: Z2_CHECKED,
   relatedTools: ['nakladnaya', 'schet', 'kontragent'],
-  relatedGuides: ['dokumenty-ip-kazakhstan', 'esf-kazakhstan-2026', 'kak-vystavit-schet-ip'],
+  relatedGuides: ['akt-vypolnennyh-rabot-obrazec', 'dokumenty-ip-kazakhstan', 'esf-kazakhstan-2026', 'kak-vystavit-schet-ip'],
   ru: {
     shortTitle: 'Накладная З-2: образец',
     title: 'Накладная на отпуск запасов на сторону: образец З-2',
