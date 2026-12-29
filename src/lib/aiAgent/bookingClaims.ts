@@ -159,7 +159,7 @@ const RULES: Rule[] = [
   { kind: 'booked', needs: NOUN, verb: w('раста(?:лды|дым|лған)') },
   { kind: 'booked', verb: w("booked|reserved|(?:you're|you\\s+are)\\s+(?:\\p{L}+\\s+){0,2}(?:scheduled|confirmed|set|down)|booking\\s+you|put\\s+you\\s+down|scheduled\\s+you") },
   { kind: 'booked', needs: NOUN, verb: w('confirmed|(?:is|are)\\s+(?:all\\s+)?set') },
-  { kind: 'booked', contextual: true, verb: w("(?:you're|you\\s+are)\\s+(?:\\p{L}+\\s+)?on\\s+(?:the|our)\\s+(?:schedule|list|calendar)|is\\s+yours|(?:сіз\\s+)?тізімде(?:сіз|сің)") },
+  { kind: 'booked', contextual: true, verb: w("(?:you're|you\\s+are)\\s+(?:\\p{L}+\\s+)?on\\s+(?:the|our)\\s+(?:schedule|list|calendar)|(?:you're|you\\s+are)\\s+in(?=\\s*(?:[!.,]|$))|is\\s+yours|(?:сіз\\s+)?тізімде(?:сіз|сің)") },
   { kind: 'contact', contextual: true, verb: w('expect\\s+(?:a|the|to)\\s+(?:call|message|confirmation|hear)') },
   { kind: 'booked', verb: w('(?:got|have|having|put)\\s+you\\s+(?:\\p{L}+\\s+)?down') },
 
