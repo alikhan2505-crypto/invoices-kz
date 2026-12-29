@@ -14,7 +14,7 @@ import { lapsedPaidPlan } from '@/lib/proGate'
 import LapsedPlanNotice from '@/components/LapsedPlanNotice'
 import { DOC_PACK, PLAN_PRICES, type BillingPeriod } from '@/lib/plans/pricing'
 import { upgradeCreditDays } from '@/lib/plans/planActivation'
-import { consumePendingUpgrade } from '@/lib/pendingUpgrade'
+import { consumePendingUpgrade, upgradeLoginUrl } from '@/lib/pendingUpgrade'
 import { useAppDialog } from '@/components/AppDialog'
 import { homeFor } from '@/lib/products'
 import { parseHandoff } from '@/lib/crossProduct'
@@ -268,8 +268,9 @@ export default function Upgrade() {
   const [pendingScrollPlan, setPendingScrollPlan] = useState<string | null>(null)
   // Пока профиль не загружен, 'free' в plan - просто начальное значение, а не правда:
   // Про-админ секунду видел «Бесплатно · Текущий». Отметки «Текущий» ставим по этому полю.
-  const shownPlan = profileChecked ? plan : ''
+  // Гостю «Текущий» не показываем вовсе: тарифа у него ещё нет (№ 37, 28.12.2026).
   const [userId, setUserId] = useState('')
+  const shownPlan = profileChecked && userId ? plan : ''
   const [period, setPeriod] = useState<BillingPeriod>('monthly')
   const [showModal, setShowModal] = useState(false)
   const [selectedPlan, setSelectedPlan] = useState<{ name: string; amount: number; plan: string; period: BillingPeriod; useWallet?: boolean; walletAmount?: number } | null>(null)
@@ -791,6 +792,12 @@ export default function Upgrade() {
   // сразу на Kaspi не уходим: человек не просил платить всю сумму картой.
   async function startPurchase(planName: string, amount: number, planKey: string, billingPeriod: BillingPeriod, reopened = false) {
     if (!reopened && (planKey === 'basic' || planKey === 'pro')) logToolEvent('upgrade_plan_click', 'none', { medium: planKey === 'pro' ? 'plan_pro' : 'plan_basic' })
+    // Гость (№ 37, 28.12.2026): платёж без входа сервер не создаст, отправляем на вход и возвращаем сюда с тем же выбором.
+    // Сессию спрашиваем, а не верим пустому userId: вошедший мог нажать раньше, чем загрузился профиль.
+    if (!userId && (planKey === 'basic' || planKey === 'pro')) {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) { router.push(upgradeLoginUrl(planKey, billingPeriod)); return }
+    }
     // Банковская карта доступна (ключи мерчанта и пока только админам): сначала выбор «Kaspi Pay / карта».
     // Выбрали Kaspi: продолжается прежний путь ниже. wallet_changed (reopened) выбор не повторяет.
     if (!reopened && (planKey === 'basic' || planKey === 'pro')
