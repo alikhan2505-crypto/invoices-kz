@@ -110,6 +110,7 @@ const STRINGS = {
     soundName: 'Звук новых заявок',
     soundOn: 'Звук включён',
     soundOff: 'Звук выключен',
+    soundChecking: 'Проверяем звук',
     soundBlocked: 'Коснитесь, чтобы включить звук',
     tabSchedule: 'Расписание',
     tabClients: 'Клиенты',
@@ -207,10 +208,11 @@ const STRINGS = {
     themeLight: 'Ашық тема',
     themeDark: 'Қараңғы тема',
     themeAuto: 'Жүйе бойынша',
-    // kk не вычитан: четыре строки звука (29.12.2026).
+    // kk не вычитан: пять строк звука (29.12.2026).
     soundName: 'Жаңа өтінімдер дыбысы',
     soundOn: 'Дыбыс қосулы',
     soundOff: 'Дыбыс өшірулі',
+    soundChecking: 'Дыбысты тексеріп жатырмыз',
     soundBlocked: 'Дыбысты қосу үшін түртіңіз',
     tabSchedule: 'Кесте',
     tabClients: 'Клиенттер',
@@ -921,6 +923,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     return () => {
       soundRef.current = null
       sound.stop()
+      setSoundState(null)
     }
   }, [soundAvailable])
 
@@ -1307,10 +1310,13 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   )
 }
 
-// Кнопка звука новой заявки. blocked: звук включён, но браузер его пока не даёт, нажатие включает, а не выключает.
+const SOUND_TITLE = { on: 'soundOn', off: 'soundOff', checking: 'soundChecking', blocked: 'soundBlocked' } as const
+
+// Кнопка звука новой заявки. Нажатой выглядит, только когда звук правда будет слышен: пока он проверяется или
+// браузер его не даёт (blocked), нажатие включает, а не выключает.
 // data-planner-sound: по этой метке plannerSound.ts узнаёт кнопку среди касаний экрана.
 function SoundButton({ state, lang, onToggle }: { state: SoundState; lang: Lang; onToggle: (on: boolean) => void }) {
-  const on = state !== 'off'
+  const on = state === 'on'
   const blocked = state === 'blocked'
   return (
     <button
@@ -1318,15 +1324,14 @@ function SoundButton({ state, lang, onToggle }: { state: SoundState; lang: Lang;
       data-planner-sound
       aria-pressed={on}
       aria-label={blocked ? t(lang, 'soundBlocked') : t(lang, 'soundName')}
-      title={t(lang, blocked ? 'soundBlocked' : on ? 'soundOn' : 'soundOff')}
-      onClick={() => onToggle(!on || blocked)}
+      title={t(lang, SOUND_TITLE[state])}
+      onClick={() => onToggle(!on)}
       className={`plnr-sound ${blocked ? 'plnr-sound-blocked' : on ? 'plnr-accent-soft' : 'plnr-quiet'}`}
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M11 5 6 9H3v6h3l5 4z" />
-        {state === 'on' || state === 'checking'
-          ? <path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8" />
-          : <path d="m16 9.5 5 5m0-5-5 5" />}
+        {on && <path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8" />}
+        {state === 'off' && <path d="m16 9.5 5 5m0-5-5 5" />}
       </svg>
       {blocked && <span>{t(lang, 'soundBlocked')}</span>}
     </button>

@@ -53,6 +53,8 @@ export type Agenda = ScheduleData & {
   nowMs: number
   // Расписание пришло хотя бы раз; до этого на экране «Загрузка».
   loaded: boolean
+  // Салон последнего полного ответа.
+  salonId: string | null
 }
 
 // null: эта половина не пришла или не изменилась, на экране остаётся прежняя.
@@ -69,6 +71,7 @@ export type AgendaResponse = {
 export const EMPTY_AGENDA: Agenda = {
   drafts: [], bookings: [], services: [], masters: [], masterCategories: [], serviceMinutes: {},
   crmLinked: false, servicePrices: {}, nextStep: null, soundAvailable: false, nowMs: 0, loaded: false,
+  salonId: null,
 }
 
 async function getJson(url: string, signal: AbortSignal): Promise<Record<string, unknown> | null> {
@@ -170,8 +173,12 @@ export function mergeAgenda(prev: Agenda, data: AgendaResponse, { background, no
   if (data.drafts && !same(prev.drafts, data.drafts)) next.drafts = data.drafts
   if (data.schedule) {
     const schedule: Partial<ScheduleData> = background && 'services' in data.schedule ? keepSalon(prev, data.schedule) : { ...data.schedule }
-    // Сбой проверки доступа приходит как false: открытый звук не прячем до перезагрузки.
-    if (prev.soundAvailable) schedule.soundAvailable = true
+    if ('services' in data.schedule) {
+      const salonId = data.salonId ?? prev.salonId
+      // Сбой проверки доступа приходит как false: открытый звук того же салона не прячем до перезагрузки.
+      if (prev.soundAvailable && salonId === prev.salonId) schedule.soundAvailable = true
+      next.salonId = salonId
+    }
     for (const key of Object.keys(schedule) as (keyof ScheduleData)[]) {
       if (!same(prev[key], schedule[key])) Object.assign(next, { [key]: schedule[key] })
     }

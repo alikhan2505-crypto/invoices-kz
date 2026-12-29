@@ -33,7 +33,7 @@ const booking = (id: string, over = {}) => ({
   duration_minutes: 60, status: 'confirmed', conversation_id: null as string | null, source: 'manual', amount: null, created_at: now(), ...over,
 })
 
-let db: { drafts: ReturnType<typeof draft>[]; bookings: ReturnType<typeof booking>[]; sound: boolean | undefined; status: number; session: number }
+let db: { drafts: ReturnType<typeof draft>[]; bookings: ReturnType<typeof booking>[]; sound: boolean | undefined; salonId: string; status: number; session: number }
 let onPost: (url: string, method: string) => unknown
 let urls: string[]
 let hidden: boolean
@@ -66,14 +66,14 @@ async function open() {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
   Object.assign(h, { rings: 0, enabled: [], started: 0, stopped: 0, polls: false })
-  db = { drafts: [draft('d1')], bookings: [booking('b1')], sound: true, status: 200, session: 200 }
+  db = { drafts: [draft('d1')], bookings: [booking('b1')], sound: true, salonId: 's1', status: 200, session: 200 }
   onPost = () => ({ ok: true })
   urls = []; hidden = false
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
   vi.stubGlobal('confirm', () => true)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     urls.push(url)
-    const meta = { at: now(), salonId: 's1' }
+    const meta = { at: now(), salonId: db.salonId }
     if (init?.method && init.method !== 'GET' && !url.includes('login')) return json(200, onPost(url, init.method))
     if (url === '/api/planner/session') return json(db.session, { salonName: 'Красавицы' })
     if (url === '/api/planner/login/init') return json(200, { code: 'X', botUsername: 'bot' })
@@ -197,6 +197,35 @@ describe('кнопка звука', () => {
     expect(h.rings).toBe(0)
   })
 
+  it('вошли в другой салон, где звук не открыт: кнопка и звук уходят', async () => {
+    await open()
+    expect(button()).not.toBeNull()
+    db.salonId = 's2'
+    db.sound = false
+    await settle(6 * 60_000)
+    expect(button()).toBeNull()
+    expect(h.stopped).toBe(1)
+  })
+
+  it('проверка звука: кнопка не выглядит включённой, нажатие включает, а не выключает', async () => {
+    await open()
+    await act(async () => { h.emit('checking') })
+    expect(button()!.getAttribute('aria-pressed')).toBe('false')
+    expect(button()!.title).toBe('Проверяем звук')
+    await click(button()!)
+    expect(h.enabled).toEqual([true])
+  })
+
+  it('три вида кнопки различаются значком', async () => {
+    await open()
+    const icons = []
+    for (const s of ['on', 'off', 'blocked']) {
+      await act(async () => { h.emit(s) })
+      icons.push(button()!.querySelector('svg')!.innerHTML)
+    }
+    expect(new Set(icons).size).toBe(3)
+  })
+
   it('включён, выключен, ждёт касания: состояние и подпись на обоих языках', async () => {
     await open()
     expect(button()!.getAttribute('aria-pressed')).toBe('true')
@@ -209,6 +238,7 @@ describe('кнопка звука', () => {
     expect(h.enabled).toEqual([false, true])
     await act(async () => { h.emit('blocked') })
     expect(button()!.textContent).toContain('Коснитесь, чтобы включить звук')
+    expect(button()!.getAttribute('aria-pressed')).toBe('false')
     await click(button()!)
     expect(h.enabled).toEqual([false, true, true])
     await click(byText('ҚАЗ'))

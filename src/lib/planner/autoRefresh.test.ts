@@ -350,6 +350,33 @@ describe('скрытая вкладка со звуком', () => {
     expect(pending).toHaveLength(2)
   })
 
+  it('звук стал доступен уже после ухода с вкладки: опрос начинается', async () => {
+    startWithSound()
+    await answer(0, 'a')
+    sound = false
+    setHidden(true)
+    await tick(2_000)
+    sound = true
+    await tick(58_100)
+    expect(pending).toHaveLength(2)
+  })
+
+  it('звук в скрытой вкладке уснул и ожил сам: опрос продолжается, без звука запросов нет', async () => {
+    startWithSound()
+    await answer(0, 'a')
+    setHidden(true)
+    await tick(30_000)
+    sound = false
+    await tick(120_000)
+    expect(pending).toHaveLength(1)
+    sound = true
+    await tick(60_100)
+    expect(pending).toHaveLength(2)
+    await answer(1, 'b')
+    await tick(60_100)
+    expect(pending).toHaveLength(3)
+  })
+
   it('сбой и мигание связи опрос не учащают', async () => {
     startWithSound()
     await answer(0, 'a')

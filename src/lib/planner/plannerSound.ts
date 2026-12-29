@@ -21,7 +21,7 @@ const MISSED_FOR_MS = 30_000
 const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']
 const GESTURE_LISTENER = { passive: true, capture: true }
 
-// checking: браузер ещё не ответил. blocked: звук включён, но сейчас его не будет слышно.
+// checking: ждём браузер или файл звука. blocked: звук включён, но сейчас его не будет слышно.
 export type SoundState = 'off' | 'checking' | 'on' | 'blocked'
 
 export type PlannerSound = {
@@ -97,13 +97,20 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
     try { return context.resume().catch(() => {}) } catch { return Promise.resolve() }
   }
 
+  // Файл может грузиться долго, а запрет браузера уже известен: говорим о нём сразу.
+  function showLoading() {
+    if (enabled && !buffer) show(context?.state === 'running' ? 'checking' : 'blocked')
+  }
+
   // Разбудить звук и показать на кнопке, что вышло на деле.
   function wake(): Promise<boolean> {
     const resumed = resume()
+    if (context?.state === 'running') showLoading()
     waking ??= (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([resumed, new Promise(ok => { timer = setTimeout(ok, RESUME_WAIT_MS) })])
       clearTimeout(timer)
+      showLoading()
       if (context && !buffer) buffer = await loadSound(context)
       waking = null
       if (enabled) show(audible() ? 'on' : 'blocked')
@@ -183,7 +190,31 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
     if (enabled && !stopped && !audible() && document.visibilityState !== 'hidden') void wake()
   }
 
+  function choose(on: boolean) {
+    enabled = on
+    missedAt = -Infinity
+    if (on) {
+      if (!audible()) show('checking')
+      return
+    }
+    try {
+      source?.stop()
+      void context?.suspend().catch(() => {})
+    } catch { /* уже молчит */ }
+    show('off')
+  }
+
+  // Выбор сделали в другой вкладке (key null: хранилище очистили целиком). Пробный звук уже прозвучал там.
+  function onStorage(e: StorageEvent) {
+    if (e.key !== STORAGE_KEY && e.key !== null) return
+    const on = readEnabled()
+    if (on === enabled) return
+    choose(on)
+    if (on) void wake()
+  }
+
   for (const type of GESTURES) window.addEventListener(type, onGesture, GESTURE_LISTENER)
+  window.addEventListener('storage', onStorage)
   document.addEventListener('visibilitychange', onReturn)
   window.addEventListener('pageshow', onReturn)
   show(enabled ? 'checking' : 'off')
@@ -193,24 +224,17 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
     ring: () => { void ring() },
     setEnabled(on) {
       if (stopped) return
-      enabled = on
-      missedAt = -Infinity
       saveEnabled(on)
-      if (on) {
-        void resume()
-        void ring()
-        return
-      }
-      try {
-        source?.stop()
-        void context?.suspend().catch(() => {})
-      } catch { /* уже молчит */ }
-      show('off')
+      choose(on)
+      if (!on) return
+      void resume()
+      void ring()
     },
     pollsHidden: audible,
     stop() {
       stopped = true
       for (const type of GESTURES) window.removeEventListener(type, onGesture, GESTURE_LISTENER)
+      window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', onReturn)
       window.removeEventListener('pageshow', onReturn)
       closeContext()

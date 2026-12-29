@@ -50,6 +50,18 @@ describe('mergeAgenda', () => {
     expect(mergeAgenda(prev, { drafts: [], schedule: schedule({ soundAvailable: false }) }, { background: false, nowMs: NOW }).soundAvailable).toBe(true)
   })
 
+  it('в браузере вошли в другой салон: его доступ решает его ответ, а не прежний салон', () => {
+    const full = (salonId: string, soundAvailable: boolean) => ({ drafts: [], schedule: schedule({ soundAvailable }), salonId })
+    const merge = (prev: Agenda, data: Parameters<typeof mergeAgenda>[1]) => mergeAgenda(prev, data, { background: true, nowMs: NOW })
+    const first = merge(EMPTY_AGENDA, full('s1', true))
+    expect(merge(first, full('s1', false)).soundAvailable).toBe(true)
+    expect(merge(first, full('s2', false)).soundAvailable).toBe(false)
+    // Первым от другого салона приходит лёгкий ответ, о доступе в нём ничего нет.
+    const live = merge(first, { drafts: [], schedule: { bookings: [] }, salonId: 's2' })
+    expect(merge(live, full('s2', false)).soundAvailable).toBe(false)
+    expect(merge(live, full('s2', true)).soundAvailable).toBe(true)
+  })
+
   it('загрузка закончена только когда пришло расписание', () => {
     const only = mergeAgenda(EMPTY_AGENDA, { drafts: [draft('d1')], schedule: null }, { background: true, nowMs: NOW })
     expect(only.loaded).toBe(false)

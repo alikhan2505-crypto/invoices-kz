@@ -64,7 +64,8 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized, pollHidden = 
 
   const visible = () => document.visibilityState !== 'hidden'
   const idle = () => Date.now() - activeAt >= ACTIVE_FOR_MS
-  const paused = () => stopped || checkingLogin || actions > 0 || (!visible() && !pollHidden())
+  const halted = () => stopped || checkingLogin || actions > 0
+  const paused = () => halted() || (!visible() && !pollHidden())
 
   function cancelCurrent() {
     const old = current
@@ -74,11 +75,14 @@ export function startAutoRefresh<T>({ load, apply, onUnauthorized, pollHidden = 
 
   function schedule() {
     clearTimeout(timer)
-    if (paused()) return
+    if (halted()) return
     const step = !visible() ? HIDDEN_INTERVAL_MS : failures === 1 ? RETRY_MS : idle() ? IDLE_INTERVAL_MS : REFRESH_INTERVAL_MS
     // Остаток шага, а не весь: частые уходы и возвраты иначе откладывали бы опрос без конца.
-    const left = Math.min(step, Math.max(0, settledAt + step - Date.now()))
-    timer = setTimeout(() => { if (!paused()) void request(true) }, left)
+    const due = settledAt + step - Date.now()
+    // Скрытая вкладка без звука сервер не спрашивает, но таймер держит: звук мог ещё грузиться или ненадолго
+    // уснуть, и сообщить об этом некому.
+    const left = due <= 0 && paused() ? step : Math.min(step, Math.max(0, due))
+    timer = setTimeout(() => { if (paused()) schedule(); else void request(true) }, left)
   }
 
   function request(background: boolean): Promise<void> {

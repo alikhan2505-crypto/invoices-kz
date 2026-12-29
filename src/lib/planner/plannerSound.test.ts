@@ -12,6 +12,7 @@ let plays: number
 let states: SoundState[]
 let sound: PlannerSound | null
 let fetchOk: boolean
+let loadMs: number // сколько грузится файл звука
 let hidden: boolean
 
 class FakeContext {
@@ -47,10 +48,13 @@ function setHidden(v: boolean) { hidden = v; document.dispatchEvent(new Event('v
 
 beforeEach(() => {
   vi.useFakeTimers()
-  contexts = []; allowed = true; frozen = false; plays = 0; states = []; sound = null; fetchOk = true; hidden = false
+  contexts = []; allowed = true; frozen = false; plays = 0; states = []; sound = null; fetchOk = true; loadMs = 0; hidden = false
   localStorage.clear()
   vi.stubGlobal('AudioContext', FakeContext)
-  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: fetchOk, arrayBuffer: async () => new ArrayBuffer(8) })))
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    if (loadMs) await new Promise(ok => setTimeout(ok, loadMs))
+    return { ok: fetchOk, arrayBuffer: async () => new ArrayBuffer(8) }
+  }))
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
   Object.defineProperty(navigator, 'audioSession', { configurable: true, value: { type: 'auto' } })
 })
@@ -140,6 +144,76 @@ describe('браузер звук пока не даёт', () => {
     expect(last()).toBe('on')
     expect(plays).toBe(1)
     button.remove()
+  })
+})
+
+// Замечания ревью 29.12: пока mp3 грузился, кнопка выглядела включённой, а нажатие выключало звук насовсем.
+describe('медленная сеть', () => {
+  beforeEach(() => { loadMs = 5_000 })
+
+  it('звук запрещён: просьба коснуться не ждёт загрузки файла', async () => {
+    allowed = false
+    start(); await tick(1_000)
+    expect(states).toEqual(['checking', 'blocked'])
+  })
+
+  it('коснулись, пока файл ещё грузится: больше не просим, а когда загрузился, звук включён', async () => {
+    allowed = false
+    start(); await tick(2_000)
+    touch(); await tick()
+    expect(last()).toBe('checking')
+    await tick(4_000)
+    expect(states).toEqual(['checking', 'blocked', 'checking', 'on'])
+  })
+
+  it('нажали на кнопку во время проверки: звук остаётся включён и звучит один раз', async () => {
+    start(); await tick(500)
+    expect(last()).toBe('checking')
+    sound!.setEnabled(true); sound!.setEnabled(true); await tick(6_000)
+    expect(last()).toBe('on')
+    expect(plays).toBe(1)
+    expect(localStorage.getItem('planner_sound')).toBe('on')
+  })
+
+  it('был выключен, включили: кнопка отвечает сразу, а не после загрузки', async () => {
+    localStorage.setItem('planner_sound', 'off')
+    start(); await tick()
+    sound!.setEnabled(true)
+    expect(last()).toBe('checking')
+    await tick(5_100)
+    expect(last()).toBe('on')
+    expect(plays).toBe(1)
+  })
+})
+
+describe('выбор сделан в другой вкладке', () => {
+  // Событие storage браузер шлёт только остальным вкладкам.
+  function choose(v: string, key = 'planner_sound') {
+    localStorage.setItem(key, v)
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: v }))
+  }
+
+  it('выключили там: молчит и здесь, скрытая вкладка сервер не спрашивает; включили: без пробного звука', async () => {
+    start(); await tick()
+    choose('off'); await tick()
+    expect(last()).toBe('off')
+    expect(sound!.pollsHidden()).toBe(false)
+    sound!.ring(); await tick()
+    expect(plays).toBe(0)
+    choose('on'); await tick()
+    expect(last()).toBe('on')
+    expect(plays).toBe(0)
+    sound!.ring(); await tick()
+    expect(plays).toBe(1)
+  })
+
+  it('чужой ключ и событие после stop ничего не меняют', async () => {
+    start(); await tick()
+    choose('off', 'planner_theme'); await tick()
+    expect(last()).toBe('on')
+    sound!.stop()
+    choose('off'); await tick()
+    expect(last()).toBe('on')
   })
 })
 
