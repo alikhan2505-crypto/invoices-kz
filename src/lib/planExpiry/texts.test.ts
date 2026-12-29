@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { planExpiryHtml } from './email'
+import { KK_REVIEWED, planExpiryLang, planExpiryTexts, type PlanExpiryTextInput } from './texts'
+
+const expiresAt = new Date('2027-01-14T07:56:00Z')
+const base: PlanExpiryTextInput = { stage: 'before', plan: 'basic', expiresAt, followOn: null }
+const bonus = { kind: 'bonus' as const, until: new Date('2027-01-20T07:00:00Z') }
+const trial = { kind: 'trial' as const, until: new Date('2027-01-16T07:00:00Z') }
+
+describe('тексты напоминания, ru', () => {
+  it('за 3 дня: дословно утверждённый основателем текст (29.12.2026)', () => {
+    const t = planExpiryTexts('ru', base)
+    expect(t.subject).toBe('Базовый тариф заканчивается 14 января')
+    expect(t.paragraphs).toEqual([
+      'Здравствуйте!',
+      '14 января заканчивается ваш тариф Базовый на invoices.kz. Чтобы пользоваться им без перерыва, продлите его заранее: оставшиеся дни не сгорят.',
+      'Счета и документы останутся в кабинете, даже если вы не продлите.',
+    ])
+    expect(t.button).toBe('Продлить тариф')
+  })
+  it('за 3 дня, Про', () => {
+    const t = planExpiryTexts('ru', { ...base, plan: 'pro' })
+    expect(t.subject).toBe('Тариф Про заканчивается 14 января')
+    expect(t.paragraphs[1]).toContain('14 января заканчивается ваш тариф Про на invoices.kz.')
+  })
+  it('в день окончания: со временем по Алматы', () => {
+    const t = planExpiryTexts('ru', { ...base, stage: 'today' })
+    expect(t.subject).toBe('Базовый тариф заканчивается сегодня')
+    expect(t.paragraphs[1]).toBe('Сегодня, 14 января, в 12:56 заканчивается ваш тариф Базовый на invoices.kz. Чтобы пользоваться им без перерыва, продлите его до этого времени.')
+    expect(t.bellTitle).toBe('Базовый тариф заканчивается сегодня, 14 января')
+    expect(t.bellBody).toContain('Тариф действует до 12:56.')
+  })
+  it('дальше идёт бонус: у Про останется Базовый, Базовый не прервётся', () => {
+    expect(planExpiryTexts('ru', { ...base, plan: 'pro', followOn: bonus }).paragraphs[1]).toBe(
+      '14 января заканчивается ваш оплаченный тариф Про на invoices.kz. После этого до 20 января у вас будет Базовый за счёт бонусных дней. Чтобы пользоваться Про без перерыва, продлите его заранее: оставшиеся дни не сгорят.')
+    const b = planExpiryTexts('ru', { ...base, stage: 'today', followOn: bonus })
+    expect(b.paragraphs[1]).toBe(
+      'Сегодня, 14 января, в 12:56 заканчивается ваш оплаченный тариф Базовый на invoices.kz. После этого до 20 января он продолжит работать за счёт бонусных дней. Чтобы Базовый остался и дальше, продлите тариф.')
+    expect(b.paragraphs[1]).not.toContain('без перерыва')
+  })
+  it('дальше идёт пробный', () => {
+    expect(planExpiryTexts('ru', { ...base, followOn: trial }).paragraphs[1]).toContain('до 16 января он продолжит работать за счёт пробного периода')
+  })
+})
+
+describe('казахский', () => {
+  it('не вычитан: даже kk-пользователю уходит русский', () => {
+    expect(KK_REVIEWED).toBe(false)
+    expect(planExpiryLang('kk')).toBe('ru')
+    expect(planExpiryLang(null)).toBe('ru')
+  })
+  it('черновик собирается', () => {
+    const t = planExpiryTexts('kk', { ...base, followOn: bonus })
+    expect(t.subject).toBe('Базалық тариф 14 қаңтарда аяқталады')
+    expect(t.paragraphs[1]).toContain('20 қаңтарға дейін')
+  })
+})
+
+it('ни в одном варианте нет тире и пустых подстановок', () => {
+  for (const lang of ['ru', 'kk'] as const) for (const plan of ['basic', 'pro'] as const)
+    for (const stage of ['before', 'today'] as const) for (const followOn of [null, bonus, trial]) {
+      const text = JSON.stringify(planExpiryTexts(lang, { stage, plan, expiresAt, followOn }))
+      expect(text).not.toMatch(/[—–]|undefined|null|NaN| {2}/)
+    }
+})
+
+it('кнопка письма ведёт на /upgrade', () => {
+  const html = planExpiryHtml(planExpiryTexts('ru', base), 'ru')
+  expect(html).toMatch(/<a href="https:\/\/invoices\.kz\/upgrade\?[^"]*"[^>]*>Продлить тариф<\/a>/)
+  expect(html).toContain('https://invoices.kz/profile/notifications')
+})
