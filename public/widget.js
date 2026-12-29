@@ -39,6 +39,7 @@
 
   var visitorId = getVisitorId();
   var since = null;
+  var shownIds = {};
   var pollTimer = null;
   var isOpen = false;
 
@@ -118,13 +119,32 @@
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
+  // createdAt has microseconds, which Date drops, so whole seconds are compared
+  // through Date and the fraction as digits. Postgres trims trailing zeros of
+  // the fraction, hence the padding.
+  function isLater(a, b) {
+    var re = /^(.+:\d{2}:\d{2})(?:\.(\d+))?(.*)$/;
+    var pa = re.exec(a);
+    var pb = re.exec(b);
+    if (!pa || !pb) return a > b;
+    var diff = Date.parse(pa[1] + pa[3]) - Date.parse(pb[1] + pb[3]);
+    if (diff !== 0) return diff > 0;
+    return ((pa[2] || '') + '000000000').slice(0, 9) > ((pb[2] || '') + '000000000').slice(0, 9);
+  }
+
+  // Polls overlap: the timer keeps ticking while send() asks for the reply at
+  // once, and a slow response can land after a newer one. Two polls with the
+  // same `since` both carry the same message, so each id is drawn only once and
+  // `since` only moves forward.
   function poll() {
     var url = API_BASE + '/messages?widgetKey=' + encodeURIComponent(widgetKey) + '&visitorId=' + encodeURIComponent(visitorId) + (since ? '&since=' + encodeURIComponent(since) : '');
     fetch(url).then(function (r) { return r.json(); }).then(function (data) {
       var messages = data.messages || [];
       messages.forEach(function (m) {
-        if (m.direction === 'outbound') renderMessage(m);
-        since = m.createdAt;
+        if (!since || isLater(m.createdAt, since)) since = m.createdAt;
+        if (m.direction !== 'outbound' || shownIds[m.id]) return;
+        shownIds[m.id] = true;
+        renderMessage(m);
       });
     }).catch(function () { /* transient network hiccup -- next tick retries */ });
   }
