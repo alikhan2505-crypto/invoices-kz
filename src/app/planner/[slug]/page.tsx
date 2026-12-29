@@ -159,7 +159,7 @@ const STRINGS = {
     cabinetLogin: 'invoices.kz кабинеті арқылы кіру',
     cabinetLoginHint: 'Сіз осы құрылғыда invoices.kz-ке кірдіңіз.',
     notYourSalon: 'Бұл жоспарлағыш басқа аккаунтқа тиесілі',
-    hintAgent: 'Жазылулар саны {n}. ЖИ-агент WhatsApp пен Instagram-нан келген клиенттердің жазылуларын дайындайды, ал сіз оларды растайсыз.',
+    hintAgent: 'Жазылулар саны {n}. AI-агент WhatsApp пен Instagram-нан келген клиенттерге жазылу өтінімдерін жасайды, ал сіз оларды растайсыз.',
     hintMore: 'Толығырақ',
     hintHide: 'Жасыру',
     plannerTitle: 'Жоспарлағыш',

@@ -142,7 +142,7 @@ export const crmLinks: { href: string; label: LocalizedLabel; group: LocalizedLa
   { href: '/crm/soon/payroll', group: CRM_GROUP.payroll, soon: true, label: { ru: 'Зарплата и кадры', kk: 'Жалақы және кадрлар', en: 'Payroll and HR' } },
   { href: '/crm/soon/production', group: CRM_GROUP.payroll, soon: true, label: { ru: 'Производство', kk: 'Өндіріс', en: 'Production' } },
   { href: '/crm/soon/1c', group: CRM_GROUP.data, soon: true, label: { ru: 'Обмен с 1С', kk: '1С-пен алмасу', en: '1C exchange' } },
-  { href: '/crm/soon/agents', group: CRM_GROUP.auto, soon: true, label: { ru: 'ИИ-агенты', kk: 'ЖИ-агенттер', en: 'AI agents' } },
+  { href: '/crm/soon/agents', group: CRM_GROUP.auto, soon: true, label: { ru: 'ИИ-агенты', kk: 'AI-агенттер', en: 'AI agents' } },
 ]
 
 // Second-row sub-navigation (2026-08-20, founder: dropdowns were "тяжело
