@@ -5,11 +5,11 @@ import QRCode from 'qrcode'
 import { supabase } from '@/lib/supabase'
 import { formatKzPhone } from '@/lib/kzPhone'
 import { formatDate, formatDateSafe } from '@/lib/date'
+import { invoiceNoteText } from '@/lib/invoiceNote'
 import { generateInvoicePDF } from '@/lib/generatePDF'
 import { resolveInvoiceKnp, resolveInvoiceVatType } from '@/lib/invoiceTax'
 import { useLanguage } from '@/components/LanguageProvider'
 import { historyDict } from '@/lib/i18n/history'
-import { invoiceFlowDict } from '@/lib/i18n/invoiceFlow'
 import { viewKaspiPayDict } from '@/lib/i18n/viewKaspiPay'
 import SignatureSection from '@/components/SignatureSection'
 import { useAppDialog } from '@/components/AppDialog'
@@ -78,7 +78,6 @@ export default function PublicInvoice() {
   // src/components/AppDialog.tsx. Every confirm below is awaited: a Promise
   // is truthy, so `if (confirm(...))` would silently pass.
   const { alert, confirm, dialogElement } = useAppDialog()
-  const tFlow = invoiceFlowDict[lang]
   const tk = viewKaspiPayDict[lang]
   const [invoice, setInvoice] = useState<any>(null)
   const [profile, setProfile] = useState<any>(null)
@@ -470,10 +469,8 @@ export default function PublicInvoice() {
     profile?.kaspi_pay_link ||
     profile?.halyk_pay_link
   )
-  // Older invoices carry a static "Оплата в течение Nх дней" note from before
-  // due-date-based notes existed -- always show the due-date-derived sentence
-  // when a due date is on record, same as the owner's own invoice-detail view.
-  const displayNote = invoice.due_date ? tFlow.paymentDueNote(formatDate(invoice.due_date)) : invoice.note
+  // То же примечание, что у продавца на странице счёта: см. src/lib/invoiceNote.ts.
+  const displayNote = invoiceNoteText(invoice, lang)
 
   return (
     <main className="min-h-screen pb-8" style={{ background: 'var(--nav-bg)' }}>
@@ -563,7 +560,7 @@ export default function PublicInvoice() {
         {displayNote && (
           <div className="nav-glass nav-card-accent rounded-2xl p-4">
             <div className="text-xs uppercase tracking-wide mb-2" style={{ color: 'var(--nav-text-muted)' }}>{t.noteLabel}</div>
-            <div className="text-sm" style={{ color: 'var(--nav-text-secondary)' }}>{displayNote}</div>
+            <div className="text-sm whitespace-pre-line wrap-anywhere" style={{ color: 'var(--nav-text-secondary)' }}>{displayNote}</div>
           </div>
         )}
 

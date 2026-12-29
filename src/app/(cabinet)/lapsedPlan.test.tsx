@@ -59,6 +59,7 @@ import Acquiring from './profile/acquiring/page'
 import Contracts from './profile/contracts/page'
 import Contract from './contract/[id]/page'
 import Signature from './profile/signature/page'
+import Dashboard from './dashboard/page'
 
 const LAPSED = { id: 'u1', plan: 'pro', plan_expires_at: '2026-11-01T06:00:00', company_name: 'ТОО', bin_iin: '1' }
 const FREE = { id: 'u1', plan: 'free', plan_expires_at: null, company_name: 'ТОО', bin_iin: '1' }
@@ -98,6 +99,26 @@ describe.each([
     await open(page, FREE)
     expect(text()).toContain('Доступно на тарифе Про')
     expect(text()).toContain('Перейти к тарифам')
+    expect(text()).not.toContain('Продлите')
+  })
+})
+
+describe('Дашборд: плитки Kaspi Bot и AI-агента', () => {
+  // Kaspi Bot показан дважды: плиткой раздела и маленькой карточкой у графика.
+  const lines = (words: string) => text().split(words).length - 1
+  it('Про закончился: «Продлите Про»', async () => {
+    await open(Dashboard, LAPSED)
+    expect(lines('Продлите Про')).toBe(3)
+    expect(text()).not.toContain('Доступно на тарифе Про')
+  })
+  it.each([['Бесплатный', FREE], ['закончился Базовый', { ...LAPSED, plan: 'basic' }]])('%s: прежний текст', async (_n, profile) => {
+    await open(Dashboard, profile)
+    expect(lines('Доступно на тарифе Про')).toBe(3)
+    expect(text()).not.toContain('Продлите')
+  })
+  it('действующий Про: замков нет', async () => {
+    await open(Dashboard, ACTIVE)
+    expect(text()).not.toContain('Доступно на тарифе Про')
     expect(text()).not.toContain('Продлите')
   })
 })

@@ -7,6 +7,7 @@ import { escapeHtml } from '@/lib/htmlEscape'
 import { resolveInvoiceVatType, knpForNewInvoice } from '@/lib/invoiceTax'
 import { currentPeriodStart, shouldSkipRecurringOwner } from '@/lib/recurringGuard'
 import { recurringCopyFields } from '@/lib/recurringCopy'
+import { invoiceNoteText } from '@/lib/invoiceNote'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -81,6 +82,8 @@ export async function GET(request: Request) {
         .rpc('claim_invoice_number', { p_user_id: inv.user_id })
       if (numberError) throw numberError
 
+      const copyFields = recurringCopyFields(inv, today)
+
       // Создаём новый счёт
       const { data: newInvoice, error: insertError } = await supabase.from('invoices').insert({
         user_id: inv.user_id,
@@ -92,7 +95,7 @@ export async function GET(request: Request) {
         client_email: inv.client_email,
         client_address: inv.client_address,
         // Договор, банк, телефон клиента, флаг НДС и срок оплаты (тот же отступ от даты выставления).
-        ...recurringCopyFields(inv, today),
+        ...copyFields,
         services: inv.services,
         note: inv.note,
         // КНП и режим НДС копируются из оригинала; у старого оригинала их нет —
@@ -109,6 +112,8 @@ export async function GET(request: Request) {
       // Отправляем email клиенту если есть email
       if (inv.client_email && newInvoice) {
         const publicLink = `https://invoices.kz/view/${newInvoice.public_token}`
+        // Срок в письме от копии, а не от оригинала.
+        const note = escapeHtml(invoiceNoteText({ note: inv.note, due_date: copyFields.due_date })).replace(/\r?\n/g, '<br>')
 
         await resend.emails.send({
           from: 'invoices.kz <mail@invoices.kz>',
@@ -143,7 +148,7 @@ export async function GET(request: Request) {
                   📄 Открыть счёт
                 </a>
 
-                ${inv.note ? `<p style="color: #6b7280; font-size: 14px; margin-top: 15px;">Примечание: ${escapeHtml(inv.note)}</p>` : ''}
+                ${note ? `<p style="color: #6b7280; font-size: 14px; margin-top: 15px;">Примечание: ${note}</p>` : ''}
                 
                 <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;">
                 <p style="color: #9ca3af; font-size: 12px; text-align: center;">

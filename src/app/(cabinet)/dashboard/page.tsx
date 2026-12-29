@@ -20,6 +20,8 @@ import { invoiceFlowDict } from '@/lib/i18n/invoiceFlow'
 import PageHeader from '@/components/PageHeader'
 import PageContainer from '@/components/PageContainer'
 import LapsedPlanNotice from '@/components/LapsedPlanNotice'
+import { lapsedPaidPlan } from '@/lib/proGate'
+import { proGateCtaDict } from '@/lib/i18n/proGate'
 import { dashboardDict } from '@/lib/i18n/dashboard'
 import { historyDict } from '@/lib/i18n/history'
 
@@ -194,7 +196,7 @@ type ProductState = 'data' | 'locked' | 'neutral'
 
 function ProductCard({
   index, reduceMotion, icon, colorVar, softVar, title, state,
-  subtitle, deltaPct, deltaLabel, sparkValues, neutralText, ctaLabel, onClick, onCtaClick,
+  subtitle, deltaPct, deltaLabel, sparkValues, neutralText, lockedText, ctaLabel, onClick, onCtaClick,
 }: {
   index: number
   reduceMotion: boolean
@@ -208,6 +210,7 @@ function ProductCard({
   deltaLabel?: string
   sparkValues?: number[]
   neutralText?: string
+  lockedText?: string
   ctaLabel?: string
   onClick?: () => void
   // Optional distinct target for the small ctaLabel line (e.g. "Документация →")
@@ -215,7 +218,6 @@ function ProductCard({
   // onClick. Falls back to the card's onClick when omitted.
   onCtaClick?: () => void
 }) {
-  const d = dashboardDict[useLanguage().lang]
   return (
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 16 }}
@@ -258,7 +260,7 @@ function ProductCard({
       )}
 
       {state === 'locked' && (
-        <div className="text-[11.5px] mt-2" style={{ color: 'var(--nav-text-muted)' }}>{d.lockedText}</div>
+        <div className="text-[11.5px] mt-2" style={{ color: 'var(--nav-text-muted)' }}>{lockedText}</div>
       )}
       {state === 'neutral' && (
         <>
@@ -280,7 +282,7 @@ function ProductCard({
 
 function MiniCard({
   index, reduceMotion, dotVar, label, state,
-  value, deltaPct, sparkValues, sparkColorVar, neutralText, onClick,
+  value, deltaPct, sparkValues, sparkColorVar, neutralText, lockedText, onClick,
 }: {
   index: number
   reduceMotion: boolean
@@ -292,9 +294,9 @@ function MiniCard({
   sparkValues?: number[]
   sparkColorVar?: string
   neutralText?: string
+  lockedText?: string
   onClick?: () => void
 }) {
-  const d = dashboardDict[useLanguage().lang]
   return (
     <motion.div
       initial={reduceMotion ? false : { opacity: 0, y: 16 }}
@@ -321,7 +323,7 @@ function MiniCard({
           </div>
         ) : (
           <div className="text-[11.5px] mt-2" style={{ color: 'var(--nav-text-muted)' }}>
-            {state === 'locked' ? d.lockedText : neutralText}
+            {state === 'locked' ? lockedText : neutralText}
           </div>
         )}
       </div>
@@ -740,6 +742,8 @@ export default function DashboardPage() {
   const canOpenAiAgent = isAdmin || !!plan?.canAiAgent
   const kaspiState: ProductState = canOpenKaspiShop ? 'neutral' : 'locked'
   const agentState: ProductState = canOpenAiAgent ? 'neutral' : 'locked'
+  // Про был и закончился: «Продлите Про», как на остальных замках кабинета (№ 43).
+  const lockedText = lapsedPaidPlan(planProfile) === 'pro' ? proGateCtaDict[lang].lapsedTitle : d.lockedText
 
   return (
       <>
@@ -825,6 +829,7 @@ export default function DashboardPage() {
                     title={d.productAiAgent}
                     state={agentState}
                     neutralText={d.aiAgentNeutral}
+                    lockedText={lockedText}
                     onClick={() => router.push(canOpenAiAgent ? '/ai-agent' : '/upgrade')}
                   />
 )}
@@ -838,6 +843,7 @@ export default function DashboardPage() {
                     title={d.productKaspiBot}
                     state={kaspiState}
                     neutralText={d.kaspiBotNeutral}
+                    lockedText={lockedText}
                     onClick={() => router.push(canOpenKaspiShop ? '/kaspi-shop' : '/upgrade')}
                   />
 )}
@@ -949,6 +955,7 @@ export default function DashboardPage() {
                       label={d.productKaspiBot}
                       state={kaspiState}
                       neutralText={d.kaspiBotNeutral}
+                      lockedText={lockedText}
                       onClick={() => router.push(canOpenKaspiShop ? '/kaspi-shop' : '/upgrade')}
                     />
                   </>

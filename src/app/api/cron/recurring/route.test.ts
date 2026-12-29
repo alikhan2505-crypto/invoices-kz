@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => ({
   source: {} as Record<string, unknown>,
   inserted: null as Record<string, unknown> | null,
+  html: [] as string[],
 }))
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -27,7 +28,7 @@ vi.mock('@supabase/supabase-js', () => ({
     },
   }),
 }))
-vi.mock('resend', () => ({ Resend: class { emails = { send: async () => ({}) } } }))
+vi.mock('resend', () => ({ Resend: class { emails = { send: async (m: { html: string }) => { h.html.push(m.html); return {} } } } }))
 vi.mock('@/lib/cronAuth', () => ({ isCronAuthorized: () => true }))
 vi.mock('@/lib/plan', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/plan')>()), getActivePlan: () => 'pro' }))
 vi.mock('@/lib/recurringGuard', () => ({
@@ -36,6 +37,7 @@ vi.mock('@/lib/recurringGuard', () => ({
 }))
 
 import { GET } from './route'
+import { formatDate } from '@/lib/date'
 
 const base = {
   id: 'inv1', user_id: 'u1', amount: 1000, client_name: 'Клиент', client_bin: null,
@@ -82,6 +84,20 @@ describe('GET /api/cron/recurring: налоговые поля копии', () =
       bank_id: 'b1', is_vat_payer: true,
     })
     expect(h.inserted?.due_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  // № 43: у копии новый срок, а в письме стояла фраза оригинала со старой датой.
+  it('письмо: срок копии, а не оригинала, и свой текст продавца', async () => {
+    h.html = []
+    h.source = {
+      ...base, client_email: 'c@example.kz', due_date: '2026-10-15', created_at: '2026-10-01 10:00:00',
+      note: 'Принимается оплата до 15 окт. 2026 г.\nБез <b>НДС</b>', profiles: { vat_type: null },
+    }
+    await GET(new Request('http://localhost/x'))
+    const due = formatDate(String(h.inserted?.due_date)).replaceAll('\u00a0', ' ')
+    const html = h.html[0].replaceAll('\u00a0', ' ')
+    expect(html).toContain(`Принимается оплата до ${due}<br>Без &lt;b&gt;НДС&lt;/b&gt;`)
+    expect(html).not.toContain('15 окт. 2026')
   })
 
   it('оригинал без колонок КНП и НДС в select *: КНП по позициям, НДС по профилю', async () => {

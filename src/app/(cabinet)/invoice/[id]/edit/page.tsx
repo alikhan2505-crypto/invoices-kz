@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { supabase } from '@/lib/supabase'
 import { digitsOnly } from '@/lib/kzIdentifiers'
 import { formatDate } from '@/lib/date'
+import { invoiceNoteText } from '@/lib/invoiceNote'
 import { resolveInvoiceVatType, resolveInvoiceKnp, isOfferedKnp } from '@/lib/invoiceTax'
 import { UNIT_OPTIONS, unitLabel } from '@/lib/i18n/units'
 import { useLanguage } from '@/components/LanguageProvider'
@@ -428,7 +429,7 @@ export default function EditInvoice() {
           clientName={clientName}
           clientBin={clientBin}
           services={services}
-          note={note}
+          note={invoiceNoteText({ note, due_date: dueDate }, lang)}
           vatType={vatType}
           total={total}
         />

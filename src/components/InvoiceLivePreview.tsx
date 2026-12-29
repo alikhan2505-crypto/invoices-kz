@@ -203,7 +203,7 @@ export default function InvoiceLivePreview({
 
       {/* Note */}
       {note && (
-        <div className="text-xs mb-4 pt-3" style={{ color: DOC.inkMuted, borderTop: `1px dashed ${DOC.border}` }}>{note}</div>
+        <div className="text-xs mb-4 pt-3 whitespace-pre-line wrap-anywhere" style={{ color: DOC.inkMuted, borderTop: `1px dashed ${DOC.border}` }}>{note}</div>
       )}
 
       {/* Total -- the full VAT breakdown, line for line what /create's own

@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js'
 import { getOrCreateKaspiPaymentForInvoice } from '@/lib/kaspiPay/invoicePayment'
 import { getActivePlan } from '@/lib/plan'
 import { buildInvoiceEmailHtml, invoiceEmailSubject, validateRecipientEmail } from '@/lib/invoiceEmail'
+import { invoiceNoteText } from '@/lib/invoiceNote'
 import {
   SEND_INVOICE_PER_INVOICE_DAILY, SEND_INVOICE_PER_USER_DAILY,
   claimDailySlot, releaseDailySlot, sendInvoiceKey,
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
 
     const { data: inv } = await supabase
       .from('invoices')
-      .select('id, user_id, number, amount, status, client_name, client_email, services, note, created_at, public_token')
+      .select('id, user_id, number, amount, status, client_name, client_email, services, note, due_date, created_at, public_token')
       .eq('id', invoiceId)
       .maybeSingle()
 
@@ -138,7 +139,7 @@ export async function POST(request: NextRequest) {
           clientName: inv.client_name,
           createdAt: inv.created_at,
           services: inv.services,
-          note: inv.note,
+          note: invoiceNoteText(inv),
           publicToken: inv.public_token,
           kaspiPaymentLink,
         }),

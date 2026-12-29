@@ -1,3 +1,5 @@
+import { ruPlural } from '@/lib/invoiceLimit'
+
 export interface ProfileMiscContent {
   // shared
   loadingLabel: string
@@ -209,7 +211,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     deleteDocumentAriaLabel: 'Удалить документ',
     deleteTitleLabel: 'Удалить',
     deleteDocumentConfirm: 'Удалить документ?',
-    totalDocumentsLabel: (count: number) => `Итого: ${count} документов`,
+    totalDocumentsLabel: (count: number) => `Итого: ${count} ${ruPlural(count, 'документ', 'документа', 'документов')}`,
     appTaglineLabel: 'Сервисы для бизнеса в Казахстане',
     versionLabel: d => `Обновлено ${d}`,
     websiteLabel: 'Сайт',
@@ -431,7 +433,7 @@ export const profileContentDict: Record<'ru' | 'kk' | 'en', ProfileMiscContent> 
     deleteDocumentAriaLabel: 'Delete document',
     deleteTitleLabel: 'Delete',
     deleteDocumentConfirm: 'Delete this document?',
-    totalDocumentsLabel: (count: number) => `Total: ${count} documents`,
+    totalDocumentsLabel: (count: number) => `Total: ${count} ${count === 1 ? 'document' : 'documents'}`,
     appTaglineLabel: 'Services for business in Kazakhstan',
     versionLabel: d => `Updated ${d}`,
     websiteLabel: 'Website',

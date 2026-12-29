@@ -94,6 +94,11 @@ describe('buildInvoiceEmailHtml', () => {
     expect(html).not.toContain('Примечание')
   })
 
+  it('переносы строк в примечании остаются переносами, разметка нет', () => {
+    const html = buildInvoiceEmailHtml({ ...base, note: 'Первая\r\nВторая\n<b>x</b>' })
+    expect(html).toContain('Первая<br>Вторая<br>&lt;b&gt;x&lt;/b&gt;')
+  })
+
   it('survives garbage services', () => {
     expect(() => buildInvoiceEmailHtml({ ...base, services: 'oops' })).not.toThrow()
     expect(() => buildInvoiceEmailHtml({ ...base, services: [null, 5, {}] })).not.toThrow()

@@ -200,7 +200,7 @@ export async function generateInvoicePDF(data: InvoiceData): Promise<string> {
         .items-table td.left { text-align: left; }
         .totals { margin: 4px 0; }
         .total-words { margin: 10px 0; font-weight: bold; line-height: 1.6; }
-        .note { margin: 10px 0; font-size: 11px; color: #333; }
+        .note { margin: 10px 0; font-size: 11px; color: #333; white-space: pre-line; overflow-wrap: anywhere; }
         hr { border: none; border-top: 1px solid #000; margin: 16px 0; }
         @page { size: A4; margin: 10mm; }
         @media print {

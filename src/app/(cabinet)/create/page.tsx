@@ -18,6 +18,7 @@ import { formatDate, formatDateSafe } from '@/lib/date'
 import { resolveInvoiceVatType, resolveInvoiceKnp, suggestKnp, isOfferedKnp } from '@/lib/invoiceTax'
 import { UNIT_OPTIONS, unitLabel } from '@/lib/i18n/units'
 import { computeDefaultDueDate, todayDateString } from '@/lib/dueDate'
+import { withoutDueNote } from '@/lib/invoiceNote'
 import { useLanguage } from '@/components/LanguageProvider'
 import { closeLabel, deleteLabel } from '@/lib/a11yLabels'
 import { invoiceFlowDict } from '@/lib/i18n/invoiceFlow'
@@ -697,10 +698,11 @@ export default function CreateInvoicePage() {
         setContractNumber(draft.contractNumber)
         setContractDate(draft.contractDate)
         setNoContract(draft.noContract)
+        // Примечание из черновика не берём: своего поля у него нет, эффект ниже строит его из срока. Черновик
+        // без срока получает срок по умолчанию, и старая фраза из черновика с ним бы разошлась.
         if (draft.dueDate) { setDueDate(draft.dueDate); dueDateTouched.current = true }
         // Черновик до 28.12 хранил 849 по умолчанию: такой код не берём.
         if (isOfferedKnp(draft.clientKnp)) setClientKnp(draft.clientKnp)
-        setNote(draft.note)
         if (draft.services.length > 0) setServices(draft.services)
         // Deliberately NOT setClientSelected(true), unlike the ?template= and
         // ?repeat= prefills above. There the client is a saved record the user
@@ -724,6 +726,8 @@ export default function CreateInvoicePage() {
   // "оплата в течение N дней" показываем конкретную дату (2026-08-20, founder request).
   useEffect(() => {
     if (dueDate) setNote(invoiceFlowDict[lang].paymentDueNote(formatDate(dueDate, lang)))
+    // Срок стёрли: фраза с прежней датой уходит вместе с ним.
+    else setNote(withoutDueNote)
   }, [dueDate, lang])
 
   useEffect(() => {
@@ -763,9 +767,16 @@ export default function CreateInvoicePage() {
   function discardRestoredDraft() {
     clearClient()
     setServices([{ name: '', qty: 1, price: 0, unit: 'шт', code: '', type: 'service' }])
-    setNote('')
+    resetNote()
     setNoContract(false)
     setDraftRestoredNotice(false)
+  }
+
+  // The note effect only re-runs when dueDate changes, and clearClient()
+  // usually sets the same default date again -- so rebuild the note here,
+  // as a fresh /create mount would, instead of carrying an old one over.
+  function resetNote() {
+    setNote(t.paymentDueNote(formatDate(computeDefaultDueDate(todayDateString(), profile?.default_due_days), lang)))
   }
 
   function clearClient() {
@@ -1126,11 +1137,7 @@ export default function CreateInvoicePage() {
   // quota is re-counted from the database.
   function createAnother() {
     clearClient()
-    // The note effect only re-runs when dueDate changes, and clearClient()
-    // usually sets the same default date again -- so rebuild the note here,
-    // as a fresh /create mount would, instead of carrying an edited one over.
-    const dueDefault = computeDefaultDueDate(todayDateString(), profile?.default_due_days)
-    setNote(dueDefault ? t.paymentDueNote(formatDate(dueDefault, lang)) : '')
+    resetNote()
     // An explicitly requested new invoice is not a double submit: a fresh
     // mount (the old way here) started with no lastCreated either.
     setLastCreated(null)
