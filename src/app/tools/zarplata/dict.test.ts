@@ -186,6 +186,12 @@ describe('zarplata dictionary', () => {
     expect(zarplataDict.ru.exSnSole).toMatch(/^1 МРП = \{value\}/)
     expect(zarplataDict.en.exSnSole).toMatch(/^1 MRP = \{value\}/)
     expect(zarplataDict.kk.exSnSole).toMatch(/^1 АЕК = \{value\}/)
+    // НК ст. 557 п. 3: МРП на дату уплаты, и в пояснении строки СН, и в FAQ
+    const paymentDate = { ru: 'на дату уплаты', kk: 'төлеу күніндегі', en: 'as of the payment date' }
+    for (const lang of TOOL_LANGS) {
+      expect(zarplataDict[lang].exSnSole, lang).toContain(paymentDate[lang])
+      expect(zarplataDict[lang].faq[2].a, lang).toContain(paymentDate[lang])
+    }
   })
 
   it('lists what the calculator does not cover, in every language', () => {

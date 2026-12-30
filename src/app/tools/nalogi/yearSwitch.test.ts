@@ -161,6 +161,34 @@ describe('переключение: одинаковые суммы по нор�
     expect(field('zp-amount').value).toBe('400 000')
   })
 
+  // НК ст. 557 п. 3: ИП на общеустановленном порядке платит СН по МРП на дату уплаты.
+  describe('зарплата: СН ИП за декабрь 2026 при уплате в январе 2027', () => {
+    const NOTE: Array<[ToolLang, string, string]> = [
+      ['ru', 'ИП (общеустановленный порядок)', 'Если заплатить СН за декабрь 2026 года в январе 2027 года, он равен 4 693 ₸ за работника: МРП берётся на дату уплаты (НК ст. 557 п. 3). Стоимость работника тогда 393 193 ₸.'],
+      ['kk', 'ЖК (жалпыға бірдей белгіленген тәртіп)', '2026 жылғы желтоқсан үшін әлеуметтік салықты 2027 жылғы қаңтарда төлесеңіз, ол әр қызметкер үшін 4 693 ₸ болады: АЕК төлеу күніндегі мөлшерде алынады (Салық кодексі 557-б. 3-т.). Сонда қызметкердің жұмыс берушіге құны 393 193 ₸.'],
+      ['en', 'Sole proprietor (general regime)', 'If you pay the social tax for December 2026 in January 2027, it is 4 693 ₸ per employee: the MRP is taken as of the payment date (Tax Code art. 557 para. 3). The total cost of the employee is then 393 193 ₸.'],
+    ]
+    const note = () => host.querySelector('[data-sn-next-year]')?.textContent?.replace(/[\u00a0\u202f]/g, ' ') ?? null
+    const regime = (label: string) => act(async () => {
+      [...host.querySelectorAll('button')].find(b => b.textContent === label)!.click()
+    })
+    for (const [lang, sole, expected] of NOTE) {
+      it(`${lang}: начислено 350 000 ₸`, async () => {
+        await mount(ZarplataTool, { lang }, '/tools/zarplata?year=2026')
+        await type('zp-amount', '350000')
+        expect(note()).toBeNull() // ТОО: СН 6% от года не зависит
+        await regime(sole)
+        // ОПВР 12 250 + СО 15 750 + ООСМС 10 500 + СН 4 325; с СН 4 693 на 368 ₸ больше
+        expect(text()).toContain('392 825 ₸')
+        expect(note()).toBe(expected)
+        // Для 2027 года норм следующего года нет, показывать нечего.
+        await pick(2027)
+        expect(text()).toContain('396 693 ₸')
+        expect(note()).toBeNull()
+      })
+    }
+  })
+
   it('смена года сама по себе не считается расчётом по своим цифрам', async () => {
     vi.useFakeTimers()
     await mount(NalogiTool)

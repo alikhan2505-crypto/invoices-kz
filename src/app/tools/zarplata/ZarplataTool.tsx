@@ -17,6 +17,7 @@ import {
   type PayrollWarningCode,
   type ReverseOptions,
 } from '@/lib/payroll'
+import { NORMS_YEARS } from '@/lib/kzNorms'
 import { formatTenge, toolLinkPath, toolsIndexPath, TOOL_CHROME, type ToolLang } from '@/lib/tools-i18n'
 import ToolLangSwitch from '@/lib/tools-i18n/ToolLangSwitch'
 import ToolCta from '@/lib/tools-i18n/ToolCta'
@@ -70,6 +71,10 @@ export default function ZarplataTool({ lang, year: pageYear, now }: { lang: Tool
   const CAP_7_MZP = N.cap7
   const SOCIAL_DEDUCTION = N.socialDeduction
   const SOURCE_LINKS = sourceLinksFor(year)
+  // СН ИП на общеустановленном порядке берётся по МРП на дату уплаты (НК ст. 557
+  // п. 3), а декабрьский платят в январе: нужен МРП следующего года, если он известен.
+  const nextYear = NORMS_YEARS.find(y => y === year + 1)
+  const snSoleNextYear = nextYear ? payrollNorms(nextYear).snSoleFixed : null
 
   const [mode, setMode] = useState<'gross' | 'net'>('gross')
   const [amount, setAmount] = useState('300000')
@@ -398,7 +403,14 @@ export default function ZarplataTool({ lang, year: pageYear, now }: { lang: Tool
           <div className="divide-y" style={{ borderColor: 'var(--nav-border)' }}>
             {row('opvr', t.opvr, r.opvr)}
             {row('so', t.so, r.so)}
-            {row('sn', r.snFixed ? t.snSole : r.input.employerRegime === 'simplified' ? t.snNone : t.sn, r.sn)}
+            <div>
+              {row('sn', r.snFixed ? t.snSole : r.input.employerRegime === 'simplified' ? t.snNone : t.sn, r.sn)}
+              {r.snFixed && nextYear && snSoleNextYear !== null && (
+                <p data-sn-next-year="" className="pb-2 text-[13px] leading-snug" style={{ color: 'var(--nav-text-secondary)' }}>
+                  {fill(t.snSoleNextYear, { year, next: nextYear, value: m(snSoleNextYear), cost: m(cost - r.sn + snSoleNextYear) })}
+                </p>
+              )}
+            </div>
             {row('oosms', t.oosms, r.oosms)}
           </div>
         </div>
