@@ -7,10 +7,10 @@ import type { ToolLang } from '@/lib/tools-i18n'
 // январе и феврале 2027 ещё считают период 2026 года. Годы и числа берутся из
 // kzNorms, здесь их нет.
 
-/** kk: вычитка носителем ждёт основателя. */
+/** kk вычитан основателем 30.12.2026. */
 const TEXT: Record<ToolLang, { label: string; hint: (previous: NormsYear) => string }> = {
   ru: { label: 'Год расчёта', hint: y => `Считаете за ${y} год? Выберите ${y}, даже если платите в ${y + 1}` },
-  kk: { label: 'Есеп жылы', hint: y => `${y} жылға есептейсіз бе? ${y + 1} жылы төлесеңіз де, ${y} жылды таңдаңыз` },
+  kk: { label: 'Есептеу жылы', hint: y => `${y} жылға есептеп жатырсыз ба? ${y + 1} жылы төлесеңіз де, ${y} жылды таңдаңыз.` },
   en: { label: 'Tax year', hint: y => `Calculating for ${y}? Choose ${y}, even if you pay in ${y + 1}` },
 }
 
