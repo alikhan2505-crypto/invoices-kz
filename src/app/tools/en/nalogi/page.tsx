@@ -21,14 +21,15 @@ export function generateMetadata(): Metadata {
 }
 
 export default function Page() {
-  const year = normsYearAt(new Date())
+  const now = new Date()
+  const year = normsYearAt(now)
   const t = nalogiDictFor(year)[LANG]
   return (
     <>
       <ToolJsonLd slug="nalogi" lang={LANG} name={t.h1} description={t.seo.description} />
       {/* Строка из своего словаря, '<' уже экранирован в nalogiFaqJsonLd. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: nalogiFaqJsonLd(LANG, year) }} />
-      <NalogiTool lang={LANG} year={year} />
+      <NalogiTool lang={LANG} year={year} now={now.getTime()} />
     </>
   )
 }

@@ -25,13 +25,14 @@ export function generateMetadata(): Metadata {
 }
 
 export default function Page() {
-  const year = normsYearAt(new Date())
+  const now = new Date()
+  const year = normsYearAt(now)
   const t = zarplataDictFor(year)[LANG]
   return (
     <>
       <ToolJsonLd slug="zarplata" lang={LANG} name={t.h1} description={t.seo.description} />
       <ToolFaqJsonLd slug="zarplata" lang={LANG} items={t.faq} />
-      <ZarplataTool lang={LANG} year={year} />
+      <ZarplataTool lang={LANG} year={year} now={now.getTime()} />
     </>
   )
 }

@@ -12,7 +12,7 @@ import { nalogiDictFor } from './dict'
 //   2026: ОПВ 8 500, ОПВР 2 975, СО 4 250, ВОСМС 5 950, взносы 21 675, итого 61 675;
 //   2027: ОПВ 11 000, ОПВР 4 950, СО 5 500, ВОСМС 7 700, взносы 29 150, итого 69 150.
 
-const html = (lang: 'ru' | 'kk' | 'en', year: NormsYear) => renderToStaticMarkup(createElement(NalogiTool, { lang, year }))
+const html = (lang: 'ru' | 'kk' | 'en', year: NormsYear) => renderToStaticMarkup(createElement(NalogiTool, { lang, year, now: Date.parse('2026-12-30T12:00:00+05:00') }))
 const plain = (markup: string) =>
   markup.replace(/<[^>]*>/g, ' ').replace(/&#x27;|&#39;/g, "'").replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ')
 const tenge = (n: number) => formatTenge(n).replace(/[\u00a0\u202f]/g, ' ')

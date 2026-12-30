@@ -11,7 +11,7 @@ import type { NormsYear } from '@/lib/kzNorms'
 // должны быть в HTML сразу, без браузера. Данные берутся из константной
 // таблицы SPEC (вектор V06), не из самой функции.
 
-const html = (lang: 'ru' | 'kk' | 'en', year: NormsYear = 2026) => renderToStaticMarkup(createElement(ZarplataTool, { lang, year }))
+const html = (lang: 'ru' | 'kk' | 'en', year: NormsYear = 2026) => renderToStaticMarkup(createElement(ZarplataTool, { lang, year, now: Date.parse('2026-12-30T12:00:00+05:00') }))
 const text = (markup: string) => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 
 describe('ZarplataTool server render', () => {

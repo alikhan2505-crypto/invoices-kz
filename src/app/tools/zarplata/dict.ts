@@ -156,6 +156,8 @@ export interface ZarplataDict {
   exSnSimple: string
   /** {value} */
   exSnSole: string
+  /** СН ИП за декабрь при уплате в январе следующего года (НК ст. 557 п. 3): {year} {next} {value} {cost} */
+  snSoleNextYear: string
   /** {base} {value} {cap} */
   exOosms: string
   /** {gross} {opv} {vosms} {ipn} {value} */
@@ -233,7 +235,7 @@ function buildFaq(lang: ToolLang, year: NormsYear): ToolFaqItem[] {
       },
       {
         q: `${Y} жылы жұмыс беруші жалақыдан бөлек не төлейді?`,
-        a: `Жалақыдан бөлек жұмыс беруші ЖМЗЖ ${rOpvr}%, әлеуметтік аударымдар ${rSo}%, МӘМС аударымдары ${rOosms}% және әлеуметтік салық төлейді. ЖШС мен АҚ үшін әлеуметтік салық ${rSn}% және ол енді әлеуметтік аударымдарға азаймайды; жалпыға бірдей белгіленген тәртіптегі ЖК әр қызметкер үшін жалақыға қарамастан тіркелген 1 АЕК (${mrp}) төлейді. Оңайлатылған декларациядағы жұмыс беруші әлеуметтік салық төлемейді. Бұл төлемдер қолға алатын жалақыны азайтпайды, бірақ қызметкердің құнын арттырады.`,
+        a: `Жалақыдан бөлек жұмыс беруші ЖМЗЖ ${rOpvr}%, әлеуметтік аударымдар ${rSo}%, МӘМС аударымдары ${rOosms}% және әлеуметтік салық төлейді. ЖШС мен АҚ үшін әлеуметтік салық ${rSn}% және ол енді әлеуметтік аударымдарға азаймайды; жалпыға бірдей белгіленген тәртіптегі ЖК әр қызметкер үшін жалақыға қарамастан тіркелген 1 АЕК (${Y} жылы ${mrp}, АЕК төлеу күніндегі мөлшерде алынады) төлейді. Оңайлатылған декларациядағы жұмыс беруші әлеуметтік салық төлемейді. Бұл төлемдер қолға алатын жалақыны азайтпайды, бірақ қызметкердің құнын арттырады.`,
       },
       {
         q: 'Қолға алатын қажетті сома үшін қанша есептеу керек?',
@@ -257,7 +259,7 @@ function buildFaq(lang: ToolLang, year: NormsYear): ToolFaqItem[] {
       },
       {
         q: `What does the employer pay on top of the salary in ${Y}?`,
-        a: `On top of the salary the employer pays employer pension contributions of ${rOpvr}%, social contributions of ${rSo}%, employer health insurance of ${rOosms}% and social tax. For an LLP or a JSC the social tax is ${rSn}% and it is no longer reduced by social contributions; a sole proprietor on the general regime pays a fixed 1 MRP (${mrp}) for each employee, regardless of the salary. An employer on the simplified declaration regime does not pay social tax. These amounts do not reduce take-home pay but raise the cost of the employee.`,
+        a: `On top of the salary the employer pays employer pension contributions of ${rOpvr}%, social contributions of ${rSo}%, employer health insurance of ${rOosms}% and social tax. For an LLP or a JSC the social tax is ${rSn}% and it is no longer reduced by social contributions; a sole proprietor on the general regime pays a fixed 1 MRP (${mrp} in ${Y}, the MRP is taken as of the payment date) for each employee, regardless of the salary. An employer on the simplified declaration regime does not pay social tax. These amounts do not reduce take-home pay but raise the cost of the employee.`,
       },
       {
         q: 'How do I find the gross salary needed for a given take-home amount?',
@@ -280,7 +282,7 @@ function buildFaq(lang: ToolLang, year: NormsYear): ToolFaqItem[] {
     },
     {
       q: `Что работодатель платит сверх зарплаты в ${Y} году?`,
-      a: `Сверх зарплаты работодатель платит ОПВР ${rOpvr}%, социальные отчисления ${rSo}%, ООСМС ${rOosms}% и социальный налог. Для ТОО и АО социальный налог ${rSn}% и он больше не уменьшается на социальные отчисления; ИП на общеустановленном порядке платит за каждого работника фиксированно 1 МРП (${mrp}), независимо от зарплаты. Работодатель на упрощённой декларации социальный налог не платит. Эти суммы не уменьшают зарплату на руки, но увеличивают стоимость работника.`,
+      a: `Сверх зарплаты работодатель платит ОПВР ${rOpvr}%, социальные отчисления ${rSo}%, ООСМС ${rOosms}% и социальный налог. Для ТОО и АО социальный налог ${rSn}% и он больше не уменьшается на социальные отчисления; ИП на общеустановленном порядке платит за каждого работника фиксированно 1 МРП (${mrp} в ${Y} году, МРП берётся на дату уплаты), независимо от зарплаты. Работодатель на упрощённой декларации социальный налог не платит. Эти суммы не уменьшают зарплату на руки, но увеличивают стоимость работника.`,
     },
     {
       q: 'Как узнать, сколько начислить, чтобы получать на руки нужную сумму?',
@@ -459,7 +461,9 @@ function buildZarplataDict(year: NormsYear): Record<ToolLang, ZarplataDict> {
       'Доход не выше 14 МРП ({floor}), поэтому объект принимается равным {floor}: {floor} × 6% = {value}. НК ст. 556 п. 3, ст. 558 п. 1 пп. 2.',
     exSnSimple: 'Не платится: работодатель на упрощённой декларации. НК ст. 555 п. 2.',
     exSnSole:
-      '1 МРП = {value}. ИП на общеустановленном порядке платит СН не 6%, а фиксированно 1 МРП за каждого работника, независимо от зарплаты; минимального объекта 14 МРП нет. НК ст. 556 п. 1 и п. 4, ст. 557 п. 3, ст. 558 п. 2.',
+      '1 МРП = {value}. ИП на общеустановленном порядке платит СН не 6%, а фиксированно 1 МРП за каждого работника (МРП берётся на дату уплаты), независимо от зарплаты; минимального объекта 14 МРП нет. НК ст. 556 п. 1 и п. 4, ст. 557 п. 3, ст. 558 п. 2.',
+    snSoleNextYear:
+      'Если заплатить СН за декабрь {year} года в январе {next} года, он равен {value} за работника: МРП берётся на дату уплаты (НК ст. 557 п. 3). Стоимость работника тогда {cost}.',
     exOosms: '{base} × 3% = {value}. Доход берётся не более чем в размере 40 МЗП ({cap}). Закон об ОСМС ст. 27 п. 1 и п. 2-2.',
     exNet: '{gross} - ОПВ {opv} - ВОСМС {vosms} - ИПН {ipn} = {value}.',
     exCost: '{gross} + ОПВР {opvr} + СО {so} + СН {sn} + ООСМС {oosms} = {value}.',
@@ -645,7 +649,9 @@ function buildZarplataDict(year: NormsYear): Record<ToolLang, ZarplataDict> {
       'Табыс 14 АЕК-тен ({floor}) аспайды, сондықтан объект {floor} деп алынады: {floor} × 6% = {value}. Салық кодексі 556-б. 3-т., 558-б. 1-т. 2) тармақшасы.',
     exSnSimple: 'Төленбейді: жұмыс беруші оңайлатылған декларацияда. Салық кодексі 555-б. 2-т.',
     exSnSole:
-      '1 АЕК = {value}. Жалпыға бірдей белгіленген тәртіптегі ЖК әлеуметтік салықты 6% емес, әр қызметкер үшін жалақыға қарамастан тіркелген 1 АЕК төлейді; 14 АЕК ең төменгі объектісі жоқ. Салық кодексі 556-б. 1 және 4-т., 557-б. 3-т., 558-б. 2-т.',
+      '1 АЕК = {value}. Жалпыға бірдей белгіленген тәртіптегі ЖК әлеуметтік салықты 6% емес, әр қызметкер үшін жалақыға қарамастан тіркелген 1 АЕК төлейді (АЕК төлеу күніндегі мөлшерде алынады); 14 АЕК ең төменгі объектісі жоқ. Салық кодексі 556-б. 1 және 4-т., 557-б. 3-т., 558-б. 2-т.',
+    snSoleNextYear:
+      '{year} жылғы желтоқсан үшін әлеуметтік салықты {next} жылғы қаңтарда төлесеңіз, ол әр қызметкер үшін {value} болады: АЕК төлеу күніндегі мөлшерде алынады (Салық кодексі 557-б. 3-т.). Сонда қызметкердің жұмыс берушіге құны {cost}.',
     exOosms: '{base} × 3% = {value}. Табыс 40 ЕТЖ-ден ({cap}) артық болмай алынады. МӘМС туралы Заң 27-б. 1-т. және 2-2-т.',
     exNet: '{gross} - МЗЖ {opv} - МӘМС {vosms} - ЖТС {ipn} = {value}.',
     exCost: '{gross} + ЖМЗЖ {opvr} + ӘА {so} + әлеуметтік салық {sn} + МӘМС аударымдары {oosms} = {value}.',
@@ -832,7 +838,9 @@ function buildZarplataDict(year: NormsYear): Record<ToolLang, ZarplataDict> {
       'Income is at most 14 MRP ({floor}), so the base is taken as {floor}: {floor} × 6% = {value}. Tax Code art. 556 para. 3, art. 558 para. 1 sub-para. 2.',
     exSnSimple: 'Not paid: the employer uses the simplified declaration regime. Tax Code art. 555 para. 2.',
     exSnSole:
-      '1 MRP = {value}. A sole proprietor on the general regime pays social tax not at 6% but a fixed 1 MRP for each employee, regardless of the salary; there is no minimum base of 14 MRP. Tax Code art. 556 para. 1 and 4, art. 557 para. 3, art. 558 para. 2.',
+      '1 MRP = {value}. A sole proprietor on the general regime pays social tax not at 6% but a fixed 1 MRP for each employee (the MRP is taken as of the payment date), regardless of the salary; there is no minimum base of 14 MRP. Tax Code art. 556 para. 1 and 4, art. 557 para. 3, art. 558 para. 2.',
+    snSoleNextYear:
+      'If you pay the social tax for December {year} in January {next}, it is {value} per employee: the MRP is taken as of the payment date (Tax Code art. 557 para. 3). The total cost of the employee is then {cost}.',
     exOosms: '{base} × 3% = {value}. Income is taken at no more than 40 minimum wages ({cap}). Health Insurance Law art. 27 para. 1 and 2-2.',
     exNet: '{gross} - OPV {opv} - VOSMS {vosms} - IPN {ipn} = {value}.',
     exCost: '{gross} + OPVR {opvr} + SO {so} + SN {sn} + OOSMS {oosms} = {value}.',

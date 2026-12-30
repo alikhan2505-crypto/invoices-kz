@@ -12,6 +12,7 @@ import ToolCta from '@/lib/tools-i18n/ToolCta'
 import { logToolEvent } from '@/lib/tools-i18n/toolEvents'
 import { useToolView } from '@/lib/tools-i18n/useToolEvents'
 import { nalogiDictFor, type RichLine } from './dict'
+import YearSwitch, { useCalcYear } from './YearSwitch'
 
 // Калькулятор налогов ИП на упрощёнке — 2026, один и тот же для
 // /tools/nalogi, /tools/kk/nalogi и /tools/en/nalogi: язык приходит пропсом
@@ -22,6 +23,7 @@ import { nalogiDictFor, type RichLine } from './dict'
 //
 // Год норм (задача № 34) тоже приходит пропсом: его считает серверная страница
 // по времени Алматы (normsYearAt), чтобы сервер и браузер показали одно и то же.
+// Это год по умолчанию: человек меняет его кнопками или адресом ?year= (YearSwitch).
 
 const digits = (s: string) => s.replace(/\D/g, '')
 // Разряды пробелами прямо в поле: «1 000 000» читается, «10000000» — нет.
@@ -33,7 +35,8 @@ function Rich({ line }: { line: RichLine }) {
   return <>{line.pre}<b>{line.b}</b>{line.post}</>
 }
 
-export default function NalogiTool({ lang, year }: { lang: ToolLang; year: NormsYear }) {
+export default function NalogiTool({ lang, year: pageYear, now }: { lang: ToolLang; year: NormsYear; now: number }) {
+  const [year, pickYear] = useCalcYear(pageYear)
   const t = nalogiDictFor(year)[lang]
   const chrome = TOOL_CHROME[lang]
   const MZP = normsFor(year).mzp
@@ -41,7 +44,9 @@ export default function NalogiTool({ lang, year }: { lang: ToolLang; year: Norms
   const SIMPLIFIED_LIMIT_YEAR = simplifiedIncomeLimit(year)
   const VAT_THRESHOLD_YEAR = vatRegistrationThreshold(year)
   const [income, setIncome] = useState('1000000')
-  const [base, setBase] = useState(String(MZP))
+  // null: базу не трогали, это 1 МЗП выбранного года. Введённое при смене года остаётся.
+  const [typedBase, setBase] = useState<string | null>(null)
+  const base = typedBase ?? String(MZP)
   const [before1975, setBefore1975] = useState(false)
   const [rate, setRate] = useState('4')
   const [touched, setTouched] = useState(false)
@@ -65,7 +70,8 @@ export default function NalogiTool({ lang, year }: { lang: ToolLang; year: Norms
     if (!touched || docSent.current) return
     const timer = setTimeout(() => { docSent.current = true; logToolEvent('doc', 'nalogi', { lang }) }, 1500)
     return () => clearTimeout(timer)
-  }, [touched, income, base, before1975, rate, lang])
+    // typedBase, а не base: смена года меняет базу по умолчанию, но это не ввод своих цифр.
+  }, [touched, income, typedBase, before1975, rate, lang])
 
   // Что расчёт на самом деле взял за базу взносов — чтобы цифра в итоге не
   // выглядела ошибкой, когда введённая база вышла за коридор МЗП.
@@ -160,6 +166,7 @@ export default function NalogiTool({ lang, year }: { lang: ToolLang; year: Norms
         </p>
 
         <div className="nav-glass rounded-2xl p-5 mb-4">
+          <YearSwitch lang={lang} year={year} now={now} onPick={pickYear} />
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="nalogi-income" className={label} style={labelStyle}>{t.incomeLabel}</label>
