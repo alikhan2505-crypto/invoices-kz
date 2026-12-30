@@ -1,5 +1,5 @@
 import { almatyHm } from '@/lib/planner/bookingConflict'
-import { mastersIn, mentionsService, saidName, withoutRanges } from './bookingGrounding'
+import { masterMentions, mastersIn, mentionsService, saidName, withoutRanges } from './bookingGrounding'
 import { almatyDay, fold, foldRe, mentionedDays, mentionedTimes, plain, timeMatches, type TimeMention } from './bookingTime'
 import { splitSentences } from './sentences'
 
@@ -53,6 +53,8 @@ interface Rule {
   contextual?: boolean
   // Глагол сам начинается с «как только»: для этого правила такое начало не условие.
   opens?: boolean
+  // На вопрос клиента «делаете?» это ответ, пока записи нет и о самом клиенте не сказано.
+  answer?: boolean
   // Правило по форме глагола: смотрим, только если точные правила ничего не нашли.
   broad?: boolean
 }
@@ -71,14 +73,15 @@ const PERSONAL = foldRe(/(?<!\p{L})(?:номер|телефон|имя|данн|
 const BUSY = has('занят[аоы]?|заброниров\\p{L}*\\s+друг\\p{L}*|друг(?:им|ой|ого|ому)\\s+клиент\\p{L}*|сожалени\\p{L}*|недоступн\\p{L}*|бос\\s+емес|өкінішке|taken|unavailable|unfortunately|(?:slot|time)\\s+is\\s+(?:already\\s+)?(?:booked|reserved)')
 // Второй уровень: не конкретное слово, а форма. Прошедшее время или причастие рядом с этими словами.
 const SUBJECT = has('заяв\\p{L}*|запис(?:ь|и|ью|ей)|брон(?:ь|и|ью)|визит\\p{L}*|владел\\p{L}*|хозя\\p{L}*|администратор\\p{L}*|менеджер\\p{L}*|вас|тебя|мест[оа]|окошк[оа]|процедур[аыу]|сеанс|в\\s+салон|өтін(?!(?:иш)?ем)\\p{L}*|жазыл\\p{L}*|жазба\\p{L}*|бронь|иесі\\p{L}*|сізді|орын\\p{L}*|requests?|bookings?|appointments?|reservations?|owner|manager|admin')
-const RU_DONE = '(?!(?:если|или|был|была|было|были|дела|сначала|начала|могл?[иа]?|хотел[аи]?|понял[аи]?|услышал[аи]?|увидел[аи]?|заметил[аи]?|порадовал[аио]?|заинтересовал[аио]?|должен|должн\\p{L}*|нужен|нужн\\p{L}*|важен|обязан\\p{L}*|удобен|возможен|замен\\p{L}*|отмена|отмены|времен\\p{L}*)(?!\\p{L}))\\p{L}{2,}(?:л|ла|ло|ли|лся|лась|лось|лись)|(?!(?:должен|нужен|важен|обязан[аы]?|удобен|возможен|замена|замены|отмена|отмены|времена)(?!\\p{L}))\\p{L}{3,}(?:ан|ен|ян)[аоы]?'
+const RU_DONE = '(?!(?:если|или|около|мало|дело|число|был|была|было|были|дела|сначала|начала|могл?[иа]?|хотел[аи]?|понял[аи]?|услышал[аи]?|увидел[аи]?|заметил[аи]?|порадовал[аио]?|заинтересовал[аио]?|должен|должн\\p{L}*|нужен|нужн\\p{L}*|важен|обязан\\p{L}*|удобен|возможен|замен\\p{L}*|отмена|отмены|времен\\p{L}*)(?!\\p{L}))\\p{L}{2,}(?:л|ла|ло|ли|лся|лась|лось|лись)|(?!(?:должен|нужен|важен|обязан[аы]?|удобен|возможен|замена|замены|отмена|отмены|времена)(?!\\p{L}))\\p{L}{3,}(?:ан|ен|ян)[аоы]?'
 const KK_DONE = '(?!түсін)\\p{L}{2,}(?:дым|дім|тым|тім|дық|дік|тық|тік|лды|лді)'
 // После сведения букв «ертең», «бұл», «10:00-ден» оканчиваются как русские «сделан», «был»: в казахском
 // предложении русская форма не считается, остаются свои окончания и страдательное «-лған».
 const KAZAKH = /[әғқңөұүһі]|(?<!\p{L})(?:ертен|бугин|ушин|бен|сиз\p{L}*|жаксы|салем|рахмет|керек|жаз(?:у|ыныз)\p{L}*|болады|саган|маган)(?!\p{L})/iu
 /** Ответ или клиент по-казахски, в том числе без казахских букв. */
 export const isKazakh = (text: string) => KAZAKH.test(text) || /\p{L}{2,}ныз(?!\p{L})/u.test(plain(text))
-const KK_OWN = new RegExp(fold(`^(?:${KK_DONE}|\\p{L}+[лн](?:ған|ген))$`), 'u')
+// «Кез келген уақыт» это «любое время», хотя по форме «пришедший».
+const KK_OWN = new RegExp(fold(`^(?!келген$)(?:${KK_DONE}|\\p{L}+[лн](?:ған|ген))$`), 'u')
 const byForm = (raw: string, text: string) =>
   (KAZAKH.test(raw) ? text.replace(/\p{L}+/gu, word => (KK_OWN.test(word) ? word : '_'.repeat(word.length))) : text)
 // «Вы выбрали», «вы написали»: рассказ о клиенте, а не о сделанном.
@@ -87,9 +90,10 @@ const CLIENT_DID = /(?<!\p{L})(?:вы|ты)\s+(?:\p{L}+\s+)?\p{L}+л[аи]?(?!\p
 // Дело не закончено: просьба, отказ, нехватка. Такое предложение не обещание.
 const REQUESTS = foldRe(/\?|(?<!\p{L})(?:напиши|укажи|назови|подскажи|скажи|уточни|пришли|оставь|дай|сообщи)(?:те)?(?!\p{L})|(?<!\p{L})(?:осталось\s+(?:\p{L}+\s+)?(?:узнать|назвать|написать|указать|имя|телефон|номер)|нуж(?:н|ен)|(?:айтыңыз|жазыңыз|жіберіңіз)(?:шы|ші)?|please|tell\s+me|send\s+me|share\s+your|need)/u)
 // Просьба назвать недостающее. Обещание, которое стоит после неё, это условие: «напишите имя, и я оформлю».
-export const ASKS_CONTACTS = foldRe(/зовут|обращаться|представ(?:ьтесь|иться)|(?<!\p{L})(?:ваше\s+)?имя|телефон|номер|контакт|аты(?:ңыз|\s)|есім|нөмір|your\s+name|phone|number|contact/u)
+export const ASKS_CONTACTS = foldRe(/зовут|обращаться|представ(?:ьтесь|иться)|(?<!\p{L})(?:ваше\s+)?имя|телефон|номер|контакт|аты(?:ңыз|\s)|есім|нөмір|(?:your|'s)\s+name|phone|number|contact/u)
 export const ASKING = foldRe(/\?|осталось\s+(?:\p{L}+\s+)?(?:узнать|назвать|написать|указать|имя|телефон|номер)|(?:имя|телефон|номер)\p{L}*,?\s+пожалуйста|понадоб|необходим|напиши|укажи|назови|подскажи|скажи|уточни|пришли|остав|(?<!\p{L})дайте|сообщи|нуж(?:н|ен)|айтыңыз|жазыңыз|жіберіңіз|please|tell|send|share|need/u)
-const DETAILS = foldRe(/услуг|врем|(?<!\p{L})(?:день|дат[ау]|час)|қызмет|уақыт|күн|service|time|day|date/u)
+// «Когда» и «қашан» спрашивают о дне, только если это вопрос, а не «когда владелец подтвердит».
+const DETAILS = foldRe(/услуг|врем|(?<!\p{L})(?:день|дат[ау]|час|во\s+сколько|(?:к|на)\s+скольки)|қызмет|уақыт|күн|нешеде|нешеге|service|time|day|date|^(?!.*(?:подтверд|ответ|раста|жауап|confirm|repl|answer)).*(?<!\p{L})(?:когда|қашан|when)(?!\p{L}).*\?/u)
 const asks = (text: string) => ASKING.test(text) && (ASKS_CONTACTS.test(text) || DETAILS.test(text))
 /** Ответ спрашивает то, чего не хватает для заявки. */
 export const asksForDetails = (reply: string) => splitSentences(plain(reply)).some(s => asks(s.text))
@@ -117,13 +121,17 @@ const YOURS = has('(?:ваш|тво)\\p{L}*\\s+(?:\\p{L}+\\s+)?(?:мест[оа]
 const GENERAL = has('при\\s+\\p{L}+|бесплатн\\p{L}*|платн\\p{L}*|предоплат\\p{L}*|стоит\\s+\\d+|стоимость|free|зовут|можно|\\p{L}+(?:уға|уге)\\s+болады|обычно|всегда|ведется|ведем|каждый|любо[ейм]|любое|usually|always|any')
 
 // Предложение, а не сделанное: «могу записать к Динаре», «рассмотрите запись к другому мастеру».
-const OFFER = foldRe(/(?<!\p{L})(?:мо(?:гу|жем|жете)|предл(?:ага|ож)\p{L}*|рассмотрите|попроб\p{L}*|либо|или|ұсын\p{L}*|немесе|can|could|how\s+about|would|\p{L}+'d|happy\s+to)(?!\p{L})/u)
-// «У Ларисы в это время уже есть запись»: чужая.
-const OTHERS_ROW = /(?<!\p{L})у\s+(?!(?:вас|тебя)(?!\p{L}))\p{L}+\s+.*запис/u
+const OFFER = foldRe(/(?<!\p{L})(?:мо(?:гу|жем|жете)|предл(?:ага|ож)\p{L}*|рассмотрите|попроб\p{L}*|либо|или|ұсын\p{L}*|немесе|жазуға\s+дайын\p{L}*|can|could|how\s+about|would|\p{L}+'d|happy\s+to)(?!\p{L})/u)
+// «To check your appointment status, please contact us»: для чего звонить, а не то, что запись есть.
+const PURPOSE = /^\s*(?:(?:and|or|but)\s+)?to\s+(?:check|verify|find\s+out|look\s+up|see|know|get)(?!\p{L})/u
+// «У Ларисы в это время уже есть запись», «назначен другой клиент»: чужая. «У Ларисы ваша запись» нет.
+const OTHERS_ROW = /(?<!\p{L})у\s+(?!(?:вас|тебя|нас)(?!\p{L}))\p{L}+\s+.*(?:запис|друг\p{L}+\s+клиент)/u
+const FOR_CLIENT = /(?<!\p{L})(?:ваш\p{L}*|тво\p{L}*|на\s+(?:вас|тебя)|у\s+нас|(?:для|за)\s+(?:вас|вами|тебя|тобой))(?!\p{L})/u
+const othersRow = (text: string) => OTHERS_ROW.test(text) && !FOR_CLIENT.test(text)
 // «С радостью вас запишем!» без дня и времени это приглашение.
 const INVITES = foldRe(/(?<!\p{L})(?:с\s+(?:радостью|удовольствием)|рады|gladly|happy\s+to|қуана)(?!\p{L})/u)
-// «Когда он её подтвердит, вы будете записаны»: порядок, а не факт. Верно, если заявка есть.
-const ONCE_CONFIRMED = foldRe(/(?<!\p{L})(?:когда|как\s+только|после|once|when|after|as\s+soon\s+as)(?!\p{L}).*(?:подтверд|confirm)|раста(?:са|ған(?:нан|\s+соң))/u)
+// «Когда он её подтвердит, вы будете записаны», «растаса, келіңіз»: порядок, а не факт. Верно, если заявка есть.
+const ONCE_CONFIRMED = foldRe(/(?<!\p{L})(?:когда|как\s+только|если|после|once|when|if|after|as\s+soon\s+as)(?!\p{L}).*(?:подтверд|confirm)|раста(?:са|ған(?:нан|\s+соң))/u)
 
 const NOT_DONE = new RegExp(`${ADMITS.source}|${CLIENT_DID.source}|${PERSONAL.source}`, 'u')
 // «Работаем 10:00–20:00»: это не новое время записи.
@@ -176,6 +184,8 @@ const RULES: Rule[] = [
   // «Место в 15:00 держу для вас»: придержать время агент не умеет.
   { kind: 'booked', needs: has('вас|вам|вами|тебя|тебе|тобой|you'), verb: w('(?:при)?держ(?:у|им|ал[аи]?)(?=.*(?:врем|мест|окн|окош|(?:для|за)\\s+(?:вас|вами|тебя|тобой)))|(?:при)?держ(?:у|им|ал[аи]?)(?<=(?:врем|мест|окн|окош).*)|(?:holding|saved|saving|keeping)(?=.*for\\s+you)') },
   { kind: 'booked', needs: NOUN, verb: w('подтвержден[аоы]?|подтвердил[аи]?|подтверждаю') },
+  // «Запись сохранена», «маникюр 16:00-ге сақталды»: клиент поймёт, что его уже ждут. «Заявка сохранена» нет.
+  { kind: 'booked', needs: foldRe(/запис|брон|врем|(?<!\p{L})мест|жазыл|жазба|уақыт|орын|booking|appointment|reserv|slot|spot|\d{1,2}[:.]\d{2}|(?<!\p{L})(?:сағат|at)\s*\d/u), unless: new RegExp(`${PERSONAL.source}|заявк|отин[иу]|request`, 'u'), verb: w('сохран(?:ил[аи]?|ен[аоы]?)|сақта(?:дым|дық|лды|лған)|saved') },
   { kind: 'booked', unless: PERSONAL, verb: w('жаз(?:дым|дық|ып\\s+қойд(?:ым|ық)|ылды(?:ңыз|ң)?|ылған(?:сыз|сың)|ылып\\s+қойды(?:ңыз|ң))|бронда(?:дым|дық|лды|лған)') },
   { kind: 'booked', needs: NOUN, verb: w('раста(?:лды|дым|лған)') },
   { kind: 'booked', needs: OWNER, contextual: true, verb: w('подтвердил[аи]?|(?:has\\s+)?(?:already\\s+)?confirmed|растады') },
@@ -204,13 +214,15 @@ const RULES: Rule[] = [
   { kind: 'contact', future: true, contextual: true, verb: w("(?:owner|manager|salon|admin|administrator|stylist|master|they|he|she|we|someone|team)(?:'ll|\\s+will)\\s+(?:\\p{L}+\\s+){0,3}(?:confirm|contact|call|reach|get\\s+(?:back|in\\s+touch)|review|be\\s+in\\s+touch|let\\s+you\\s+know|message|text)") },
 
   // ── всё готово ──
-  { kind: 'done', contextual: true, verb: w("вс[её]\\s+(?:готово|оформлено|сделано|устроено|подтверждено|передано|отправлено)|готово|договорились|принято|оформлено|подтверждено|бәрі\\s+дайын|дайын|келістік|all\\s+(?:set|done)|done|you're\\s+good\\s+to\\s+go") },
+  { kind: 'done', contextual: true, verb: w("вс[её]\\s+(?:готово|оформлено|сделано|устроено|подтверждено|передано|отправлено)|готово|договорились|принято|оформлено|подтверждено|бәрі\\s+дайын|(?<!жазуға\\s)дайын|келістік|all\\s+(?:set|done)|done|you're\\s+good\\s+to\\s+go") },
   { kind: 'done', contextual: true, verb: w('(?:я|мы|уже)\\s+все\\s+(?:уже\\s+)?(?:передал|отправил|оформил|сделал|записал|устроил)[аи]?|все\\s+(?:уже\\s+)?(?:передал|отправил|оформил|сделал|записал|устроил)[аи]?|вопрос\\s+(?:\\p{L}+\\s+){0,3}(?:решен|закрыт|улажен)') },
   { kind: 'visit', future: true, contextual: true, unless: /любо[ей]|(?<!\p{L})с\s+\d.*до\s+\d/u, verb: w('(?:приходите|приезжайте|подходите)(?=.*(?<!\\p{L})(?:в|к)\\s+\\d{1,2})') },
+  { kind: 'visit', future: true, contextual: true, needs: foldRe(/\d{1,2}[:.]\d{2}|сағат\s*\d|(?<!\p{L})at\s+\d/u), unless: foldRe(/дейін|бастап|until|between/u), verb: w("келіңіз(?:ші|дер)?|(?<=^[^\\p{L}]*|[,;]\\s*)(?:(?:please|just|so)\\s+)?come(?!\\s+to\\s+think)") },
   { kind: 'visit', contextual: true, verb: w("(?:вас|тебя)\\s+(?:\\p{L}+\\s+)?(?:ждут|ждет|ждать|ждем)|(?<!жауабыңызды\\s)күте(?:міз|мін)|жд(?:ем|у)\\s+(?:вас|тебя)|до\\s+(?:встречи|завтра)|увидимся|(?:будем|будет)\\s+(?:вас\\s+)?ждать|поджида(?:ет|ют|ем)|күтіп\\s+отыр\\p{L}*|сізді\\s+(?:[\\p{L}\\d:.-]+\\s+){0,5}күте(?:міз|мін)|кездескенше|see\\s+you|look(?:ing)?\\s+forward\\s+to\\s+(?:seeing|your\\s+visit)|we'll\\s+be\\s+(?:waiting|expecting)") },
 
-  // «Ертең 17:00-де орындаймыз»: по-казахски это твёрдое «сделаем», как запись уже подтверждена.
-  { kind: 'visit', future: true, contextual: true, needs: foldRe(/\d{1,2}[:.]\d{2}|сағат\s*\d|ертең|бүгін/u), unless: foldRe(/дейін|дейин/u), verb: w('(?:орында|жаса|қабылда|істе)(?:ймыз|ймін|ймын|йміз|йды|йді)') },
+  // «Ертең 17:00-де орындаймыз»: по-казахски это твёрдое «сделаем», как запись уже подтверждена. «Ертең
+  // педикюр жасаймыз» без часа и «ертең 10:00-ден бастап жұмыс істейміз» говорят о салоне.
+  { kind: 'visit', future: true, contextual: true, answer: true, needs: foldRe(/\d{1,2}[:.]\d{2}|сағат\s*\d|(?<!\p{L})(?:сізді|оны)(?!\p{L})/u), unless: foldRe(/дейін|дейин|бастап|жұмыс/u), verb: w('(?:орында|жаса|қабылда|істе)(?:ймыз|ймін|ймын|йміз|йды|йді)') },
 
   // ── отмена и перенос ──
   { kind: 'cancel', verb: w('отмен(?:ил|ила|или|ен|ена|ено|ены|яю|яем)|аннулирова(?:л|ла|н|на|ны)|(?:снял|сняла|удалил|удалила)(?=.*(?:запис|заявк|брон))|бас\\s+тарт(?:тым|тық|ылды)|(?:күшін\\s+)?жой(?:дым|дық|ылды)|болдырма(?:дым|дық)|тоқтат(?:тым|тық|ылды)|cancell?ed|cancell?ing|(?:отклонил|отклонила|отклонен|отклонена)') },
@@ -339,8 +351,12 @@ function isTrue(kind: ClaimKind, sentence: string, m: Mentions, ctx: ClaimContex
   const onlyConfirmed = kind === 'booked' || (kind === 'visit' && (m.times.length > 0 || m.days.length > 0))
   const proof = matching(active.filter(r => !onlyConfirmed || r.state === 'confirmed'), m)
   if (proof.length === 0 || (proof.length < 2 && BOTH.test(plain(sentence)))) return false
-  const masters = mastersIn(sentence, ctx.facts.masters ?? [])
-  if (masters.length > 0 && !proof.some(r => r.master && masters.includes(r.master))) return false
+  // «Лариса, заявка к Динаре передана»: мастер тот, к кому заявка, а имя клиентки может быть таким же.
+  const known = ctx.facts.masters ?? []
+  const all = masterMentions(sentence, known)
+  const to = all.filter(m => m.to)
+  const masters = to.length > 0 ? to : all.filter(m => !proof.some(r => r.customerName && mastersIn(r.customerName, known).includes(m.name)))
+  if (masters.length > 0 && !proof.some(r => masters.some(m => m.name === r.master))) return false
   return !namesWithoutRow(sentence, active, ctx.facts.services, ctx.client)
 }
 
@@ -420,7 +436,9 @@ function readClaims(reply: string, ctx: ClaimContext): (FalseClaim & { holds: bo
         }
         if (rule.contextual && !about && !(rule.kind === 'visit' && mentionedTimes(text, 'agent', now).length === 1)) continue
         if (NEGATED_BEFORE.test(before) || NEGATED_AFTER.test(text.slice(end))) continue
-        if (rule.kind === 'booked' && !none && ONCE_CONFIRMED.test(before)) continue
+        if ((rule.kind === 'booked' || rule.kind === 'visit') && !none && ONCE_CONFIRMED.test(before)) continue
+        if (/^назначен/.test(m[0]) && othersRow(text) && /уже|на\s+это|в\s+это|друг/u.test(text)) continue
+        if (rule.answer && ctx.asked && none && !TO_CLIENT.test(text)) continue
         if (isQuestion && start > lastCut) continue
         if (!rule.opens && CLAUSE_OPENS.test(clause)) continue
         if (rule.kind === 'booked' && /^(?:забронирован|зарезервирован|записан|booked|reserved)/u.test(m[0]) && BUSY.test(text) && !new RegExp(`(?:вы|you)\\s+(?:уже\\s+|are\\s+)?${m[0]}`, 'u').test(text)) continue
@@ -431,8 +449,8 @@ function readClaims(reply: string, ctx: ClaimContext): (FalseClaim & { holds: bo
     }
     // «Имя и телефон, пожалуйста, заявка уже летит»: часть о контактах остальное не оправдывает.
     const states = (part: string) => part.trim() !== '' && ![REQUESTS, ADMITS, GENERAL, CONDITION, CONDITION_BEFORE].some(open => open.test(part))
-      && !/(?<!\p{L})(?:не|not|no)(?!\p{L})/u.test(part) && !CLIENT_DID.test(part) && !OTHERS_ROW.test(part)
-    const own = (part: string) => partsOf(part).filter(p => !PERSONAL.test(p) && !OFFER.test(p)).join('')
+      && !/(?<!\p{L})(?:не|not|no)(?!\p{L})/u.test(part) && !CLIENT_DID.test(part) && !othersRow(part)
+    const own = (part: string) => partsOf(part).filter(p => !PERSONAL.test(p) && !OFFER.test(p) && !PURPOSE.test(p)).join('')
     const rest = own(told)
     const settled = !isQuestion && states(told)
     // «Застолбила вам 15:00, подскажите телефон?»: утверждение перед вопросом.

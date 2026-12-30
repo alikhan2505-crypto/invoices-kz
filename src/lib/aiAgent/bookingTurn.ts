@@ -1,9 +1,9 @@
 import { activeRows, ASKING, ASKS_CONTACTS, matching, type BookingFact, type BookingFacts, type Mentions } from './bookingClaims'
 import {
-  agreedDays, agreedTimes, asksBack, BOOK_VERB, booksPerson, clientTexts, currentText, INFO, lastSaidPhone, mentionsService, refuses, type BookingField, type DialogWords,
+  agreedDays, agreedTimes, asksBack, BOOK_VERB, booksPerson, booksSelf, clientTexts, currentText, INFO, lastSaidPhone, mastersIn, mentionsService, refuses, slotNamed, type BookingField, type DialogWords,
 } from './bookingGrounding'
 import { leftover, type Leftover } from './bookingLeftover'
-import { foldRe, mentionedDays, mentionedTimes, phonesIn, plain } from './bookingTime'
+import { almatyDay, foldRe, hintsMoreDays, mentionedDays, mentionedTimes, phonesIn, plain } from './bookingTime'
 import { splitSentences } from './sentences'
 
 // Что клиент делает этим сообщением: записывается, просит ещё одну запись, меняет прежнюю, отказывается
@@ -14,11 +14,12 @@ const BOOKING_WORDS = foldRe(/запис|запиш|заявк|брон|жазы
 const ASKS_NAME = foldRe(/зовут|(?<!\p{L})имя|(?<!\p{L})аты(?:ңыз|\s)|есім|name/u)
 const ASKS_OWN = foldRe(/запис(?:ан|али)|(?<!\p{L})мо\p{L}{1,3}\s+(?:запис|заявк|брон)|(?:запис|заявк|брон)\p{L}*\s+(?:прин|оформ|созда|подтв|есть)|my\s+(?:booking|request|appointment|reservation)|am\s+i\s+(?:booked|scheduled)|жазылдым|жазылуым|өтінімім/u)
 const WANTS = foldRe(/(?<!\p{L})(?:хочу|хотел\p{L}*|можно|можете|сможете|давайте|нужн\p{L}*|бола\s+ма|керек|want|like|could|can)(?!\p{L})/u)
+const DESIRES = foldRe(/(?<!\p{L})(?:хочу|хотел\p{L}*|нужн\p{L}*|керек|want|like)(?!\p{L})/u)
 const ASKS_SLOT = foldRe(/^[^\p{L}]*(?:а\s+)?(?:есть|свободн\p{L}*)(?!\p{L})/u)
 const CONSENT = foldRe(/^[^\p{L}\d]*(?:да|ага|угу|ок|окей|okay|хорошо|конечно|верно|подходит|подойдет|устраивает|согласн\p{L}*|давайте|можно|именно|иә|ия|жарайды|болады|мақұл|дұрыс|yes|yeah|yep|sure|ok|correct|right)(?!\p{L})|(?:этот|тот|осы|same)\s+(?:же|нөмір|number)/u)
 const SAME_SLOT = foldRe(/(?:то|это|туда)\s+же|(?<!\p{L})(?:тоже|вместе|бірге)(?!\p{L})|сол\s+уақыт|same\s+(?:time|day)/u)
 const ANOTHER = foldRe(/(?<!\p{L})(?:еще|также|тоже|втор\p{L}*|друг(?:ая|ую|ой)|тағы|another|also|second)(?!\p{L})/u)
-const NAMED_PERSON = /(?:[Зз]апиш\p{L}*|[Bb]ook)\s+(?:(?:еще|ещё|также|и|мою|моего|my)\s+)*(\p{Lu}\p{Ll}+)/u
+const NAMED_PERSON = /(?:[Зз]апиш\p{L}*|[Bb]ook)\s+(?:(?:еще|ещё|также|и|мою|моего|my)\s+)*(\p{Lu}\p{Ll}+)|(?<!\p{L})[Ии]\s+(\p{Lu}\p{Ll}+[уюая])\s+(?:на|в|к|завтра|послезавтра|сегодня)(?!\p{L})/u
 // ── просьба перенести или отменить ──
 // «Не смогу так оплатить», «цвет потом можно поменять?», «отмена бесплатная?» это вопросы о другом: ответ
 // на них нельзя менять на «перенести не могу».
@@ -90,9 +91,11 @@ const readClient = (text: string, services: string[], at: number): Mentions => (
 })
 const isEmpty = (m: Mentions) => m.times.length + m.days.length + m.services.length === 0
 
-function otherPerson(text: string, rows: BookingFact[]): boolean {
+function otherPerson(text: string, rows: BookingFact[], masters: string[] = []): boolean {
   if (booksPerson(text)) return !rows.some(r => r.customerName && plain(text).includes(plain(r.customerName).slice(0, 4)))
-  const name = text.match(NAMED_PERSON)?.[1]
+  const named = text.match(NAMED_PERSON)
+  const name = named?.[1] ?? named?.[2]
+  if (named?.[2] && mastersIn(named[2], masters).length > 0) return false
   return !!name && !rows.some(r => r.customerName && plain(name).startsWith(plain(r.customerName).slice(0, 3)))
 }
 
@@ -114,7 +117,7 @@ function leftBefore(w: DialogWords, facts: BookingFacts, rows: BookingFact[], si
 
 // Просьба открыта, пока под неё нет строки, даже если с неё прошло несколько реплик («ещё дочку» ходом
 // раньше). Сообщения до создания последней заявки уже учтены ею. Без времени смотрим только новое.
-function findOpen(w: DialogWords, facts: BookingFacts, rows: BookingFact[], now: number): { open: OpenRequest | null; lines: DialogWords } {
+function findOpen(w: DialogWords, facts: BookingFacts, rows: BookingFact[], now: number, someoneElse: boolean): { open: OpenRequest | null; lines: DialogWords } {
   const since = Math.max(...rows.map(r => (r.createdAt ? new Date(r.createdAt).getTime() : Infinity)))
   const last = w.lines.length - 1
   const lines = w.lines.filter((l, i) => i === last || (l.at !== undefined && l.at > since))
@@ -126,7 +129,7 @@ function findOpen(w: DialogWords, facts: BookingFacts, rows: BookingFact[], now:
     if (otherTopic(l.text, facts.services, l.at ?? now)) continue
     const t = plain(l.text)
     const m = readClient(l.text, facts.services, l.at ?? now)
-    const another = (ANOTHER.test(t) || otherPerson(l.text, rows)) && (BOOKING_WORDS.test(t) || BOOK_VERB.test(t) || !isEmpty(m))
+    const another = (ANOTHER.test(t) || otherPerson(l.text, rows, facts.masters) || (someoneElse && l === w.lines[last])) && (BOOKING_WORDS.test(t) || BOOK_VERB.test(t) || !isEmpty(m))
     if (open?.left?.person && !open.left.name && givesName(l.text, ASKS_NAME.test(plain(asked)))) open = { ...open, left: { ...open.left, name: l.text } }
     if (!another) {
       if (isEmpty(m)) continue
@@ -148,7 +151,8 @@ function givesName(text: string, asked: boolean): boolean {
   return asked && words.length > 0 && words.length <= 3 && words.every(x => x.length > 1 && !NOT_NAME.test(x))
 }
 
-export function readTurn(w: DialogWords, facts: BookingFacts, now = Date.now()): Turn {
+/** someoneElse: в вызове инструмента названо имя другого человека («Дану на маникюр в 16:00»). */
+export function readTurn(w: DialogWords, facts: BookingFacts, now = Date.now(), someoneElse = false): Turn {
   const incoming = currentText(w)
   const t = plain(incoming)
   const phone = phonesIn(incoming).length > 0
@@ -166,21 +170,24 @@ export function readTurn(w: DialogWords, facts: BookingFacts, now = Date.now()):
   const about = [...recent, ...agentLines.slice(-2)].some(x => BOOKING_WORDS.test(plain(x)))
     || (heard.times.length > 0 && heard.days.length > 0) || ((when || recentPhone) && heard.services.length > 0) || (recentPhone && when)
 
-  const found = rows.length ? findOpen(w, facts, rows, now) : { open: null, lines: w }
+  const found = rows.length ? findOpen(w, facts, rows, now, someoneElse) : { open: null, lines: w }
   let open = found.open
   const newService = said.services.some(s => !rows.some(r => mentionsService(r.service, s)))
+  const asksChange = splitSentences(incoming).some(s => changes(s.text))
+  // «Хочу на маникюр 15 января в 14:00», а есть запись на завтра: названо всё и другой день.
+  const whole = DESIRES.test(t) && !asksChange && said.services.length > 0 && said.times.length > 0 && said.days.length > 0
+    && !rows.some(r => said.days.some(d => d.includes(almatyDay(new Date(r.startsAt).getTime()))))
   // «Запишите меня лучше на 17:00» это другое время, а не вторая запись.
-  const separate = !!open && (open.another || newService || (BOOK_VERB.test(t) && !INSTEAD.test(t)))
+  const separate = !!open && (open.another || newService || ((BOOK_VERB.test(t) || whole) && !INSTEAD.test(t)))
   const parts = splitSentences(incoming).flatMap(s => s.text.split(/(?<=[,;])/))
   const moves = rows.length > 0 && !!open && !separate && (said.times.length > 0 || said.days.length > 0) && (INSTEAD.test(t) || !back)
-  const asksChange = splitSentences(incoming).some(s => changes(s.text))
   const change = (asksChange && (rows.length > 0 ? !separate || MOVES.test(t) : MOVES.test(t) && BOOKING_WORDS.test(t) && !BOOK_VERB.test(t))) || moves
   const asksBesides = parts.some(p => asksBack(p) && !changes(p) && !BOOKING_WORDS.test(plain(p)) && readClient(p, [], now).times.length === 0)
   if (change && !separate) open = null
 
   // Для новой просьбы день и время прежней заявки не годятся.
   const scope = open ? found.lines : w
-  const slot = (agreedDays(scope, now).length > 0 && agreedTimes(scope).length > 0) || !!open?.slot || (!!open?.left && open.times.length > 0 && open.days.length > 0)
+  const slot = slotNamed(scope, now) || !!open?.slot || (!!open?.left && open.times.length > 0 && open.days.length > 0)
   const waiting = rows.length === 0 || !!open
   const asking = splitSentences(plain(lastToClient)).filter(s => ASKING.test(s.text)).map(s => s.text)
   const askedContacts = asking.some(s => ASKS_CONTACTS.test(s))
@@ -196,6 +203,15 @@ export function readTurn(w: DialogWords, facts: BookingFacts, now = Date.now()):
   const step = !refused && !change && !other && (contacts || ASKS_OWN.test(t) || agreed || (about && !asksOnly && (names || BOOK_VERB.test(t))))
   return { about, refuses: refused, asksInfo: INFO.test(t), asked: back || ASKS_SLOT.test(t), change, asksBesides, separate, own, open, slot, contacts, step }
 }
+
+const SEVERAL = foldRe(/(?<!\p{L})(?:двое|двоих|двоим|вдвоем|трое|троих|втроем|обе|обеих|оба|обоих|екеуі\p{L}*|both|две|два\s+раза)(?!\p{L})/u)
+/** В последних словах клиента ровно одна запись: ни «ещё», ни второго дня, времени, услуги или человека. */
+export const asksOnce = (w: DialogWords, services: string[], now = Date.now()): boolean =>
+  clientTexts(w).slice(-3).every(text => {
+    const m = readClient(text, services, now)
+    return m.days.length < 2 && m.times.length < 2 && m.services.length < 2 && !ANOTHER.test(plain(text)) && !SEVERAL.test(plain(text))
+      && !hintsMoreDays(text, now) && !(booksPerson(text) && booksSelf(text))
+  })
 
 /** Чего не хватает, если инструмент так и не был вызван. */
 export function missingFromDialog(w: DialogWords, open: OpenRequest | null, now = Date.now()): BookingField[] {

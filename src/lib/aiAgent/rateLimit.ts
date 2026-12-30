@@ -11,8 +11,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // chat silence every other customer the seller has.
 export const REPLIES_PER_CONVERSATION_PER_HOUR = 30
 
-// Counts what actually costs money -- outbound AI replies already stored
-// for this conversation in the last hour. Fails OPEN on a query error:
+// Counts outbound replies already stored for this conversation in the last
+// hour. Шаги сценария не считаются: они бесплатны, а клиент, походивший по
+// меню, иначе остался бы без ответа ИИ. Шаг узнаётся по непустому buttons
+// (insertFlowStepRow). Готовые ответы вместо ИИ считаются, как и раньше,
+// иначе на пустом кошельке их стало бы бесконечно. Fails OPEN on a query error:
 // the wallet balance is still a hard backstop underneath (the agent stops
 // entirely once it can't cover a reply), so a transient database hiccup
 // must not silence a real customer conversation.
@@ -26,6 +29,7 @@ export async function isConversationRateLimited(
     .select('id', { count: 'exact', head: true })
     .eq('conversation_id', conversationId)
     .eq('direction', 'outbound')
+    .is('buttons', null)
     .gte('created_at', since)
   if (error) {
     console.error('ai-agent rate limit: count failed for conversation', conversationId, ':', error.message)

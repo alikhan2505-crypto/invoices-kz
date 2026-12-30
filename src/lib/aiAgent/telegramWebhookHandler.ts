@@ -455,7 +455,7 @@ async function maybeExecuteInvoiceStep(
   // Как sendIntoConversation у остальных каналов: отправили и записали, чтобы модель знала, о чём спросили.
   const say = async (text: string) => {
     await sendTelegramBotMessage(conn.botToken, chatId, text)
-    await insertFlowStepRow(supabase, conversationId, { id: step.id, text, buttons: [] })
+    await insertFlowStepRow(supabase, conversationId, { id: step.id, text, buttons: [] }, [])
   }
   try {
     const { data: conv } = await supabase.from('ai_agent_conversations')
@@ -517,7 +517,7 @@ async function startTelegramFlow(
     await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
   }
 
-  if (stepDelivered) await insertFlowStepRow(supabase, conversationId, entryStep)
+  if (stepDelivered) await insertFlowStepRow(supabase, conversationId, entryStep, [])
   // Never issue an invoice whose introductory step text failed to reach
   // the customer -- a bare payment link with no context (finding M5).
   if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversationId, chatId, entryStep)
@@ -583,7 +583,7 @@ export async function handleTelegramStart(conn: TelegramTenantConnection, params
     await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
   }
 
-  if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, entryStep)
+  if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, entryStep, [])
   if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversation.id, params.chatId, entryStep)
 
   if (isTerminalStep(entryStep)) {
@@ -675,7 +675,7 @@ export async function handleTelegramFlowCallback(
       console.error('ai-agent telegram webhook: flow step send failed:', err.message)
       await markTelegramTokenExpiredIfUnauthorized(conn.connectionId, err)
     }
-    if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, nextStepToSend)
+    if (stepDelivered) await insertFlowStepRow(supabase, conversation.id, nextStepToSend, [])
     if (stepDelivered) await maybeExecuteInvoiceStep(conn, conversation.id, params.chatId, nextStepToSend)
     if (isTerminalStep(nextStepToSend)) {
       await supabase.from('ai_agent_conversations').update({ active_flow_id: null, active_step_id: null }).eq('id', conversation.id)

@@ -59,6 +59,9 @@ describe('resolveAgainstList', () => {
     expect(resolveAgainstList('маникюр', ['Маникюр', 'Педикюр'])).toBe('Маникюр')
     expect(resolveAgainstList('  ПЕДИКЮР  ', ['Маникюр', 'Педикюр'])).toBe('Педикюр')
   })
+  it('знак дюйма и обычная кавычка это одно название', () => {
+    expect(resolveAgainstList('Пресс 24"', ['Пресс 24″'])).toBe('Пресс 24″')
+  })
   it('passes an unmatched name through unchanged rather than refusing it', () => {
     expect(resolveAgainstList('Массаж лица', ['Маникюр', 'Педикюр'])).toBe('Массаж лица')
   })

@@ -74,7 +74,7 @@ const WEEKDAYS: string[] = [
 ]
 const AFTER_TOMORROW = 'послезавтр[ао]|бүрсігүн\\p{L}*|арғы\\s+күн\\p{L}*|(?:the\\s+)?day\\s+after\\s+tomorrow'
 const TODAY = 'сегодня\\p{L}*|сейчас|бүгін\\p{L}*|қазір|today|tonight|now'
-const TOMORROW = 'завтр[ао]|завтрашн\\p{L}*|ертең\\p{L}*|tomm?orr?ow|tmrw|tmr'
+const TOMORROW = 'за[вф]тр[ао]|за[вф]трашн\\p{L}*|ертең\\p{L}*|tomm?orr?ow|tmrw|tmr'
 
 const MONTH_RES = MONTHS.map((m, i) => ({
   before: new RegExp(`(?<!\\d)(\\d{1,2})(?:-?(?:го|ого|ое|е|st|nd|rd|th|шы|ши|ыншы|инши))?[\\s-]*(?:of\\s+)?(?:${fold(m)}${MONTHS_SHORT[i] && `|${MONTHS_SHORT[i]}`})(?!\\p{L})`, 'gu'),
@@ -185,11 +185,43 @@ const NUMBER_WORD = `${ORDINAL.map(([s]) => s).join('|')}|двадц|тридц`
 const DAY_HINT = new RegExp(fold(`(?<!\\p{L})(?:числ|следующ|выходн|недел|через|праздник|канун|нов\\p{L}+\\s+год|апта|демалыс|күннен|next|weekend|after|new\\s+year|${NUMBER_WORD}|${MONTHS.join('|')})`), 'u')
 const TIME_HINT = new RegExp(fold(`(?<!\\p{L})(?:утр|обед|вечер|дн[её]м|час(?!т)|полов|после|около|ближе|перед|минут|түс|кеш|таң|morning|afternoon|evening|lunch|around|past|quarter|half|${NUMBER_WORD})`), 'u')
 export const hintsDay = (text: string) => DAY_HINT.test(plain(text))
+/** Кроме разобранных дней назван ещё какой-то: «завтра и в сочельник, числа двадцатого». */
+export const hintsMoreDays = (text: string, now = Date.now()) => DAY_HINT.test(parseDays(plain(withoutPhones(text)), now).rest)
 export const hintsTime = (text: string) => TIME_HINT.test(plain(text))
 
 // После числа: это не час («2 человека», «60 мин», «6 000 тенге»).
 const UNITS = 'мин|чел|тг|тенге|₸|руб|%|лет|год|раз|мес|недел|дн|день|day|min|people|person|адам|жас|рет|процед|услуг|штук|шт'
 const NOT_HOUR = `(?!\\s*(?:\\d|[:.]\\d|-[0-5][05](?!\\d)|${UNITS}))`
+
+// ── Число месяца без месяца ──
+
+// «Маникюр 31 в 12:00», «31» на вопрос о дне. Само по себе такое число дату не создаёт (в mentionedDays его
+// нет): им только подтверждается дата, которую назвала модель. Перед днём не бывает «в», «к», «до», «мне».
+const NOT_DAY_BEFORE = `в|к|ко|до|с|со|от|за|по|через|сағат|at|by|from|till|until|to|for|мне|ей|ему|им|их|нас|нам|вас|маған|дочк\\p{L}*|доч\\p{L}*|сын\\p{L}*|номер|дом|кв|квартир\\p{L}*|кабинет|размер|возраст|цен[аыу]|№|${MONTHS.join('|')}`
+const NOT_DAY_AFTER = `[.,:/-]?\\d|[.,:/-]\\s?\\d{2}(?!\\d)|₸|%|\\$|тыс|мың|час|сағат|ч(?!\\p{L})|м(?!\\p{L})|см|км|к(?!\\p{L}|\\s)|персон|гост|кісі|подруг|девоч|ребен|ребят|дет|рук|ног|пальц|этаж|подъезд|квартал|маникюр(?:а|ов)|педикюр(?:а|ов)|стрижк[иа]|стрижек|мест|окн|мастер|кун(?!\\p{L}*\\s*\\?)|${UNITS}|${MONTHS.join('|')}`
+const DAY_NUMBER = new RegExp(fold(`(?<![\\p{L}\\d:+/№#.-]|\\d[,\\s]|(?<!\\p{L})(?:${NOT_DAY_BEFORE})\\.?\\s)(0?[1-9]|[12]\\d|3[01])(?!\\d)(?:-?(?:іне|не|на|ға|ге|қа|ке|інші|ші|шы|да|де|та|те|st|nd|rd|th))?(?!\\p{L})(?!\\s*(?:${NOT_DAY_AFTER}))`), 'gu')
+const CLOCK = /(?<![\d.:])(?:[01]?\d|2[0-3])(?:\s*:\s*[0-5]\d|\.(?:00|30))(?!\d)/g
+const ASKS_DAY = foldRe(/(?<!\p{L})(?:день|дню|дат[ауеы]|числ[оау]|когда|күн\p{L}*|қашан|day|date|when)(?!\p{L})/u)
+/** Агент спросил о дне: «31» или «4» в ответ это день. */
+export const asksDay = (text: string) => plain(text).split(/(?<=[.!?\n])/).some(s => s.includes('?') && ASKS_DAY.test(s))
+
+/**
+ * Числа месяца в словах клиента: ближайшая такая дата и то же сообщение без этого числа (оно не может быть
+ * сразу днём и часом). До 23 это может быть и час, поэтому нужен вопрос о дне или другое, явное время.
+ */
+export function dayNumbers(text: string, asked: boolean, now = Date.now()): { date: string; rest: string }[] {
+  const body = plain(withoutPhones(text))
+  const found: { date: string; rest: string }[] = []
+  for (const m of body.replace(CLOCK, c => '§'.repeat(c.length)).matchAll(DAY_NUMBER)) {
+    const n = Number(m[1])
+    const rest = `${body.slice(0, m.index)} ${body.slice(m.index + m[0].length)}`
+    if (n <= 23 && (parseDays(body, now).days.length > 0 || !(asked || mentionedTimes(rest, 'agent', now).length > 0))) continue
+    const date = Array.from({ length: 62 }, (_, i) => almatyDay(now + i * DAY_MS)).find(d => Number(d.slice(8)) === n)
+    if (date) found.push({ date, rest })
+    if (found.length > 3) break
+  }
+  return found
+}
 
 const toHours = (h: number, half: string | undefined) =>
   !half ? null : new RegExp(`^${AM}$`).test(half) ? [h % 12] : [h % 12 + 12]

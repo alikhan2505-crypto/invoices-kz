@@ -81,7 +81,7 @@ vi.mock('@/lib/instagramProfile', () => ({ fetchInstagramUserHandle: async () =>
 import { handleWebsiteIncoming } from './websiteWebhookHandler'
 import { handleExternalApiIncoming } from './externalApiWebhookHandler'
 import { handleWhatsAppIncoming, handleWhatsAppFlowButtonClick } from './whatsappWebhookHandler'
-import { handleTenantIncoming } from './webhookHandler'
+import { handleInstagramFlowButtonClick, handleTenantIncoming } from './webhookHandler'
 import { handleTelegramFlowCallback, handleTelegramIncoming, handleTelegramStart } from './telegramWebhookHandler'
 import { UNSUPPORTED_MEDIA_REPLY_TEXT } from './mediaLimits'
 
@@ -226,6 +226,71 @@ describe.each(CHANNELS)('первое сообщение: %s', (channel, send) =
     expect(lastPrompt()).toContain(QUESTION)
   })
 
+  it('кошелёк пуст: на первый вопрос сценарий, а не отписка; дальше отписка, как и была', async () => {
+    h.budget = false
+    await send(QUESTION)
+    expect(greetings()).toBe(1)
+    expect(outbound().map((m: any) => m.text)).toEqual([GREETING])
+    await send(REPEAT)
+    expect(greetings()).toBe(1)
+    expect(outbound()[1].text).toBe('depleted')
+  })
+
+  it('кошелёк пуст, стартового сценария нет: отписка сразу', async () => {
+    h.budget = false
+    h.db.tables.ai_agent_flows = []
+    await send(QUESTION)
+    expect(outbound().map((m: any) => m.text)).toEqual(['depleted'])
+  })
+
+  it('обучение: на первый вопрос сценарий, черновик появляется на следующем сообщении и видит вопрос', async () => {
+    h.db.tables.ai_agents[0].status = 'training'
+    await send(QUESTION)
+    // Чат для сайта отвечает сам и в обучении (решение основателя 16.10.2026).
+    if (channel === 'website') {
+      expect(greetings()).toBe(0)
+      expect(outbound().map((m: any) => [m.text, m.status])).toEqual([['Ответ ИИ', 'sent']])
+      return
+    }
+    expect(greetings()).toBe(1)
+    expect(h.prompts).toHaveLength(0)
+    expect(h.notified).toEqual([])
+    h.clock = Date.now() - 5_000
+    h.db.tables.ai_agent_messages.forEach((m: any) => { m.created_at = new Date(h.clock++).toISOString() })
+    await send('Так сколько?')
+    expect(greetings()).toBe(1)
+    expect(outbound().map((m: any) => m.status)).toEqual(['sent', 'pending_review'])
+    expect(h.notified).toEqual(['Новый черновик ответа на проверке'])
+    expect(lastPrompt()).toContain(QUESTION)
+    expect(lastPrompt()).toContain(GREETING)
+    expect(h.debits).toHaveLength(0)
+  })
+
+  it('обучение без сценария: на первый вопрос сразу черновик', async () => {
+    if (channel === 'website') return
+    h.db.tables.ai_agents[0].status = 'training'
+    h.db.tables.ai_agent_flows = []
+    await send(QUESTION)
+    expect(outbound().map((m: any) => m.status)).toEqual(['pending_review'])
+  })
+
+  it('обучение: шаблон и стоп-фраза на первый вопрос по-прежнему раньше сценария', async () => {
+    h.db.tables.ai_agents[0].status = 'training'
+    h.db.tables.ai_agent_channel_connections = [{ agent_id: 'a1', channel, status: 'active', external_account_id: 'x', access_token_enc: 'x' }]
+    h.db.tables.ai_agent_reply_templates = [{ id: 't', agent_id: 'a1', channel: null, trigger_words: ['адрес'], reply_text: 'Абая 10' }]
+    await send('Здравствуйте, какой у вас адрес?')
+    expect(outbound().map((m: any) => m.text)).toEqual(['Абая 10'])
+  })
+
+  it('тридцать ответов ИИ за час: дальше тишина, как и было', async () => {
+    h.clock = Date.now() - 60_000
+    await send(QUESTION)
+    for (let i = 0; i < 29; i++) h.db.tables.ai_agent_messages.push({ id: `r${i}`, conversation_id: conv().id, direction: 'outbound', status: 'sent', is_ai_generated: true, text: 'x', buttons: null, created_at: new Date(h.clock++).toISOString() })
+    const before = h.prompts.length
+    await send('А цена?')
+    expect(h.prompts).toHaveLength(before)
+  })
+
   it('списание: одно за ответ ИИ, ноль за сценарий, шаблон, стоп-фразу и пустой кошелёк', async () => {
     h.db.tables.ai_agent_channel_connections = [{ agent_id: 'a1', channel, status: 'active', external_account_id: 'x', access_token_enc: 'x' }]
     h.db.tables.ai_agent_reply_templates = [{ id: 't', agent_id: 'a1', channel: null, trigger_words: ['адрес'], reply_text: 'Абая 10' }]
@@ -289,6 +354,47 @@ describe('кнопки сценария в истории модели', () => {
     await wa('Маникюр')
     expect(lastPrompt()).toContain('Сначала узнать цены')
     expect(lastPrompt()).not.toContain('btn:')
+  })
+})
+
+describe('лимит 30 ответов в час: шаги сценария в нём не считаются', () => {
+  // Приветствие, цены, приветствие...: шаг с кнопками и шаг без кнопок.
+  const LOOP = { steps: [
+    { id: 'a', text: 'Меню', buttons: [{ label: 'Дальше', nextStepId: 'b' }] },
+    { id: 'b', text: 'Цены', buttons: [] },
+  ] }
+  const steps = () => outbound().filter((m: any) => m.text === 'Меню' || m.text === 'Цены').length
+  beforeEach(() => { h.clock = Date.now() - 60_000; h.db.tables.ai_agent_flows = [{ id: 'f1', agent_id: 'a1', is_start: true, name: 'Меню', created_at: '1', trigger_words: ['=меню'], definition: LOOP }] })
+
+  it.each(['whatsapp', 'instagram'])('%s: после тридцати шагов ИИ отвечает', async (channel) => {
+    const send = CHANNELS.find(c => c[0] === channel)![1]
+    for (let i = 0; i < 16; i++) {
+      await send('меню')
+      if (channel === 'whatsapp') await handleWhatsAppFlowButtonClick(waConn, { externalId: `click${i}`, from: 'v', clickedPayload: 'btn:a:0' })
+      else await handleInstagramFlowButtonClick(igConn, { externalId: `click${i}`, replyTarget: 'v', clickedPayload: 'btn:a:0' })
+    }
+    expect(steps()).toBe(32)
+    await send('А какая цена на iPhone 15?')
+    expect(h.prompts).toHaveLength(1)
+  })
+
+  it('Telegram: то же самое', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ok: true, result: {} })))
+    const conn = { connectionId: 'c', agentId: 'a1', botId: 'b', botToken: 't', webhookSecret: 's' }
+    for (let i = 0; i < 16; i++) {
+      await handleTelegramStart(conn, { chatId: 'v', fromHandle: 'Клиент' })
+      await handleTelegramFlowCallback(conn, { chatId: 'v', data: 'btn:a:0', callbackQueryId: `q${i}` })
+    }
+    expect(steps()).toBe(32)
+    await handleTelegramIncoming(conn, { externalId: `e${n++}`, chatId: 'v', fromHandle: 'Клиент', incomingText: 'А какая цена на iPhone 15?' })
+    expect(h.prompts).toHaveLength(1)
+  })
+
+  it('чат для сайта и API: шаг без кнопок приходит с buttons: null, как раньше', async () => {
+    h.db.tables.ai_agent_flows[0].definition = { steps: [LOOP.steps[1]] }
+    await site('Здравствуйте')
+    await CHANNELS[1][1]('Здравствуйте')
+    expect(outbound().map((m: any) => [m.text, m.buttons])).toEqual([['Цены', null], ['Цены', null]])
   })
 })
 

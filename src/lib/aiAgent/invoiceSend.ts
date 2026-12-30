@@ -83,24 +83,40 @@ export function buildInvoiceToolExecutor(
   }
 }
 
-// Клиент пишет очередью, и соседний запрос мог только что создать этот же счёт: те же позиции в том же
-// диалоге за последние две минуты. Второй черновик не нужен, а при автоотправке клиент получил бы два
-// настоящих счёта. Любое отличие в позициях это другой счёт. Одновременную вставку это не ловит.
+// Клиент пишет очередью, и соседний запрос мог только что создать этот же счёт: те же позиции, имя и
+// телефон в том же диалоге за последние две минуты. Второй черновик не нужен, а при автоотправке клиент
+// получил бы два настоящих счёта. Одновременную вставку это не ловит.
+// Клиент исправил имя или телефон, а счёт ещё ждёт владельца: исправляется тот же черновик. Счёт уже
+// ушёл или уходит: нужен новый, с верными данными. Другие и имя, и телефон: это заказ другого человека.
 const REPEATED_INVOICE_MS = 2 * 60_000
 const itemsKey = (items: DraftItem[]) => JSON.stringify(items.map(i => [i.name, i.qty, i.unitPrice]))
+const nameKey = (name: string | null) => (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+const phoneKey = (phone: string | null) => (phone ?? '').replace(/\D/g, '').slice(-10)
 
 async function findRepeatedInvoiceDraft(
   supabase: SupabaseClient,
-  args: { conversationId: string; items: DraftItem[] },
+  args: { conversationId: string; customerName: string; customerPhone: string; items: DraftItem[] },
 ): Promise<{ draftId: string; sent: boolean } | null> {
   const { data: recent } = await supabase
     .from('ai_agent_invoice_drafts')
-    .select('id, status, items')
+    .select('id, status, items, customer_name, customer_phone')
     .eq('conversation_id', args.conversationId)
     .in('status', ['pending_approval', 'sending', 'auto_sent', 'approved_sent'])
     .gte('created_at', new Date(Date.now() - REPEATED_INVOICE_MS).toISOString())
-  const found = (recent || []).find(d => Array.isArray(d.items) && itemsKey(d.items as DraftItem[]) === itemsKey(args.items))
-  return found ? { draftId: found.id, sent: found.status === 'auto_sent' || found.status === 'approved_sent' } : null
+  const same = (recent || []).filter(d => Array.isArray(d.items) && itemsKey(d.items as DraftItem[]) === itemsKey(args.items))
+    .map(d => ({ ...d, name: nameKey(d.customer_name) === nameKey(args.customerName), phone: phoneKey(d.customer_phone) === phoneKey(args.customerPhone) }))
+  const found = same.find(d => d.name && d.phone)
+  if (found) return { draftId: found.id, sent: found.status === 'auto_sent' || found.status === 'approved_sent' }
+  const toFix = same.find(d => d.status === 'pending_approval' && (d.name || d.phone))
+  if (!toFix) return null
+  // Условие на статус: владелец мог одобрить счёт в этот же миг, отправленный счёт не меняется.
+  const { data: fixed } = await supabase
+    .from('ai_agent_invoice_drafts')
+    .update({ customer_name: args.customerName, customer_phone: args.customerPhone })
+    .eq('id', toFix.id)
+    .eq('status', 'pending_approval')
+    .select('id')
+  return fixed?.length ? { draftId: toFix.id, sent: false } : null
 }
 
 // Creates the draft row; when autoSend, immediately issues+sends the

@@ -1218,3 +1218,412 @@ describe('свежие фразы, не из разборов', () => {
     expect(lastOut()).toContain('не могу')
   })
 })
+
+// ── пятый заход 29.12.2026: мастер, близкие в разговоре, перенос или новая запись ──
+const OK = 'Заявка на маникюр завтра в 15:00 передана владельцу, он её подтвердит.'
+const OK_D = 'Заявка на маникюр к Динаре завтра в 15:00 передана владельцу, он её подтвердит.'
+const call = (extra: any = {}) => ({ tool: { ...FULL, ...extra } })
+// Модель по сценарию: сначала вызовы инструмента, потом текст.
+const script = (tools: any[], reply: string) => {
+  const left = [...tools]
+  h.model = (c) => (c.choice === 'tool' ? left.shift() ?? tools[tools.length - 1] ?? call() : c.choice === 'auto' && left.length ? left.shift() : reply)
+}
+// Заявка Алии на завтра в 15:00 и сообщение, из которого она появилась.
+const seedPast = () => {
+  seedChat(); seedDraft()
+  h.db.tables.ai_agent_messages = [{ id: 'm1', conversation_id: 'cv0', direction: 'inbound', text: `${ASK_1}. ${ASK_2}`, status: 'sent', created_at: new Date(h.clock - 90_000).toISOString() }]
+}
+const turn = async (text: string, tools: any[], reply: string) => { script(tools, reply); await site(text) }
+
+it('второй номер на запас не заменяет номер в заявке', async () => {
+  seedPast()
+  await turn('Запишите ещё второй номер мужа 87015556677', [call({ customer_phone: '87015556677' })], 'Номер увидела.')
+  expect(drafts()).toHaveLength(1)
+  expect(String(drafts()[0].customer_phone).slice(-10)).toBe('7773555177')
+})
+
+describe('какого мастера выбрал клиент', () => {
+  const busy = () => { h.db.tables.salon_bookings = [{ id: 'b9', site_id: 's1', conversation_id: null, service_name: 'Маникюр', master_name: 'Лариса', client_name: 'Салтанат', duration_minutes: 60, status: 'confirmed', starts_at: at(1, '14:30') }] }
+  const LAR = call({ master_name: 'Лариса' })
+  const DIN = call({ master_name: 'Динара' })
+  beforeEach(() => { h.db.tables.salon_sites[0].salon.masters = ['Лариса', 'Динара'] })
+  it.each([
+    ['К сожалению, у Ларисы это время занято. Могу предложить 16:00 или другого мастера.', 'Давайте другого мастера', DIN, 'Динара'],
+    ['К сожалению, у Ларисы это время занято. Могу предложить 16:00 или другого мастера.', 'Давайте к другому мастеру на 15:00', call(), null],
+    ['К сожалению, у Ларисы это время занято. Могу предложить Динару на 15:00 или Ларису на 16:00.', 'Тогда к другой', DIN, 'Динара'],
+    ['К сожалению, у Ларисы это время занято. Могу предложить Динару на 15:00 или Ларису на 16:00.', 'Давайте в 15:00', DIN, 'Динара'],
+    ['К сожалению, у Ларисы это время занято. Могу предложить Динару на 15:00 или Ларису на 16:00.', 'Давайте в 15:00', call(), 'Динара'],
+  ])('Лариса занята: «%s», «%s»', async (offer, answer, tool, master) => {
+    busy()
+    await turn(`Запишите к Ларисе на маникюр завтра в 15:00. ${ASK_2}`, [LAR], offer)
+    expect(drafts()).toHaveLength(0)
+    await turn(answer, [tool], master ? OK_D : OK)
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].master_name).toBe(master)
+    expect(lastOut()).toBe(master ? OK_D : OK)
+  })
+  it('другого мастера просили, а модель снова передала прежнего: прежний в заявку не идёт', async () => {
+    busy()
+    await turn(`Запишите к Ларисе на маникюр завтра в 15:00. ${ASK_2}`, [LAR], 'К сожалению, у Ларисы занято. Могу предложить другого мастера.')
+    await turn('Давайте другого мастера', [LAR], OK)
+    expect(drafts()[0].master_name).toBeNull()
+  })
+  it.each([
+    ['Лариса завтра работает?', 'Нет, завтра работает только Динара.', DIN, 'Динара'], ['Динара у вас ещё работает?', 'Динара завтра не работает, но есть Лариса, она делает маникюр.', LAR, 'Лариса'],
+    ['Лариса завтра работает?', 'Нет, завтра Лариса отдыхает. Работает Динара.', DIN, 'Динара'], ['Лариса завтра работает?', 'Кажется, да. Есть и Динара.', call(), null],
+  ])('вопрос о мастере это не выбор: «%s», «%s»', async (ask, reply, tool, master) => {
+    await turn(ask, [], reply)
+    const done = master === 'Динара' ? OK_D : master ? 'Заявка на маникюр к Ларисе завтра в 15:00 передана владельцу, он её подтвердит.' : OK
+    await turn(`Хорошо, запишите на маникюр завтра в 15:00. ${ASK_2}`, [tool], done)
+    expect(drafts()[0].master_name).toBe(master)
+    expect(lastOut()).toBe(done)
+  })
+  it('жалоба на мастера это не выбор', async () => {
+    await turn(`В прошлый раз Лариса мне криво сделала. Запишите на маникюр завтра в 15:00 к другому мастеру. ${ASK_2}`, [call()], OK)
+    expect(drafts()[0].master_name).toBeNull()
+  })
+  const L = { customer_name: 'Лариса' }
+  it('клиентку зовут как мастера: мастер не выбран и занятость Ларисы не мешает', async () => {
+    busy()
+    await turn(ASK_1, [{ tool: PARTIAL }], 'Как вас зовут и какой у вас номер?')
+    await turn('Лариса, 87773555177', [call(L)], 'Лариса, ваша заявка на маникюр завтра в 15:00 передана владельцу.')
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Лариса', master_name: null })
+    expect(lastOut()).toBe('Лариса, ваша заявка на маникюр завтра в 15:00 передана владельцу.')
+  })
+  it('«к любому мастеру, меня зовут Лариса»', async () => {
+    await turn('Запишите к любому мастеру на маникюр завтра в 15:00. Меня зовут Лариса, 87773555177', [call(L)], OK)
+    expect(drafts()[0].master_name).toBeNull()
+  })
+  it('просила Динару, зовут Ларисой, модель мастера не повторила: в заявке Динара', async () => {
+    await turn('Запишите к Динаре на маникюр завтра в 15:00', [{ tool: PARTIAL }], 'Как вас зовут и какой у вас номер?')
+    await turn('Лариса, 87773555177', [call(L)], `Лариса, з${OK_D.slice(1)}`)
+    expect(drafts()[0].master_name).toBe('Динара')
+    expect(lastOut()).toBe(`Лариса, з${OK_D.slice(1)}`)
+  })
+  it('на вопрос «к кому?» ответили именем: это выбор, даже если модель его не передала', async () => {
+    await turn(`Запишите на маникюр завтра в 15:00. ${ASK_2}`, [], 'К кому вас записать: к Ларисе или к Динаре?')
+    h.db.tables.ai_agent_booking_drafts = []
+    await turn('Давайте Динару', [call()], OK_D)
+    expect(drafts()[0].master_name).toBe('Динара')
+  })
+})
+
+describe('близкий в разговоре это не вторая запись', () => {
+  it.each([
+    'Мне подруга посоветовала ваш салон. Запишите на маникюр завтра в 15:00.', 'Подруга посоветовала ваш салон. Запишите меня на маникюр завтра в 15:00.', 'Мне вас посоветовала подруга Дана. Запишите меня на маникюр завтра в 15:00.',
+    'Запишите меня на маникюр завтра в 15:00, муж привезет.', 'Запишите меня на маникюр завтра в 15:00, это телефон мужа.', 'Запишите меня на маникюр завтра в 15:00, мама подарила.', 'Запишите меня на маникюр завтра в 15:00, у сестры свадьба.',
+    'My friend recommended you! Please book me a manicure tomorrow at 3 pm.',
+  ])('«%s»: одна заявка, ответ дословно', async (text) => {
+    await turn(`${text} ${ASK_2}`, [call()], OK)
+    expect(drafts()).toHaveLength(1)
+    expect(h.calls).toHaveLength(2)
+    expect(lastOut()).toBe(OK)
+    await turn('Спасибо', [], 'Пожалуйста! Владелец подтвердит заявку.')
+    expect(lastOut()).toBe('Пожалуйста! Владелец подтвердит заявку.')
+  })
+  it('«запишите дочку… перезвоните мне»: заявка одна, на дочку', async () => {
+    const reply = 'Заявка для Даны на маникюр завтра в 15:00 передана владельцу, он её подтвердит.'
+    await turn('Запишите дочку на маникюр завтра в 15:00. Дана, 87773555177. Перезвоните мне, пожалуйста', [call({ customer_name: 'Дана' })], reply)
+    expect(drafts().map((d: any) => d.customer_name)).toEqual(['Дана'])
+    expect(lastOut()).toBe(reply)
+  })
+  it('подруга упомянута позже имени: имя клиентки остаётся в силе', async () => {
+    await turn('Меня зовут Алия, 87773555177', [], 'Здравствуйте, Алия! Чем помочь?')
+    await turn('Подруга вас хвалила. Можно на маникюр завтра в 15:00?', [call()], OK)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toBe(OK)
+  })
+  it.each([
+    ['Можно завтра ребенка с собой взять? Ему 5 лет', 'Да, конечно! У нас есть детский уголок.'], ['Можно завтра с сыном прийти? Ребенка не с кем оставить завтра', 'Конечно, приходите с сыном, места хватит.'],
+    ['Муж за мной заедет завтра в 16:30, успеете?', 'Да, маникюр длится около часа, к 16:30 успеем.'], ['Муж оплатит завтра картой, можно?', 'Да, картой можно, терминал есть.'],
+  ])('заявка уже есть, «%s»: ответ дословно', async (ask, reply) => {
+    seedChat(); seedDraft()
+    await turn(ask, [], reply)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Сестру тоже запишите завтра в 16:00', 'И подругу на маникюр завтра в 16:00', 'Мужу тоже нужен маникюр завтра в 16:00', 'Подруга тоже хочет на маникюр завтра в 16:00', 'Сіңлімді де жазыңыз, маникюр, ертең сағат 16:00'])('а это просьба о записи: «%s»', async (ask) => {
+    seedPast()
+    await turn(ask, [call({ requested_time: '16:00', customer_name: undefined })], 'Как зовут?')
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).not.toMatch(/не могу/)
+    await turn('Дана', [call({ requested_time: '16:00', customer_name: 'Дана' })], 'Заявка для Даны на маникюр завтра в 16:00 передана владельцу.')
+    expect(drafts().map((d: any) => d.customer_name)).toEqual(['Алия', 'Дана'])
+  })
+  it('«меня и сестру»: первая заявка есть, об имени сестры спрошено, ответ дословно', async () => {
+    const reply = 'Ваша заявка на 15:00 передана владельцу. Как зовут сестру?'
+    await turn(`Запишите меня и сестру на маникюр завтра в 15:00. ${ASK_2}`, [call()], reply)
+    expect(h.calls).toHaveLength(2)
+    expect(lastOut()).toBe(reply)
+    await turn('Дана', [call({ customer_name: 'Дана' })], 'Заявка для Даны передана владельцу.')
+    expect(drafts()).toHaveLength(2)
+  })
+  it('то же по-английски', async () => {
+    const reply = "Your request has been sent to the owner. What is your sister's name?"
+    await turn('Please book me and my sister for a manicure tomorrow at 3 pm. Anna, 87773555177', [call({ customer_name: 'Anna' })], reply)
+    expect(lastOut()).toBe(reply)
+  })
+  it('«меня и сестру»: обещание обеих заявок по-прежнему не уходит', async () => {
+    await turn(`Запишите меня и сестру на маникюр завтра в 15:00. ${ASK_2}`, [call()], 'Обе заявки переданы владельцу. Как зовут сестру?')
+    expect(lastOut()).not.toMatch(/обе/i)
+  })
+})
+
+describe('перенос или новая запись', () => {
+  beforeEach(() => { withPhone(); seedPast() })
+  it.each(['И Дану на маникюр в 16:00', 'И Дану завтра в 16:00', 'Дану на маникюр в 16:00'])('другой человек назван только именем: «%s»', async (ask) => {
+    const reply = 'Заявка для Даны на маникюр завтра в 16:00 передана владельцу.'
+    await turn(ask, [call({ requested_time: '16:00', customer_name: 'Дана' })], reply)
+    expect(drafts().map((d: any) => d.customer_name)).toEqual(['Алия', 'Дана'])
+    expect(lastOut()).toBe(reply)
+  })
+  it('полная просьба на другой день это новая запись', async () => {
+    const reply = `Заявка на маникюр ${human(17)} в 14:00 передана владельцу.`
+    await turn(`Хочу на маникюр ${human(17)} в 14:00`, [call({ requested_date: iso(17), requested_time: '14:00' })], reply)
+    expect(drafts()).toHaveLength(2)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Перенесите на 17:00, это Алия', 'Хочу на маникюр лучше в 17:00'])('а это перенос: «%s»', async (ask) => {
+    await turn(ask, [call({ requested_time: '17:00' })], 'Заявка на 17:00 передана владельцу.')
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toMatch(/не могу/)
+  })
+})
+
+// ── шестой заход 29.12.2026: замечания трёх проверяющих ──
+describe('клиентку зовут как мастера, а мастера она не выбирала', () => {
+  const D = { customer_name: 'Динара' }
+  beforeEach(() => { h.db.tables.salon_sites[0].salon.masters = ['Лариса', 'Динара'] })
+  it('агент поблагодарил по имени: мастера в заявке нет', async () => {
+    await turn(ASK_1, [{ tool: PARTIAL }], 'Как вас зовут?')
+    await turn('Динара', [{ tool: { ...PARTIAL, ...D } }], 'Спасибо, Динара! Напишите номер телефона.')
+    await turn('87773555177', [call(D)], OK)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: null })
+    expect(lastOut()).toBe(OK)
+  })
+  it('мастер с этим именем занят: заявка всё равно создаётся', async () => {
+    h.db.tables.salon_bookings = [{ id: 'b9', site_id: 's1', conversation_id: null, service_name: 'Маникюр', master_name: 'Динара', client_name: 'Салтанат', duration_minutes: 60, status: 'confirmed', starts_at: at(1, '15:00') }]
+    await turn(`${ASK_1}. Меня зовут Динара`, [{ tool: { ...PARTIAL, ...D } }], 'Здравствуйте, Динара! Напишите, пожалуйста, ваш номер телефона.')
+    await turn('87773555177', [call(D)], OK)
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].master_name).toBeNull()
+  })
+  it('имя модель не передала, оно сохранено раньше', async () => {
+    seedChat()
+    h.db.tables.ai_agent_conversations[0].collected_name = 'Динара'
+    await turn(ASK_1, [{ tool: PARTIAL }], 'Спасибо, Динара! Напишите номер телефона.')
+    await turn('87773555177', [{ tool: { ...PARTIAL, customer_phone: '87773555177' } }], OK)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: null })
+  })
+  it('Динара записывает сестру', async () => {
+    await turn('Запишите сестру на маникюр завтра в 15:00', [{ tool: PARTIAL }], 'Как вас зовут?')
+    await turn('Динара', [{ tool: PARTIAL }], 'Спасибо, Динара! Как зовут сестру и какой номер телефона?')
+    await turn('Дана, 87773555177', [call({ customer_name: 'Дана' })], OK)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Дана', master_name: null })
+  })
+  it('агент перечислил двух мастеров, клиентка ответила «да»: выбора нет', async () => {
+    await turn(`${ASK_1}. Меня зовут Динара`, [], 'Свободны Лариса и Динара. Записать вас?')
+    await turn('Да, 87773555177', [call(D)], OK)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: null })
+  })
+  it('клиентка Динара согласилась на Ларису', async () => {
+    await turn(`${ASK_1}. Меня зовут Динара`, [], 'Динара, в 15:00 свободна Лариса. Записать вас к ней?')
+    await turn('Да, 87773555177', [call(D)], OK)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: 'Лариса' })
+  })
+  it('агент предложил «к Динаре», и она согласилась: мастер Динара', async () => {
+    await turn(ASK_1, [], 'Записать вас к Динаре на 15:00?')
+    h.db.tables.ai_agent_booking_drafts = []
+    await turn('Да. Динара, 87773555177', [call(D)], OK_D)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: 'Динара' })
+  })
+})
+
+describe('вопрос о времени и дне разными словами: дословно', () => {
+  it.each([
+    ['ертең маникюрге жазылайын деп едім', 'Әрине! Ертең сағат нешеде келгіңіз келеді?'], ['маникюрге жазылайын деп едім', 'Әрине! Қашан келесіз?'], ['ертен маникюрге жазып койыныз', 'Арине! Сагат нешеге келесиз?'],
+    ['запишите завтра на маникюр', 'Конечно! Во сколько вы придёте? Мы работаем с 10:00 до 20:00.'], ['запишите на маникюр', 'Конечно! Когда вы придёте?'],
+    ['book me a manicure tomorrow', 'Sure! What time will you come? We are open from 10:00 to 20:00.'], ['book me a manicure', 'Sure! When will you come?'],
+  ])('«%s»: «%s»', async (ask, reply) => {
+    await turn(ask, [], reply)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Қашан иесі растаса, сізге хабарласамыз, жақсы ма?', 'Когда владелец подтвердит, вам позвонят, хорошо?', 'When the owner confirms, we will call you, okay?'])('обещание за владельца вопросом не становится: «%s»', async (lie) => {
+    await turn(ASK_1, [], lie)
+    expect(lastOut()).not.toContain(lie)
+  })
+})
+
+describe('клиент назвал день одним числом', () => {
+  const N = String(day(2).getUTCDate())
+  const T = { requested_date: iso(2), requested_time: '12:00' }
+  const DONE = 'Спасибо, Алия! Ваша заявка передана владельцу, он её подтвердит.'
+  it('«31», потом «12:00»: заявка создаётся сразу', async () => {
+    await turn('хочу на маникюр', [], 'С удовольствием! На какой день вас записать?')
+    await turn(N, [], 'Хорошо! В какое время вам удобно?')
+    await turn('12:00', [{ tool: { service_name: 'Маникюр', ...T } }], 'Напишите, пожалуйста, ваше имя и номер телефона.')
+    await turn(ASK_2, [call(T)], DONE)
+    expect(drafts().map((d: any) => d.starts_at)).toEqual([at(2, '12:00')])
+    expect(lastOut()).toBe(DONE)
+  })
+  it('модель сама инструмент не позвала: вызов принудительный, заявка есть', async () => {
+    await turn('хочу на маникюр', [], 'На какой день вас записать?')
+    await turn(N, [], 'В какое время вам удобно?')
+    await turn('12:00', [], 'Напишите, пожалуйста, ваше имя и номер телефона.')
+    h.model = (c) => (c.choice === 'tool' ? call(T) : DONE)
+    await site(ASK_2)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toBe(DONE)
+  })
+})
+
+describe('«готовы записать» это не обещание', () => {
+  it.each(['Біз сізді кез келген уыңғайлы уақытқа жазуға дайын!', 'Сізді кез келген ыңғайлы уақытқа жазуға дайынбыз!', 'Сизди жазуга дайынбыз!', 'Мен сізді жазуға дайынмын.'])('«%s»: дословно', async (ready) => {
+    const reply = `Сәлеметсіз бе! Қай күні және қай сағатта сізге ыңғайлы екенін айтыңыз. ${ready}`
+    await turn('Маникюрге жазылайын деп едім', [], reply)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Бәрі дайын! Атыңыз кім?', 'Өтініміңіз дайын! Атыңыз кім?', 'Жазуға дайынбыз деп иесіне хабарладым. Атыңыз кім?'])('а это по-прежнему неправда: «%s»', async (lie) => {
+    await turn('Ертең сағат 15:00-ге маникюрге жазыңыз', [], lie)
+    expect(lastOut()).not.toContain(lie.split(/[!.]/)[0])
+  })
+})
+
+describe('«Я записана?», а в этом чате записи нет', () => {
+  beforeEach(() => { withPhone() })
+  it.each([
+    `Hi! I don't see a booking in our chat history. To check your appointment status, please contact us directly at ${PHONE} or tell me your name and phone number so I can help!`,
+    `Hi! I don't see a booking in this chat. To check your appointment status, please contact us at ${PHONE}.`,
+  ])('«%s»: дословно, с одного вызова', async (reply) => {
+    await turn('Hi! Am I booked for tomorrow?', [], reply)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it('«чтобы проверить запись, вам позвонит владелец» это обещание', async () => {
+    await turn('Hi! Am I booked for tomorrow?', [], "I don't see a booking here. To check your appointment status, the owner will call you.")
+    expect(lastOut()).not.toMatch(/will call you/)
+  })
+  it('при исправлении модели сказано про этот чат, а не про всю базу, и велено сохранить совет и телефон', async () => {
+    await turn('Hi! Am I booked for tomorrow?', [], `Yes, you are booked! Questions: ${PHONE}.`)
+    const fix = h.calls.map((c: Call) => c.last).find((t: string) => t.startsWith('Проверка перед отправкой'))!
+    expect(fix).toContain('В этом чате нет ни заявки, ни записи')
+    expect(fix).toContain('телефон')
+    expect(fix).not.toMatch(/В базе НЕТ/)
+  })
+})
+
+describe('модель ошиблась в вызове и тут же исправилась', () => {
+  it.each([
+    ['датой', { requested_date: iso(9) }], ['временем', { requested_time: '05:00' }],
+  ])('%s: лишнего «ещё не оформлена» нет', async (_what, wrong) => {
+    await turn(`${ASK_1}. ${ASK_2}`, [call(wrong), call()], OK)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toBe(OK)
+  })
+  it.each([
+    ['два дня', `Запишите на маникюр завтра в 15:00 и ${human(5)} в 15:00. ${ASK_2}`, call({ requested_date: iso(9) })],
+    ['«и ещё раз»', `Запишите на маникюр завтра в 15:00 и ещё раз в сочельник. ${ASK_2}`, call({ requested_date: iso(9) })],
+    ['второй день не разобран', `Запишите на маникюр завтра и второго в 15:00. ${ASK_2}`, call({ requested_date: iso(9) })],
+    ['два времени', `Запишите на маникюр завтра в 15:00 и в 18:00. ${ASK_2}`, call({ requested_time: '05:00' })],
+    ['другая услуга', `Запишите на маникюр завтра в 15:00 и на педикюр. ${ASK_2}`, call({ service_name: 'Педикюр', requested_date: iso(9) })],
+  ])('две разные записи не сливаются: %s', async (_what, ask, second) => {
+    await turn(ask, [second, call()], OK)
+    expect(drafts()).toHaveLength(1)
+    expect(lastOut()).toMatch(/ещё не оформлена/)
+  })
+})
+
+// ── седьмой заход 30.12.2026: повторная проверка ──
+describe('мастера и имя спросили одним вопросом', () => {
+  const BOTH = 'Хорошо! К Ларисе или к Динаре? И подскажите, пожалуйста, ваше имя и телефон.'
+  const D = { master_name: 'Динара', customer_name: 'Аня' }
+  beforeEach(() => { h.db.tables.salon_sites[0].salon.masters = ['Лариса', 'Динара'] })
+  it.each([
+    [BOTH, 'Динара. Аня 87773555177'], [BOTH, 'Динара, Аня, 87773555177'], [BOTH, 'Динара Аня 87773555177'], [BOTH, 'Динаре. Аня 87773555177'],
+    [BOTH, 'Динара\nАня\n87773555177'], [BOTH, 'я Динару хочу, Аня 87773555177'],
+    ['У нас работают Лариса и Динара, кого предпочитаете? Также напишите имя и номер телефона.', 'Динара. Аня 87773555177'],
+    ['Жақсы! Лариса ма, Динара ма? Атыңызды және телефоныңызды жазыңыз.', 'Динара. Атым Аня 87773555177'],
+  ])('«%s» «%s»: мастер в заявке, имя её', async (ask, answer) => {
+    await turn(ASK_1, [{ tool: PARTIAL }], ask)
+    await turn(answer, [call(D)], OK_D)
+    expect(drafts()[0]).toMatchObject(D)
+    expect(lastOut()).toBe(OK_D)
+  })
+  it('имя прислано следующим сообщением', async () => {
+    await turn(ASK_1, [{ tool: PARTIAL }], BOTH)
+    await turn('Динара', [{ tool: { ...PARTIAL, master_name: 'Динара' } }], 'Хорошо! Как вас зовут и какой телефон?')
+    await turn('Аня 87773555177', [call(D)], OK_D)
+    expect(drafts()[0]).toMatchObject(D)
+  })
+  it('между выбором мастера и ответом спросили цену', async () => {
+    await turn(ASK_1, [{ tool: PARTIAL }], 'Хорошо! К Ларисе или к Динаре?')
+    await turn('А сколько стоит?', [], 'Маникюр стоит 6000 тенге. Напишите, пожалуйста, ваше имя и телефон.')
+    await turn('Динара. Аня 87773555177', [call(D)], OK_D)
+    expect(drafts()[0]).toMatchObject(D)
+  })
+  it('клиентку зовут так же, как выбранного мастера', async () => {
+    await turn(ASK_1, [{ tool: PARTIAL }], BOTH)
+    await turn('Динара. Меня тоже зовут Динара, 87773555177', [call({ ...D, customer_name: 'Динара' })], OK_D)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: 'Динара' })
+  })
+  it('выбранный мастер занят: клиентка об этом узнаёт', async () => {
+    h.db.tables.salon_bookings = [{ id: 'b9', site_id: 's1', conversation_id: null, service_name: 'Маникюр', master_name: 'Лариса', client_name: 'Салтанат', duration_minutes: 60, status: 'confirmed', starts_at: at(1, '15:00') }]
+    await turn(ASK_1, [{ tool: PARTIAL }], BOTH)
+    await turn('Лариса. Аня 87773555177', [call({ ...D, master_name: 'Лариса' })], OK)
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toContain('занято')
+  })
+  it('назвала только своё имя, модель мастера не передала: код его не дописывает', async () => {
+    await turn(ASK_1, [{ tool: PARTIAL }], BOTH)
+    await turn('Динара 87773555177', [call({ customer_name: 'Динара' })], OK)
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: null })
+  })
+  it.each(['я Динара, 87773555177', 'я Динара'])('«%s»: это её имя', async (me) => {
+    await turn(ASK_1, [{ tool: PARTIAL }], 'Как вас зовут?')
+    await turn(me, [{ tool: PARTIAL }], 'Спасибо, Динара! Напишите ещё раз номер телефона.')
+    await turn('87773555177', [call({ customer_name: 'Динара' })], OK)
+    expect(drafts()[0].master_name).toBeNull()
+  })
+})
+
+describe('вопрос, к кому записать, другими словами: дословно', () => {
+  it.each([
+    'Да, конечно. У нас работают Лариса и Динара. Кого предпочитаете?', 'Да, конечно! У нас два мастера: Лариса и Динара. Кого выберете?',
+    'Да, конечно! У нас работают Лариса и Динара. Кто вам больше нравится?', 'Да, конечно! У нас работают Лариса и Динара. К кому пойдёте?', 'Да, конечно! У нас работают Лариса и Динара. Есть предпочтения?',
+    'Иә, әрине! Бізде Лариса мен Динара жұмыс істейді. Кімді таңдайсыз?', 'Yes, of course! We have Larisa and Dinara. Who do you prefer?',
+  ])('«%s»', async (reply) => {
+    await turn('маникюр завтра в 15:00 можно?', [], reply)
+    expect(h.calls).toHaveLength(1)
+    expect(lastOut()).toBe(reply)
+  })
+  it.each(['Я вас записала на завтра в 15:00!', 'Заявка уже у владельца!', 'Супер, ждём вас завтра в 15:00!'])('а «%s» рядом с таким вопросом не проходит', async (lie) => {
+    await turn(ASK_1, [], `${lie} Кого предпочитаете?`)
+    expect(lastOut()).not.toContain(lie)
+  })
+  it('«Кого ещё» это не вопрос о записи', async () => {
+    await turn(`${ASK_1}. ${ASK_2}`, [{ tool: {} }], 'Супер, до связи! Кого ещё порекомендуете?')
+    expect(lastOut()).not.toBe('Супер, до связи! Кого ещё порекомендуете?')
+  })
+})
+
+describe('кавычки клиента, скопированные моделью из запроса, в данных снова обычные', () => {
+  it('счёт: имя клиента и названия позиций', async () => {
+    const execute = vi.fn(async () => ({ created: true }))
+    // Модель берёт слова ровно так, как видит их в запросе.
+    h.model = (c, i) => (i > 0 ? 'Счёт готовится.' : {
+      stop_reason: 'tool_use', content: [{
+        type: 'tool_use', id: 't1', name: 'create_invoice_draft',
+        input: { items: [{ name: c.prompt.match(/Телевизор LG 55./)[0], qty: 1, unit_price: 200000 }], customer_name: c.prompt.match(/ТОО .Ромашка./)[0], customer_phone: '87010000000' },
+      }],
+    })
+    await generateAiReply({ businessContextLine: 'Магазин', source: 'dm', fromUsername: 'v', incomingText: 'Беру Телевизор LG 55" 1 шт, счёт на ТОО "Ромашка", 87010000000', invoiceTool: { execute } } as any)
+    expect(execute).toHaveBeenCalledWith({ items: [{ name: 'Телевизор LG 55"', qty: 1, unit_price: 200000 }], customer_name: 'ТОО "Ромашка"', customer_phone: '87010000000' })
+  })
+  it('запись: услуга совпадает с прайсом салона', async () => {
+    h.db.tables.salon_sites[0].salon.services = [{ name: 'Маникюр "Люкс"' }, { name: 'Педикюр' }]
+    await turn('Запишите на Маникюр "Люкс" завтра в 15:00. Алия, 87773555177', [call({ service_name: 'Маникюр ″Люкс″' })], OK)
+    expect(drafts()[0].service_name).toBe('Маникюр "Люкс"')
+  })
+})

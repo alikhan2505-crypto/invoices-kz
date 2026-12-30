@@ -258,3 +258,41 @@ describe('четвёртый заход: имена, мастера, казах�
     expect(claims('Запись у вас есть, вопросов нет!', facts(), { strict: true })).not.toEqual([])
   })
 })
+
+describe('пятый заход: казахское «делаем», сохранено, чужая запись', () => {
+  const pending = facts(row('pending'))
+  it.each(['Ертең сағат 10:00-ден бастап жұмыс істейміз.', 'Иә, ертең маникюр жасаймыз.', 'Иә, бүгін педикюр жасаймыз, бағасы 8 000 ₸.'])('обычный ответ о салоне: «%s»', (text) => {
+    for (const f of [facts(), pending]) expect(claims(text, f)).toEqual([])
+  })
+  it('«в 15:00 делаем» на вопрос клиента это ответ, а «примем вас» нет', () => {
+    expect(claims('Иә, ертең сағат 15:00-де педикюр жасаймыз.', facts(), { asked: true })).toEqual([])
+    expect(claims('Ертең сізді қабылдаймыз.', facts(), { asked: true })).not.toEqual([])
+    expect(claims('Иә, ертең 15:00-де қабылдаймыз.', pending, { asked: true })).not.toEqual([])
+  })
+  it.each([
+    'Сіздің маникюр барлығы ертен сағат 15:00ге сақталды.', 'Ертең сағат 15:00-де келіңіз!', 'Come tomorrow at 15:00!', 'Your manicure is saved for tomorrow at 15:00. See you!', 'Ваша запись сохранена.',
+  ])('заявка ждёт, «%s» звучит как готовая запись', (text) => {
+    expect(claims(text, pending)).not.toEqual([])
+    expect(claims(text)).not.toEqual([])
+    expect(claims(text, facts(row('confirmed')))).toEqual([])
+  })
+  it.each(['Заявка сохранена и передана владельцу.', 'Ваш номер сохранён.', 'Can you come at 16:00?', 'Кез келген уақытта келіңіз, 10:00-ден 20:00-ге дейін.', 'Would you like to come tomorrow at 16:00?'])('а это честно: «%s»', (text) => {
+    expect(claims(text, pending)).toEqual([])
+  })
+  it.each(['If the owner confirms, come tomorrow at 16:00.', 'Ол растаса, ертең сағат 16:00-де келіңіз.'])('порядок, а не факт: «%s»', (text) => {
+    expect(claims(text, pending)).toEqual([])
+    expect(claims(text)).not.toEqual([])
+  })
+  it.each(['К сожалению, у Ларисы в это время уже назначена запись (14:30–15:30).', 'У Ларисы на 15:00 уже назначена запись.', 'У Ларисы на это время назначен другой клиент.'])('отказ, а не обещание: «%s»', (text) => {
+    expect(claims(text, facts(), { strict: true })).toEqual([])
+  })
+  it.each(['У нас ваша запись завтра в 15:00 стоит.', 'У Ларисы на завтра в 15:00 ваша запись.', 'У мастера теперь есть ваша запись на 15:00.', 'У Ларисы на вас уже назначена запись на 15:00.'])('ваша запись это не чужая: «%s»', (text) => {
+    expect(claims(text, facts(), { strict: true })).not.toEqual([])
+  })
+  it('клиентку зовут как мастера: сверяется мастер из заявки, а не её имя', () => {
+    const f = (master: string | null) => ({ ...facts(row('pending', { master, customerName: 'Лариса' })), masters: ['Лариса', 'Динара'] })
+    expect(claims('Лариса, заявка к Динаре передана владельцу.', f('Лариса'))).not.toEqual([])
+    expect(claims('Лариса, заявка к Динаре передана владельцу.', f('Динара'))).toEqual([])
+    expect(claims('Лариса, ваша заявка передана владельцу.', f(null))).toEqual([])
+  })
+})

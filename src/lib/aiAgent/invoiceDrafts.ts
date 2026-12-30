@@ -34,7 +34,7 @@ export const AUTO_SEND_MAX_TOTAL = 200_000
 export const MAX_DISCOUNT_FRACTION = 0.5
 
 function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/\s+/g, ' ').trim()
+  return name.toLowerCase().replace(/″/g, '"').replace(/\s+/g, ' ').trim()
 }
 
 /**

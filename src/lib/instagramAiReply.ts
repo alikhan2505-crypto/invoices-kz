@@ -3,7 +3,7 @@ import { promisesInvoice } from './aiAgent/invoiceDrafts'
 import { runBookingDialog, removeBookingPromises } from './aiAgent/bookingDialog'
 import type { BookingFacts } from './aiAgent/bookingClaims'
 import { BOOKING_TOOL_LINE, NO_BOOKING_HERE_LINE, bookingFactsBlock, dialogWords, type BookingTool } from './aiAgent/bookingReply'
-import { exchangePromptText, historyPromptNotes, quotable, unansweredPromptBlock, type DialogExchange, type SaidLine, type UnansweredEntry } from './aiAgent/dialogHistory'
+import { exchangePromptText, historyPromptNotes, quotable, unansweredPromptBlock, unquoted, type DialogExchange, type SaidLine, type UnansweredEntry } from './aiAgent/dialogHistory'
 
 // Phase 3 «счёт из чата»: the one tool the multi-tenant agent pipelines
 // may enable (see the invoiceTool param below). Schema mirrors
@@ -322,7 +322,7 @@ REPLY: текст ответа без кавычек и пояснений${extr
     if (toolBlock && toolBlock.type === 'tool_use' && toolBlock.name === 'create_invoice_draft') {
       let outcome: unknown
       try {
-        outcome = await params.invoiceTool.execute(toolBlock.input as any)
+        outcome = await params.invoiceTool.execute(unquoted(toolBlock.input as any))
       } catch (err: any) {
         console.error('generateAiReply: invoice tool executor failed:', err?.message || err)
         outcome = { created: false, outcome: 'not_created', error: 'внутренняя ошибка при создании счёта' }
@@ -396,7 +396,7 @@ export function parseExtractedFieldsBlock(text: string): { cleanText: string; ex
   const cleanText = (text.slice(0, match.index) + text.slice(match.index! + match[0].length)).trim()
 
   try {
-    const parsed = JSON.parse(match[1].trim())
+    const parsed = unquoted(JSON.parse(match[1].trim()))
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { cleanText }
     const extractedFields: Record<string, string> = {}
     for (const [key, value] of Object.entries(parsed)) {

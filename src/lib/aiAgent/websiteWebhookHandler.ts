@@ -244,6 +244,9 @@ export async function handleWebsiteIncoming(conn: WebsiteTenantConnection, param
   // depleted wallet also skips the real Anthropic cost of a reply that was
   // never going to be billed -- see hasAiAgentBudget's own comment.
   const budgetDepleted = !(await hasAiAgentBudget(agent.user_id))
+  // ИИ сейчас не ответит (кошелёк пуст; в обучении чат для сайта отвечает сам): на первое сообщение
+  // клиент получает стартовый сценарий. Вопрос останется в истории неотвеченным, ИИ его увидит.
+  if (isFirstMessage && (shouldQueueForReview('website', agent.status) || budgetDepleted) && await runStartFlow()) return
   // Hoisted: the same catalogue prices the model is shown are matched against
   // its reply afterwards to decide whether a product photo goes with it.
   let catalog: Awaited<ReturnType<typeof loadAgentCatalog>> = []
