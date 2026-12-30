@@ -241,7 +241,7 @@ for (const [name, Tool, path] of TOOLS) {
     })
 
     it('подсказка про 2026 только при выбранном 2027 и только до 25.02.2027', async () => {
-      const HINT = 'Считаете за 2026 год? Выберите 2026'
+      const HINT = 'Считаете за 2026 год? Выберите 2026, даже если платите в 2027'
       await mount(Tool)
       expect(text()).toContain(HINT)
       await pick(2026)

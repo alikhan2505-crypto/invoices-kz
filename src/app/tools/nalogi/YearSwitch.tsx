@@ -9,9 +9,9 @@ import type { ToolLang } from '@/lib/tools-i18n'
 
 /** kk: вычитка носителем ждёт основателя. */
 const TEXT: Record<ToolLang, { label: string; hint: (previous: NormsYear) => string }> = {
-  ru: { label: 'Год расчёта', hint: y => `Считаете за ${y} год? Выберите ${y}` },
-  kk: { label: 'Есеп жылы', hint: y => `${y} жылға есептейсіз бе? ${y} жылды таңдаңыз` },
-  en: { label: 'Tax year', hint: y => `Calculating for ${y}? Choose ${y}` },
+  ru: { label: 'Год расчёта', hint: y => `Считаете за ${y} год? Выберите ${y}, даже если платите в ${y + 1}` },
+  kk: { label: 'Есеп жылы', hint: y => `${y} жылға есептейсіз бе? ${y + 1} жылы төлесеңіз де, ${y} жылды таңдаңыз` },
+  en: { label: 'Tax year', hint: y => `Calculating for ${y}? Choose ${y}, even if you pay in ${y + 1}` },
 }
 
 const noSubscribe = () => () => {}
