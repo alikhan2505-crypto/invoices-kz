@@ -9,6 +9,11 @@ describe('parseExtractedFieldsBlock', () => {
     expect(extractedFields).toEqual({ phone: '+77771234567' })
   })
 
+  it('кавычки, которые модель переписала из запроса, в сохранённых данных обычные', () => {
+    const { extractedFields } = parseExtractedFieldsBlock('Хорошо!\n<<<EXTRACTED>>>{"name":"ТОО ″Ромашка″","Диагональ":"55″"}<<<END>>>')
+    expect(extractedFields).toEqual({ name: 'ТОО "Ромашка"', 'Диагональ': '55"' })
+  })
+
   it('parses multiple fields, including a custom (non-preset) field used as its own key', () => {
     const raw = 'Хорошо!\n<<<EXTRACTED>>>{"name":"Иван","Любимый цвет":"синий"}<<<END>>>'
     const { extractedFields } = parseExtractedFieldsBlock(raw)

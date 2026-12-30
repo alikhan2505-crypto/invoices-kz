@@ -13,7 +13,7 @@ export type BookingValidation =
 const KZ_OFFSET = '+05:00'
 
 function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/\s+/g, ' ').trim()
+  return name.toLowerCase().replace(/″/g, '"').replace(/\s+/g, ' ').trim()
 }
 
 // Soft match against the salon's own service/master lists -- same

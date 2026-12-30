@@ -9,6 +9,7 @@ import {
   type BookingTool, type FallbackLang, type BookingToolOutcome, type FailedCall,
 } from './bookingReply'
 import { almatyDay, phonesIn, plain, writtenPhones } from './bookingTime'
+import { unquoted } from './dialogHistory'
 import { splitSentences } from './sentences'
 import { asksOnce, missingFromDialog, openFrom, readTurn, type Turn } from './bookingTurn'
 
@@ -181,7 +182,7 @@ export async function runBookingDialog(o: {
     while (message.stop_reason === 'tool_use') {
       const call = message.content.find(b => b.type === 'tool_use')
       if (!call || call.type !== 'tool_use') return message
-      const input = (call.input ?? {}) as BookingToolInput
+      const input: BookingToolInput = unquoted(call.input ?? {})
       let outcome: BookingToolOutcome
       if (!turn.separate && isSomeoneElse(input)) turn = readTurn(words, o.facts, undefined, true)
       const move = isMove(input)

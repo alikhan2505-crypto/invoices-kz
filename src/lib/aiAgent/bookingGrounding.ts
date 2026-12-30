@@ -250,13 +250,14 @@ const NOT_FREE = foldRe(/занят|заброниров|недоступ|отд
 const CLAUSE = foldRe(/[,;]|:\s|\s[—–-]\s|(?<!\p{L})(?:но|а|зато|или|либо|немесе|but|or)(?!\p{L})/u)
 
 // Как зовут саму клиентку: «меня зовут Динара» и ответ на вопрос об имени. Мастера могут звать так же.
-const CALLS_SELF = foldRe(/(?<!\p{L})(?:зовут|мо[её]\s+имя|имя|я|это|атым|есімім|name\s+is|i'm|i\s+am)[\s:,-]+(\p{L}{2,})/gu)
+// «Я Динару хочу» это выбор мастера, а в вопросе, где названы мастера, отвечать могут и о них.
+const CALLS_SELF = foldRe(/(?<!\p{L})(?:зовут|мо[её]\s+имя|имя|я(?=[\s:,-]+\p{L}+\s*(?:$|[^\p{L}\s]))|это|атым|есімім|name\s+is|i'm|i\s+am)[\s:,-]+(\p{L}{2,})/gu)
 const ASKS_NAME = foldRe(/зовут|(?<!\p{L})имя|(?<!\p{L})аты(?:ңыз|\s)|есім|(?<!\p{L})name/u)
-const saidNames = (w: DialogWords) => w.lines.flatMap((l, i) => {
+const saidNames = (w: DialogWords, masters: string[]) => w.lines.flatMap((l, i) => {
   if (l.from !== 'client') return []
   const t = plain(l.text)
   const asked = w.lines[i - 1]?.from === 'agent' ? plain(w.lines[i - 1].text) : ''
-  const answer = ASKS_NAME.test(asked) && !/мастер|шебер|master|stylist/u.test(asked) ? t.match(/^[^\p{L}]*(\p{L}+(?:\s\p{L}+)?)\s*(?:$|[^\p{L}\s])/u)?.[1] : undefined
+  const answer = ASKS_NAME.test(asked) && !/мастер|шебер|master|stylist/u.test(asked) && mastersIn(asked, masters).length === 0 ? t.match(/^[^\p{L}]*(\p{L}+(?:\s\p{L}+)?)\s*(?:$|[^\p{L}\s])/u)?.[1] : undefined
   return [...[...t.matchAll(CALLS_SELF)].map(m => m[1]), ...(answer ? [answer] : [])]
 })
 
@@ -280,6 +281,8 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
   // Выбор отдан салону: «любой», «другой».
   let anyone = false
   let asked: string[] = []
+  // Все, кого агент называл мастерами. Клиентка-тёзка назвала такое имя, а модель передала мастера: верим ей.
+  const shown = new Set<string>()
   for (const l of w.lines) {
     if (l.from === 'agent') {
       former = null
@@ -287,6 +290,7 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
       const free = parts.flatMap(s => s.free)
       const all = [...new Set(free.flatMap(p => p.who))]
       asked = all
+      for (const name of all) shown.add(name)
       if (!agreed.has(l)) continue
       const end = parts[parts.length - 1]
       const final = end?.question ? [...new Set(end.free.flatMap(p => p.who))] : []
@@ -312,7 +316,9 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
       last = null
       anyone = true
     }
-    const said = masterMentions(l.text, masters).filter(m => m.to || !isOwn(m.name))
+    const mentions = masterMentions(l.text, masters)
+    for (const m of mentions) if (shown.has(m.name) && m.at > other) offeredBy.add(m.name)
+    const said = mentions.filter(m => m.to || !isOwn(m.name))
     for (const m of said) {
       if (m.at < other) refused.add(m.name)
       else { named.add(m.name); refused.delete(m.name) }
@@ -448,7 +454,7 @@ export function groundBookingInput(raw: BookingToolInput, words: DialogWords, se
   if (!timeKnown && !confirm) missing.push('requested_time')
 
   const fresh = words.lines.filter((l, i) => i === words.lines.length - 1 || l.at === undefined || l.at > since)
-  const own = [text(raw.customer_name), o.knownName ?? '', ...(masters.length ? saidNames(words) : [])].join(', ')
+  const own = [text(raw.customer_name), o.knownName ?? '', ...(masters.length ? saidNames(words, masters) : [])].join(', ')
   const chosen = chosenMasters({ lines: fresh }, masters, own, time)
   const asked = text(raw.master_name)
   if (asked) {

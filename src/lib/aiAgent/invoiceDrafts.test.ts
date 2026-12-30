@@ -72,6 +72,12 @@ describe('checkCatalogPricing', () => {
     expect(r.ok).toBe(false)
   })
 
+  it('знак дюйма в каталоге и обычная кавычка в позиции это один товар', () => {
+    const tv = [{ name: 'Телевизор LG 55″', price: 200000 }]
+    expect(checkCatalogPricing([{ name: 'Телевизор LG 55"', qty: 1, unitPrice: 1 }], tv).ok).toBe(false)
+    expect(tagItemTypes([{ name: 'Телевизор LG 55"', qty: 1, unitPrice: 200000 }], tv)[0].type).toBe('product')
+  })
+
   it('lets through items that are not in the catalog at all (services, custom orders)', () => {
     const r = checkCatalogPricing([{ name: 'Доставка курьером', qty: 1, unitPrice: 500 }], catalog)
     expect(r.ok).toBe(true)
