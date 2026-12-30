@@ -244,6 +244,6 @@ describe('кнопка звука', () => {
     await click(byText('ҚАЗ'))
     expect(button()!.textContent).toContain('Дыбысты қосу үшін түртіңіз')
     await act(async () => { h.emit('on') })
-    expect(button()!.getAttribute('aria-label')).toBe('Жаңа өтінімдер дыбысы')
+    expect(button()!.getAttribute('aria-label')).toBe('Жаңа өтінімдердің дыбысы')
   })
 })
