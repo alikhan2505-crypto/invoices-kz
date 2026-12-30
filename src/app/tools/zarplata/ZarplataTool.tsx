@@ -22,9 +22,10 @@ import ToolLangSwitch from '@/lib/tools-i18n/ToolLangSwitch'
 import ToolCta from '@/lib/tools-i18n/ToolCta'
 import { logToolEvent } from '@/lib/tools-i18n/toolEvents'
 import { useToolView } from '@/lib/tools-i18n/useToolEvents'
+import YearSwitch, { useCalcYear } from '../nalogi/YearSwitch'
 import { checkedDate, fill, sourceLinksFor, zarplataDictFor } from './dict'
 
-// Калькулятор зарплаты 2026, один и тот же для /tools/zarplata,
+// Калькулятор зарплаты, один и тот же для /tools/zarplata,
 // /tools/kk/zarplata и /tools/en/zarplata: язык приходит пропсом из page.tsx
 // (из адреса), как у nalogi (docs/tools-i18n-pattern.md). Вся арифметика и
 // предупреждения живут в src/lib/payroll.ts (покрыто тестами), здесь только
@@ -32,7 +33,8 @@ import { checkedDate, fill, sourceLinksFor, zarplataDictFor } from './dict'
 // расчёт локальный, крючок это CTA внизу. Стартовое состояние считается в
 // useMemo и честно рендерится на сервере (без window в теле компонента).
 // Год норм (задача № 34) приходит пропсом: его считает серверная страница по
-// времени Алматы, чтобы сервер и браузер показали одни и те же суммы.
+// времени Алматы, чтобы сервер и браузер показали одни и те же суммы. Это год по
+// умолчанию: человек меняет его кнопками или адресом ?year= (YearSwitch).
 
 const digits = (s: string) => s.replace(/\D/g, '')
 // Разряды пробелами прямо в поле: «300 000» читается, «300000» нет.
@@ -49,7 +51,8 @@ function isDisabledCategory(c: PayrollCategory) {
   return c === 'disabled12Indefinite' || c === 'disabled12Term' || c === 'disabled3'
 }
 
-export default function ZarplataTool({ lang, year }: { lang: ToolLang; year: NormsYear }) {
+export default function ZarplataTool({ lang, year: pageYear, now }: { lang: ToolLang; year: NormsYear; now: number }) {
+  const [year, pickYear] = useCalcYear(pageYear)
   const t = zarplataDictFor(year)[lang]
   const chrome = TOOL_CHROME[lang]
   const sep = t.decimalSeparator
@@ -469,6 +472,7 @@ export default function ZarplataTool({ lang, year }: { lang: ToolLang; year: Nor
         </p>
 
         <div className="nav-glass rounded-2xl p-5 mb-4">
+          <YearSwitch lang={lang} year={year} now={now} onPick={pickYear} />
           <div role="group" aria-label={t.modeLabel} className="grid grid-cols-2 gap-2 mb-4">
             {([['gross', t.modeGross], ['net', t.modeNet]] as const).map(([v, text]) => (
               <button
