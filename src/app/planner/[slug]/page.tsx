@@ -167,10 +167,10 @@ const STRINGS = {
     rejectYes: 'Иә, қабылдамау',
     cancelYes: 'Иә, жазылудан бас тарту',
     noShowYes: 'Иә, келмеді',
-    // kk: draftGone, draftChanged, masterNotFit НЕ вычитаны (31.12.2026).
-    draftGone: 'Бұл өтінім өңделіп қойған.',
+    // kk: draftGone, draftChanged, masterNotFit вычитано основателем 31.12.2026.
+    draftGone: 'Бұл өтінім әлдеқашан өңделген.',
     draftChanged: 'Клиент өтінімді өзгертті. Оны қайта тексеріңіз.',
-    masterNotFit: 'Бұл шебер сәйкес келмейді. Басқасын таңдаңыз.',
+    masterNotFit: 'Бұл шебер сәйкес келмейді. Басқа шеберді таңдаңыз.',
     reconHeading: 'Кешкі салыстыру',
     reconHint: 'Кім келгенін белгілеңіз. Сома CRM есебіне сатылым жобасы ретінде түседі, оны тексеріңіз.',
     reconCame: 'Келді',
@@ -1002,13 +1002,14 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     setBusyId(prev => (prev === id ? null : prev))
   }
 
-  // Кнопки карточки. Мастера выбирает сотрудник (решение основателя 31.12): заявка без мастера сразу не
-  // подтверждается. Отклонение переспрашиваем: клиент об отказе не узнает, и вернуть заявку нельзя.
+  // Кнопки карточки. Мастера подтверждает сотрудник (решение основателя 31.12): в салоне с мастерами всегда
+  // окно выбора, даже когда мастер в заявке есть, ведь агент мог понять клиента неверно.
+  // Отклонение переспрашиваем: клиент об отказе не узнает, и вернуть заявку нельзя.
   function pressDraft(d: Draft, action: 'approve' | 'reject') {
     if (cardsJustMoved(cardsMovedAtRef.current)) return
     setDraftError(null)
     if (action === 'reject') setAsk({ kind: 'reject', id: d.id })
-    else if (!d.master_name && masters.length > 0) setAsk({ kind: 'master', id: d.id, seen: draftKey(d), picked: '', options: null, busy: [] })
+    else if (masters.length > 0) setAsk({ kind: 'master', id: d.id, seen: draftKey(d), picked: null, options: null, busy: [] })
     else void decideDraft(d, action)
   }
 
@@ -1046,13 +1047,11 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     const options = data.masters?.length ? data.masters : null
     const busy = code === 'master_busy' && data.conflict?.masterName ? [data.conflict.masterName] : []
     if (chosen) {
-      const again = badMaster || code === 'master_required' || code === 'master_busy' || code === 'draft_changed'
-      if (again) setAsk(prev => (prev?.kind === 'master' && prev.id === d.id ? { ...prev, picked: '', options: options ?? prev.options, busy: [...prev.busy, ...busy] } : prev))
-      return
-    }
-    const free = draftMasters(d, options).some(m => !busy.includes(m) && !masterBusyFor(d, m))
-    if ((code === 'master_required' && options) || (code === 'master_busy' && free)) {
-      setAsk({ kind: 'master', id: d.id, seen: draftKey(d), picked: '', options, busy })
+      // Этот мастер не прошёл: сами никого не отмечаем. Заявка изменилась: отметка по новой заявке.
+      const picked = code === 'draft_changed' ? null : badMaster || code === 'master_required' || code === 'master_busy' ? '' : undefined
+      if (picked !== undefined) setAsk(prev => (prev?.kind === 'master' && prev.id === d.id ? { ...prev, seen: draftKey(d), picked, options: options ?? prev.options, busy: [...prev.busy, ...busy] } : prev))
+    } else if (code === 'master_required' && options) {
+      setAsk({ kind: 'master', id: d.id, seen: draftKey(d), picked: null, options, busy })
     }
   }
 
@@ -1168,7 +1167,10 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     // Клиент поменял заявку, пока выбирали мастера: прежний выбор к новой заявке не относится.
     const changed = draftKey(d) !== ask.seen
     const options = draftMasters(d, ask.options)
-    const picked = !changed && options.includes(ask.picked) ? ask.picked : ''
+    const isBusy = (m: string) => ask.busy.includes(m) || masterBusyFor(d, m)
+    // Сам сотрудник ещё не выбирал: отмечен мастер из заявки, если он свободен.
+    const wanted = changed || ask.picked === null ? (d.master_name && !isBusy(d.master_name) ? d.master_name : '') : ask.picked
+    const picked = options.includes(wanted) ? wanted : ''
     const problem = changed ? t(lang, 'draftChanged') : draftError?.id === d.id ? draftError.text : null
     return (
       <PlannerDialog
@@ -1190,7 +1192,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
                 onChange={() => { setAsk({ ...ask, seen: draftKey(d), picked: m }); setDraftError(null) }}
               />
               <span>{m}</span>
-              {(ask.busy.includes(m) || masterBusyFor(d, m)) && <span className={busyTextClass} style={busyTextStyle}>{t(lang, 'timeBusy')}</span>}
+              {isBusy(m) && <span className={busyTextClass} style={busyTextStyle}>{t(lang, 'timeBusy')}</span>}
             </label>
           ))}
         </div>
@@ -1274,7 +1276,8 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
                   )}
                   <div className="flex gap-4 pt-1">
                     <button
-                      disabled={busyId === d.id}
+                      // Пока расписание не пришло, мастеров салона не знаем, а подтверждать мимо выбора нельзя.
+                      disabled={busyId === d.id || loading}
                       onClick={() => pressDraft(d, 'approve')}
                       className="text-sm plnr-accent disabled:opacity-50 rounded-lg px-4 min-h-11"
                     >
@@ -1458,11 +1461,12 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
 }
 
 // Вопрос, на который ждём ответа. master: seen это заявка, какой её видел человек; options: список мастеров из
-// ответа сервера (null: по списку салона); busy: кого сервер назвал занятым.
+// ответа сервера (null: по списку салона); picked: кого отметил сотрудник (null: ещё не выбирал);
+// busy: кого сервер назвал занятым.
 type Ask =
   | { kind: 'reject'; id: string }
   | { kind: 'cancel' | 'noShow'; booking: Booking }
-  | { kind: 'master'; id: string; seen: string; picked: string; options: string[] | null; busy: string[] }
+  | { kind: 'master'; id: string; seen: string; picked: string | null; options: string[] | null; busy: string[] }
 
 const draftKey = (d: Draft) => JSON.stringify([d.service_name, d.master_name, d.starts_at, d.duration_minutes, d.customer_name, d.customer_phone, d.notes])
 

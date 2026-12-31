@@ -48,6 +48,12 @@ async function reject() {
   await settle(500)
   await click(byText('button', 'Да, отклонить'))
 }
+// Мастер в заявке есть: в окне он уже отмечен.
+async function approve() {
+  await click(byText('button', 'Подтвердить'))
+  await settle(500)
+  await click([...document.querySelectorAll('dialog button')].find(b => b.textContent?.trim() === 'Подтвердить')!)
+}
 const listCalls = () => calls.filter(c => c.method === 'GET' && /\/(bookings|booking-drafts)(\?|$)/.test(c.url)).length
 const isLive = (url: string) => url.startsWith('/api/planner/bookings?view=live')
 
@@ -120,7 +126,7 @@ describe('планировщик обновляется сам', () => {
     await settle(10_100)
     const before = db.drafts
     db.drafts = []
-    await click(byText('button', 'Подтвердить'))
+    await approve()
     await settle()
     expect(text()).not.toContain('Алия')
     db.drafts = before
@@ -157,7 +163,7 @@ describe('планировщик обновляется сам', () => {
     override = null
     const stale = db.drafts
     db.drafts = []
-    await click(byText('button', 'Подтвердить'))
+    await approve()
     await settle()
     expect(text()).not.toContain('Алия')
     old(json(200, { drafts: stale, bookings: db.bookings, tag: 'old' }))
@@ -222,7 +228,7 @@ describe('планировщик обновляется сам', () => {
     override = (_url, method, signal) => (method === 'POST' ? new Promise<Response>((_, reject) => {
       signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
     }) : undefined)
-    await click(byText('button', 'Подтвердить'))
+    await approve()
     db.drafts = [draft('d2', 'Динара'), ...db.drafts]
     await settle(30_100)
     expect(text()).toContain('Не удалось')

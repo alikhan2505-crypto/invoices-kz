@@ -291,6 +291,11 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
     hush()
   }
 
+  // Человек коснулся экрана, звук есть, а заявка для сигнала уже старая: просить коснуться из-за неё больше незачем.
+  function forgetOld() {
+    if (call?.firstAt === null && Date.now() - call.at >= MISSED_FOR_MS) call = null
+  }
+
   async function onGesture(e: Event) {
     debug.log(e.type)
     const onButton = !!(e.target as Element | null)?.closest?.('[data-planner-sound]')
@@ -300,11 +305,14 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
       answer()
     }
     // Кнопку звука ведёт её обработчик: иначе касание включило бы звук, а нажатие тут же его выключило.
+    if (audible() && !suspect) forgetOld()
     if (!enabled || stopped || (audible() && !suspect) || onButton) return
     replaced = false
     if (FULL_TOUCHES.includes(e.type)) dropAsleep()
     if (audible()) return
-    if (await wake()) play()
+    if (!await wake()) return
+    play()
+    forgetOld()
   }
   const onReturn = () => {
     debug.log(document.visibilityState)
