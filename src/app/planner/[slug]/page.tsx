@@ -15,11 +15,12 @@ import {
   minutesForService, type MasterConflict, type ServiceMinutes,
 } from '@/lib/planner/bookingConflict'
 import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
-import { agendaSource, EMPTY_AGENDA, mergeAgenda, type Agenda, type Booking } from '@/lib/planner/agenda'
+import { agendaSource, EMPTY_AGENDA, mergeAgenda, type Agenda, type Booking, type Draft } from '@/lib/planner/agenda'
 import { startAutoRefresh, type AutoRefresh } from '@/lib/planner/autoRefresh'
 import { holdScroll } from '@/lib/planner/scrollAnchor'
 import { trackArrivals } from '@/lib/planner/newArrivals'
 import { startPlannerSound, type PlannerSound, type SoundState } from '@/lib/planner/plannerSound'
+import { PlannerDialog } from './PlannerDialog'
 import './planner-form.css'
 
 type LoginState = { code: string; botUsername: string; qrDataUrl: string | null }
@@ -54,6 +55,14 @@ const STRINGS = {
     confirm: 'Подтвердить',
     reject: 'Отклонить',
     decideFailed: 'Не удалось выполнить действие',
+    back: 'Назад',
+    rejectPrompt: 'Отклонить заявку клиента?',
+    rejectYes: 'Да, отклонить',
+    cancelYes: 'Да, отменить запись',
+    noShowYes: 'Да, не пришёл',
+    draftGone: 'Эта заявка уже обработана.',
+    draftChanged: 'Клиент изменил заявку. Проверьте её ещё раз.',
+    masterNotFit: 'Этот мастер не подходит. Выберите другого.',
     reconHeading: 'Вечерняя сверка',
     reconHint: 'Отметьте, кто пришёл. Сумма уйдёт в учёт CRM черновиком реализации, проверьте её.',
     reconCame: 'Пришёл',
@@ -152,6 +161,16 @@ const STRINGS = {
     confirm: 'Растау',
     reject: 'Қабылдамау',
     decideFailed: 'Әрекет орындалмады',
+    // kk: от back до noShowYes вычитано основателем 31.12.2026.
+    back: 'Артқа',
+    rejectPrompt: 'Клиенттің өтінімін қабылдамайсыз ба?',
+    rejectYes: 'Иә, қабылдамау',
+    cancelYes: 'Иә, жазылудан бас тарту',
+    noShowYes: 'Иә, келмеді',
+    // kk: draftGone, draftChanged, masterNotFit НЕ вычитаны (31.12.2026).
+    draftGone: 'Бұл өтінім өңделіп қойған.',
+    draftChanged: 'Клиент өтінімді өзгертті. Оны қайта тексеріңіз.',
+    masterNotFit: 'Бұл шебер сәйкес келмейді. Басқасын таңдаңыз.',
     reconHeading: 'Кешкі салыстыру',
     reconHint: 'Кім келгенін белгілеңіз. Сома CRM есебіне сатылым жобасы ретінде түседі, оны тексеріңіз.',
     reconCame: 'Келді',
@@ -853,6 +872,10 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   const [hintHidden, setHintHidden] = useState(false)
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
+  // Ошибка по заявке: показывается в её карточке или в открытом окне, а если заявки уже нет, вверху.
+  const [draftError, setDraftError] = useState<{ id: string; text: string } | null>(null)
+  const [ask, setAsk] = useState<Ask | null>(null)
+  const decidingRef = useRef(new Set<string>())
   const [busyId, setBusyId] = useState<string | null>(null)
   const [showAddForm, setShowAddForm] = useState(false)
   const [messageFor, setMessageFor] = useState<Booking | null>(null)
@@ -979,27 +1002,70 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     setBusyId(prev => (prev === id ? null : prev))
   }
 
-  async function decideDraft(id: string, action: 'approve' | 'reject') {
+  // Кнопки карточки. Мастера выбирает сотрудник (решение основателя 31.12): заявка без мастера сразу не
+  // подтверждается. Отклонение переспрашиваем: клиент об отказе не узнает, и вернуть заявку нельзя.
+  function pressDraft(d: Draft, action: 'approve' | 'reject') {
     if (cardsJustMoved(cardsMovedAtRef.current)) return
+    setDraftError(null)
+    if (action === 'reject') setAsk({ kind: 'reject', id: d.id })
+    else if (!d.master_name && masters.length > 0) setAsk({ kind: 'master', id: d.id, seen: draftKey(d), picked: '', options: null, busy: [] })
+    else void decideDraft(d, action)
+  }
+
+  async function decideDraft(d: Draft, action: 'approve' | 'reject', masterName?: string) {
+    const id = d.id
+    if (decidingRef.current.has(id)) return
+    decidingRef.current.add(id)
     setBusyId(id)
     setError(null)
+    setDraftError(null)
     await runAction(async signal => {
       const res = await fetch('/api/planner/booking-drafts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draftId: id, action }),
+        body: JSON.stringify({ draftId: id, action, masterName }),
         signal,
       }).catch(() => null)
-      if (!res?.ok) {
-        const data = await readJson(res)
-        setError(busyErrorText(data, lang) || data.error || t(lang, 'decideFailed'))
-      }
+      if (res?.ok) setAsk(prev => (prev?.kind === 'master' && prev.id === id ? null : prev))
+      else draftFailed(d, await readJson(res), masterName !== undefined)
     })
+    decidingRef.current.delete(id)
     releaseBusy(id)
   }
 
+  // Заявка не подтверждена. Дело в мастере: предлагаем выбрать другого, решает code ответа, а не текст.
+  function draftFailed(d: Draft, data: { code?: string; error?: string; masters?: string[]; conflict?: Partial<MasterConflict> }, chosen: boolean) {
+    const { code } = data
+    const badMaster = code === 'unknown_master' || code === 'master_not_for_service'
+    const text = code === 'draft_changed' ? t(lang, 'draftChanged')
+      : badMaster ? t(lang, 'masterNotFit')
+      : code === 'master_required' ? t(lang, 'chooseMaster')
+      : busyErrorText(data, lang) || data.error || t(lang, 'decideFailed')
+    setDraftError({ id: d.id, text })
+    const options = data.masters?.length ? data.masters : null
+    const busy = code === 'master_busy' && data.conflict?.masterName ? [data.conflict.masterName] : []
+    if (chosen) {
+      const again = badMaster || code === 'master_required' || code === 'master_busy' || code === 'draft_changed'
+      if (again) setAsk(prev => (prev?.kind === 'master' && prev.id === d.id ? { ...prev, picked: '', options: options ?? prev.options, busy: [...prev.busy, ...busy] } : prev))
+      return
+    }
+    const free = draftMasters(d, options).some(m => !busy.includes(m) && !masterBusyFor(d, m))
+    if ((code === 'master_required' && options) || (code === 'master_busy' && free)) {
+      setAsk({ kind: 'master', id: d.id, seen: draftKey(d), picked: '', options, busy })
+    }
+  }
+
+  // Из кого выбирать: список сервера, иначе кто делает услугу, иначе все мастера салона.
+  function draftMasters(d: Draft, fromServer: string[] | null): string[] {
+    if (fromServer) return fromServer
+    const doers = mastersForService({ services, masters, masterCategories }, d.service_name)
+    return doers.length > 0 ? doers : masters
+  }
+  // Только подсказка в списке: запись по этой же заявке могла уже создаться, решает сервер.
+  const masterBusyFor = (d: Draft, masterName: string) =>
+    !!findMasterConflict(bookings, { masterName, startsAt: d.starts_at, minutes: bookingMinutes(d, serviceMinutes) }, serviceMinutes)
+
   async function cancelBooking(id: string) {
-    if (!confirm(t(lang, 'confirmCancelPrompt'))) return
     setBusyId(id)
     setError(null)
     await runAction(async signal => {
@@ -1027,14 +1093,16 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
     return p ? String(p) : ''
   }
 
-  async function markVisit(b: Booking, came: boolean) {
+  function pressVisit(b: Booking, came: boolean) {
     if (cardsJustMoved(cardsMovedAtRef.current)) return
     setError(null)
-    if (came && !(Number(suggestedAmount(b).replace(',', '.')) > 0)) {
-      setError(t(lang, 'reconAmountNeeded'))
-      return
-    }
-    if (!came && !confirm(t(lang, 'reconNoShowConfirm'))) return
+    if (!came) setAsk({ kind: 'noShow', booking: b })
+    else if (Number(suggestedAmount(b).replace(',', '.')) > 0) void markVisit(b, true)
+    else setError(t(lang, 'reconAmountNeeded'))
+  }
+
+  async function markVisit(b: Booking, came: boolean) {
+    setError(null)
     setBusyId(b.id)
     await runAction(async signal => {
       const res = await fetch(`/api/planner/bookings/${b.id}`, {
@@ -1058,6 +1126,76 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   const roster: SalonRoster = { services, masters, masterCategories }
   // Открытая карточка показывает свежую запись: её могли перенести или отменить с другого устройства.
   const openBooking = selectedBooking && (bookings.find(b => b.id === selectedBooking.id) ?? selectedBooking)
+  const lostDraftError = draftError && !drafts.some(d => d.id === draftError.id) ? draftError.text : null
+
+  // Открытый вопрос. Данные в нём свежие: заявку или запись могли решить на другом устройстве.
+  function renderAsk() {
+    if (!ask) return null
+    const close = () => setAsk(null)
+    if ('booking' in ask) {
+      const b = bookings.find(x => x.id === ask.booking.id) ?? ask.booking
+      if (b.status !== ask.booking.status) return null
+      const noShow = ask.kind === 'noShow'
+      return (
+        <PlannerDialog
+          key={`${ask.kind}-${b.id}`}
+          title={t(lang, noShow ? 'reconNoShowConfirm' : 'confirmCancelPrompt')}
+          backLabel={t(lang, 'back')}
+          onClose={close}
+          action={{ label: t(lang, noShow ? 'noShowYes' : 'cancelYes'), onClick: () => { close(); void (noShow ? markVisit(b, false) : cancelBooking(b.id)) } }}
+        >
+          <AskFacts service={b.service_name} master={b.master_name} startsAt={b.starts_at} name={b.client_name} phone={b.client_phone} lang={lang} />
+        </PlannerDialog>
+      )
+    }
+    const d = drafts.find(x => x.id === ask.id)
+    if (!d) return <PlannerDialog key={`gone-${ask.id}`} title={t(lang, 'draftGone')} backLabel={t(lang, 'close')} onClose={close} />
+    const facts = <AskFacts service={d.service_name} master={d.master_name} startsAt={d.starts_at} name={d.customer_name} phone={d.customer_phone} notes={d.notes} lang={lang} />
+    if (ask.kind === 'reject') {
+      return (
+        <PlannerDialog
+          key={`reject-${d.id}`}
+          title={t(lang, 'rejectPrompt')}
+          backLabel={t(lang, 'back')}
+          onClose={close}
+          action={{ label: t(lang, 'rejectYes'), onClick: () => { close(); void decideDraft(d, 'reject') } }}
+        >
+          {facts}
+        </PlannerDialog>
+      )
+    }
+    // Клиент поменял заявку, пока выбирали мастера: прежний выбор к новой заявке не относится.
+    const changed = draftKey(d) !== ask.seen
+    const options = draftMasters(d, ask.options)
+    const picked = !changed && options.includes(ask.picked) ? ask.picked : ''
+    const problem = changed ? t(lang, 'draftChanged') : draftError?.id === d.id ? draftError.text : null
+    return (
+      <PlannerDialog
+        key={`master-${d.id}`}
+        title={t(lang, 'chooseMaster')}
+        backLabel={t(lang, 'back')}
+        onClose={close}
+        action={{ label: t(lang, 'confirm'), disabled: !picked || busyId === d.id, onClick: () => { if (picked) void decideDraft(d, 'approve', picked) } }}
+      >
+        {facts}
+        {problem && <div role="alert" className="text-red-400" style={busyTextStyle}>{problem}</div>}
+        <div role="radiogroup" aria-label={t(lang, 'masterLabel')} className="plnr-masters">
+          {options.map(m => (
+            <label key={m}>
+              <input
+                type="radio"
+                name="draft-master"
+                checked={picked === m}
+                onChange={() => { setAsk({ ...ask, seen: draftKey(d), picked: m }); setDraftError(null) }}
+              />
+              <span>{m}</span>
+              {(ask.busy.includes(m) || masterBusyFor(d, m)) && <span className={busyTextClass} style={busyTextStyle}>{t(lang, 'timeBusy')}</span>}
+            </label>
+          ))}
+        </div>
+      </PlannerDialog>
+    )
+  }
 
   return (
     <main ref={rootRef} className="planner-shell plnr-page min-h-screen" data-planner-theme={theme}>
@@ -1113,7 +1251,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
           </div>
         </div>
 
-        {error && <div className="text-sm text-red-400 bg-red-950/40 rounded-lg p-3">{error}</div>}
+        {(error || lostDraftError) && <div role="alert" className="text-sm text-red-400 bg-red-950/40 rounded-lg p-3">{error || lostDraftError}</div>}
 
         {drafts.length > 0 && (
           <section>
@@ -1122,27 +1260,29 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
               {drafts.map(d => (
                 <div key={d.id} data-scroll-anchor className="plnr-card rounded-xl p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="font-medium">{d.service_name}{d.master_name ? ` — ${d.master_name}` : ''}</div>
+                    <div className="font-medium">{d.service_name} — {d.master_name || <span className="plnr-no-master">{t(lang, 'unassigned')}</span>}</div>
                     {d.channel && <div className="text-xs plnr-text-2 shrink-0">{CHANNEL_LABEL[d.channel] || d.channel}</div>}
                   </div>
                   <div className="text-sm plnr-text-2">{fmtDateTime(d.starts_at, lang)}</div>
                   <div className="text-sm plnr-text-2">{d.customer_name || t(lang, 'noName')}{d.customer_phone ? `, ${d.customer_phone}` : ''}</div>
                   {d.notes && <div className="text-sm plnr-text-2">{d.notes}</div>}
-                  {d.status === 'error' && d.error_message && (
-                    <div className="text-sm text-red-400">{t(lang, 'lastErrorPrefix')} {d.error_message}</div>
+                  {draftError?.id === d.id && !(ask?.kind === 'master' && ask.id === d.id) ? (
+                    <div role="alert" className="text-sm text-red-400" style={busyTextStyle}>{draftError.text}</div>
+                  ) : d.status === 'error' && d.error_message && (
+                    <div className="text-sm text-red-400" style={busyTextStyle}>{t(lang, 'lastErrorPrefix')} {d.error_message}</div>
                   )}
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex gap-4 pt-1">
                     <button
                       disabled={busyId === d.id}
-                      onClick={() => decideDraft(d.id, 'approve')}
-                      className="text-sm plnr-accent disabled:opacity-50 rounded-lg px-3 py-1.5"
+                      onClick={() => pressDraft(d, 'approve')}
+                      className="text-sm plnr-accent disabled:opacity-50 rounded-lg px-4 min-h-11"
                     >
                       {t(lang, 'confirm')}
                     </button>
                     <button
                       disabled={busyId === d.id}
-                      onClick={() => decideDraft(d.id, 'reject')}
-                      className="text-sm plnr-quiet disabled:opacity-50 rounded-lg px-3 py-1.5"
+                      onClick={() => pressDraft(d, 'reject')}
+                      className="text-sm plnr-quiet disabled:opacity-50 rounded-lg px-4 min-h-11"
                     >
                       {t(lang, 'reject')}
                     </button>
@@ -1193,14 +1333,14 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
                   <div className="flex gap-2">
                     <button
                       disabled={busyId === b.id}
-                      onClick={() => markVisit(b, true)}
+                      onClick={() => pressVisit(b, true)}
                       className="text-sm plnr-accent disabled:opacity-50 rounded-lg px-3 py-2 min-h-[40px]"
                     >
                       {t(lang, 'reconCame')}
                     </button>
                     <button
                       disabled={busyId === b.id}
-                      onClick={() => markVisit(b, false)}
+                      onClick={() => pressVisit(b, false)}
                       className="text-sm plnr-quiet disabled:opacity-50 rounded-lg px-3 py-2 min-h-[40px]"
                     >
                       {t(lang, 'reconNoShow')}
@@ -1279,6 +1419,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
         </section>
       </div>
 
+      {renderAsk()}
       {openBooking && (
         <BookingActionsModal
           booking={openBooking}
@@ -1286,7 +1427,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
           onClose={() => setSelectedBooking(null)}
           onMessage={openBooking.conversation_id ? () => { setMessageFor(openBooking); setSelectedBooking(null) } : null}
           onReschedule={() => { setRescheduleFor(openBooking); setSelectedBooking(null) }}
-          onCancel={() => { setSelectedBooking(null); void cancelBooking(openBooking.id) }}
+          onCancel={() => { setSelectedBooking(null); setAsk({ kind: 'cancel', booking: openBooking }) }}
         />
       )}
       {selectedClient && (
@@ -1312,6 +1453,35 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
         <RescheduleModal booking={rescheduleFor} bookings={bookings} serviceMinutes={serviceMinutes} lang={lang} onClose={() => setRescheduleFor(null)} runAction={runAction} onSaved={() => setRescheduleFor(null)} />
       )}
     </main>
+  )
+}
+
+// Вопрос, на который ждём ответа. master: seen это заявка, какой её видел человек; options: список мастеров из
+// ответа сервера (null: по списку салона); busy: кого сервер назвал занятым.
+type Ask =
+  | { kind: 'reject'; id: string }
+  | { kind: 'cancel' | 'noShow'; booking: Booking }
+  | { kind: 'master'; id: string; seen: string; picked: string; options: string[] | null; busy: string[] }
+
+const draftKey = (d: Draft) => JSON.stringify([d.service_name, d.master_name, d.starts_at, d.duration_minutes, d.customer_name, d.customer_phone, d.notes])
+
+// О какой заявке или записи вопрос.
+function AskFacts({ service, master, startsAt, name, phone, notes, lang }: {
+  service: string
+  master: string | null
+  startsAt: string
+  name: string | null
+  phone: string | null
+  notes?: string | null
+  lang: Lang
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="font-medium">{service} — {master || t(lang, 'unassigned')}</div>
+      <div className="plnr-text-2">{fmtDateTime(startsAt, lang)}</div>
+      <div className="plnr-text-2">{name || t(lang, 'noName')}{phone ? `, ${phone}` : ''}</div>
+      {notes && <div className="plnr-text-2">{notes}</div>}
+    </div>
   )
 }
 

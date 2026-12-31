@@ -70,7 +70,6 @@ beforeEach(() => {
   onPost = () => ({ ok: true })
   urls = []; hidden = false
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
-  vi.stubGlobal('confirm', () => true)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     urls.push(url)
     const meta = { at: now(), salonId: db.salonId }

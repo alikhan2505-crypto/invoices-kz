@@ -42,6 +42,12 @@ async function type(el: HTMLInputElement | HTMLSelectElement, v: string) {
     el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
   })
 }
+// Отклонение переспрашивает своим окном, первые мгновения оно нажатий не принимает.
+async function reject() {
+  await click(byText('button', 'Отклонить'))
+  await settle(500)
+  await click(byText('button', 'Да, отклонить'))
+}
 const listCalls = () => calls.filter(c => c.method === 'GET' && /\/(bookings|booking-drafts)(\?|$)/.test(c.url)).length
 const isLive = (url: string) => url.startsWith('/api/planner/bookings?view=live')
 
@@ -49,7 +55,6 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: NOW })
   override = null; calls = []
   db = { drafts: [draft('d1', 'Алия')], bookings: [booking('b1', 'Салтанат', '2026-12-29T08:00:00+00:00')], session: 200, status: 200 }
-  vi.stubGlobal('confirm', () => true)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method || 'GET'
     calls.push({ url, method })
@@ -180,7 +185,7 @@ describe('планировщик обновляется сам', () => {
 
   it('обрыв связи во время действия: понятная ошибка, кнопки живы, опрос идёт', async () => {
     override = () => { throw new TypeError('Failed to fetch') }
-    await click(byText('button', 'Отклонить'))
+    await reject()
     await settle()
     expect(text()).toContain('Не удалось')
     expect((byText('button', 'Отклонить') as HTMLButtonElement).disabled).toBe(false)
@@ -200,15 +205,16 @@ describe('планировщик обновляется сам', () => {
     await click(byText('button', 'Отклонить'))
     await click(byText('button', 'Пришёл'))
     expect(posts()).toBe(0)
+    expect(document.querySelector('dialog')).toBeNull()
     expect(text()).not.toContain('Укажите сумму визита')
     await settle(500)
-    await click(byText('button', 'Отклонить'))
+    await reject()
     expect(posts()).toBe(1)
   })
 
   it('опрос, который ничего не изменил, нажатию не мешает', async () => {
     await settle(10_000)
-    await click(byText('button', 'Отклонить'))
+    await reject()
     expect(calls.filter(c => c.method === 'POST' && c.url === '/api/planner/booking-drafts')).toHaveLength(1)
   })
 

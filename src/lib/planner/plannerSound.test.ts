@@ -659,6 +659,78 @@ describe('iPhone: после фона звуку не верим до перво
 })
 
 // Основатель не заметил просьбу в шапке (31.12): при неуслышанной заявке кнопка становится плашкой, см. planner-form.css.
+describe('нажали кнопку звука', () => {
+  const button = () => document.querySelector('[data-planner-sound]') as HTMLButtonElement
+  // Как на странице: звук слышен, значит нажатие просит выключить, иначе включить.
+  beforeEach(() => {
+    document.body.innerHTML = '<button data-planner-sound></button>'
+    button().onclick = () => sound!.setEnabled(last() !== 'on')
+  })
+  afterEach(() => { document.body.innerHTML = '' })
+  const touchButton = () => { press(button()); send('touchstart', button()); release(button()) }
+  const key = () => {
+    button().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    button().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+  }
+  const voiceOver = () => button().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+
+  it.each([['пальцем', touchButton], ['с клавиатуры', key], ['через VoiceOver', voiceOver]])('во время звонка %s: тишина, звук остаётся включён; следующее нажатие выключает', async (_, push) => {
+    start(); await tick()
+    sound!.ring(); await tick(2_500)
+    push(); await tick(10_000)
+    expect(starts()).toEqual([0, 2_000])
+    expect(sounding()).toBe(0)
+    expect(last()).toBe('on')
+    expect(localStorage.getItem('planner_sound')).toBeNull()
+    push(); await tick()
+    expect(last()).toBe('off')
+    expect(localStorage.getItem('planner_sound')).toBe('off')
+  })
+
+  it('звонок остановили касанием экрана, потом нажали кнопку: звук выключается сразу', async () => {
+    start(); await tick()
+    sound!.ring(); await tick(2_500)
+    touch(); await tick(100)
+    voiceOver(); await tick()
+    expect(last()).toBe('off')
+  })
+
+  it('палец лёг на кнопку до звонка, отпустили уже во время: звонок стих, звук включён', async () => {
+    start(); await tick()
+    press(button()); sound!.ring(); await tick(500)
+    release(button()); await tick(10_000)
+    expect(starts()).toEqual([0])
+    expect(last()).toBe('on')
+  })
+
+  it('палец сполз с кнопки во время звонка: следующее нажатие в тишине выключает', async () => {
+    start(); await tick()
+    sound!.ring(); await tick(2_500)
+    press(button()); release(); await tick(100)
+    touchButton(); await tick()
+    expect(last()).toBe('off')
+  })
+
+  it('звонок уже кончился: нажатие выключает', async () => {
+    start(); await tick()
+    sound!.ring(); await tick(10_100)
+    touchButton(); await tick()
+    expect(last()).toBe('off')
+  })
+
+  it('висит плашка о пропущенной заявке: нажатие будит звук, он остаётся включён', async () => {
+    allowed = false
+    start(); await tick(1_000)
+    sound!.ring(); await tick(60_000)
+    expect(document.documentElement.hasAttribute('data-planner-missed')).toBe(true)
+    touchButton(); await tick(3_000)
+    expect(last()).toBe('on')
+    expect(heard).toHaveLength(1)
+    expect(document.documentElement.hasAttribute('data-planner-missed')).toBe(false)
+    expect(localStorage.getItem('planner_sound')).toBe('on')
+  })
+})
+
 describe('заявка пришла, а звука нет', () => {
   const missed = () => document.documentElement.hasAttribute('data-planner-missed')
 

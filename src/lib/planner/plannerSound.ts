@@ -51,7 +51,8 @@ type Call = { at: number; once: boolean; firstAt: number | null; doubtful: boole
 
 export type PlannerSound = {
   ring: () => void
-  // Вызывать из нажатия: включение сразу играет звук, один раз.
+  // Вызывать из нажатия: включение сразу играет звук, один раз. Выключение во время звонка только его
+  // останавливает, звук остаётся включён (31.12).
   setEnabled: (on: boolean) => void
   // Скрытую вкладку есть смысл опрашивать, только если звук из неё слышен.
   pollsHidden: () => boolean
@@ -114,9 +115,12 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
   // Мёртвый контекст уже меняли: второй подряд не меняем, ждём касания.
   let replaced = false
   let shown: SoundState | null = null
+  // Касание кнопки звука уже остановило звонок: само нажатие звук не выключит.
+  let hushedByButton = false
   // После context: строка рисуется сразу и спрашивает его.
   const debug = soundDebug(() => context)
 
+  const ringsNow = () => !!call && !call.once && (ringing || (call.firstAt !== null && Date.now() - call.firstAt < RING_MS))
   const audible = () => enabled && !stopped && context?.state === 'running' && buffer !== null
 
   // Заявка есть, а звука нет: по этому признаку просьба коснуться становится плашкой (planner-form.css).
@@ -280,15 +284,23 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
     closeContext()
   }
 
+  // Человек остановил звонок. Одиночный сигнал не обрываем: он сам ответ на касание.
+  function answer() {
+    if (!call || call.once) return
+    call.once = true
+    hush()
+  }
+
   async function onGesture(e: Event) {
     debug.log(e.type)
-    // Одиночный сигнал касание не обрывает: он сам ответ на касание.
-    if (call && !call.once && isNewTouch(e)) {
-      call.once = true
-      hush()
+    const onButton = !!(e.target as Element | null)?.closest?.('[data-planner-sound]')
+    if (e.type === 'pointerdown' || e.type === 'keydown') hushedByButton = false
+    if (isNewTouch(e)) {
+      if (onButton && ringsNow()) hushedByButton = true
+      answer()
     }
     // Кнопку звука ведёт её обработчик: иначе касание включило бы звук, а нажатие тут же его выключило.
-    if (!enabled || stopped || (audible() && !suspect) || (e.target as Element | null)?.closest?.('[data-planner-sound]')) return
+    if (!enabled || stopped || (audible() && !suspect) || onButton) return
     replaced = false
     if (FULL_TOUCHES.includes(e.type)) dropAsleep()
     if (audible()) return
@@ -340,6 +352,12 @@ export function startPlannerSound(onState: (state: SoundState) => void): Planner
     setEnabled(on) {
       if (stopped) return
       debug.log(on ? 'кнопка: включить' : 'кнопка: выключить')
+      const onlyHush = !on && (hushedByButton || ringsNow())
+      hushedByButton = false
+      if (onlyHush) {
+        answer()
+        return
+      }
       saveEnabled(on)
       choose(on)
       if (!on) return
