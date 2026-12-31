@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { almatyHm, bookingMinutes, serviceMinutesMap, type ServiceMinutes } from '@/lib/planner/bookingConflict'
+import { linkedToServices, mastersForService } from '@/lib/planner/bookingForm'
 
 export type SalonInfo = {
   siteId: string
@@ -8,11 +9,8 @@ export type SalonInfo = {
   // «Маникюр: 6000 ₸, 60 мин», только услуги с заполненной ценой или минутами.
   servicePrices?: string[]
   masters: string[]
-  // Groups masters for the planner's timeline calendar
-  // (/planner/[slug]) -- unused by the AI prompt block below, only the
-  // planner bookings route (src/app/api/planner/bookings/route.ts) reads
-  // it. Kept on this same type rather than a second DB round-trip since
-  // loadAgentSalonInfo already fetches the salon row it lives on.
+  // Из мастера салона это «услуга → мастера», у салона админа свои категории («Ногти»):
+  // различает linkedToServices (planner/bookingForm.ts).
   masterCategories: { name: string; masters: string[] }[]
   workingHours?: string
   // Конец слота (длительность записи, иначе услуги, иначе 60 минут): находка основателя 28.12,
@@ -155,9 +153,15 @@ function nextTwoWeeksTable(): string {
 // Kept OUT of the universal businessContextLine so every non-salon agent's
 // prompt stays byte-for-byte unchanged; callers append this only when the
 // agent has salon_site_id set.
+//
+// Про сегодняшнее время сказано с обеих сторон границы: 31.12.2026 в 11:40 на просьбу «сегодня на 3 часа
+// дня» агент ответил «это совсем скоро, могу предложить завтра». Прежняя строка говорила только, когда
+// отказывать («сначала уточни другое время»), и модель распространила это на любое время сегодня.
 export function buildSalonBlock(info: SalonInfo): string {
+  const now = almatyNow(0)
+  const hm = now.toISOString().slice(11, 16)
   const lines = [
-    `Сейчас: ${formatWithTime(almatyNow(0))} (часовой пояс салона: Алматы, UTC+5). Если клиент просит время сегодняшним же днём, которое уже прошло относительно текущего времени -- не подтверждай его как есть, сначала уточни другое время.`,
+    `Сейчас: ${formatWithTime(now)} (часовой пояс салона: Алматы, UTC+5). Время сегодня позже ${hm} ещё не прошло: если оно в часы работы и не занято, это обычное время для записи, даже если до него меньше часа. Принимай его сразу, не отговаривай и не предлагай вместо него другой день. Время сегодня раньше ${hm} уже прошло: его не подтверждай, спроси другое.`,
     `Даты на ближайшие две недели по дням недели: ${nextTwoWeeksTable()}. Когда клиент называет день недели, "завтра", "послезавтра" или "через неделю" -- бери ТОЧНУЮ дату из этого списка, никогда не вычисляй её самостоятельно.`,
   ]
   if (info.services.length) lines.push(`Услуги: ${info.services.join(', ')}.`)
@@ -165,6 +169,13 @@ export function buildSalonBlock(info: SalonInfo): string {
   // и оно должно совпасть с услугой салона буква в букву.
   if (info.servicePrices?.length) lines.push(`Цены и длительность услуг: ${info.servicePrices.join('; ')}. Если в описании указаны другие цены или длительность услуг, верны эти. Правило про цены только из каталога относится к товарам, а не к услугам. Если цены услуги здесь и в описании нет, не выдумывай её, скажи, что уточнишь.`)
   if (info.masters.length) lines.push(`Мастера: ${info.masters.join(', ')}.`)
+  if (linkedToServices(info)) {
+    const doers = info.services.map((s) => ({ s, who: mastersForService(info, s) }))
+    const known = doers.filter((d) => d.who.length > 0).map((d) => `${d.s}: ${d.who.join(', ')}`)
+    const unknown = doers.filter((d) => d.who.length === 0).map((d) => d.s)
+    if (known.length) lines.push(`Кто какую услугу делает: ${known.join('; ')}. Другого мастера на эти услуги не предлагай.`)
+    if (unknown.length) lines.push(`Услуги, у которых мастер не указан: ${unknown.join(', ')}. Записывай на них как обычно, но мастера сам не называй: его выберет салон.`)
+  }
   if (info.workingHours) lines.push(`Часы работы: ${info.workingHours}. Если в описании указаны другие часы, верны эти.`)
   if (info.upcomingBookings.length) {
     const busy = info.upcomingBookings

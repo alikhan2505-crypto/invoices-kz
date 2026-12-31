@@ -1308,6 +1308,42 @@ describe('какого мастера выбрал клиент', () => {
   })
 })
 
+// 31.12.2026: мастер известен по привязке «услуга → мастера», модель о нём может и не сказать.
+describe('салон с привязкой мастеров к услугам', () => {
+  beforeEach(() => {
+    Object.assign(h.db.tables.salon_sites[0].salon, { masters: ['Лариса', 'Павел'], masterCategories: [{ name: 'Маникюр', masters: ['Лариса'] }, { name: 'Педикюр', masters: ['Павел'] }] })
+  })
+  const PAVEL = `Запишите к Павлу на маникюр завтра в 15:00. ${ASK_2}`
+
+  it('единственный мастер занят: второй клиент слышит отказ, заявки нет', async () => {
+    h.db.tables.salon_bookings = [{ id: 'b9', site_id: 's1', conversation_id: null, service_name: 'Маникюр', master_name: 'Лариса', client_name: 'Салтанат', duration_minutes: 60, status: 'confirmed', starts_at: at(1, '14:30') }]
+    const busy = 'К сожалению, в 15:00 уже занято. Подойдёт 16:00?'
+    await turn(`${ASK_1}. ${ASK_2}`, [call()], busy)
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toBe(busy)
+  })
+  it('мастер подставлен сервером: слова о нём правда и уходят дословно', async () => {
+    const ok = 'Заявка на маникюр к Ларисе завтра в 15:00 передана владельцу, он её подтвердит.'
+    await turn(`${ASK_1}. ${ASK_2}`, [call()], ok)
+    expect(drafts()[0].master_name).toBe('Лариса')
+    expect(lastOut()).toBe(ok)
+  })
+  it('назван мастер не той услуги: предложение другого уходит дословно, «да» создаёт заявку к нему', async () => {
+    const offer = 'Павел маникюр не делает, его делает Лариса. Записать вас к ней?'
+    await turn(PAVEL, [call({ master_name: 'Павел' })], offer)
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toBe(offer)
+    await turn('Да', [call({ master_name: 'Лариса' })], 'Заявка на маникюр к Ларисе завтра в 15:00 передана владельцу.')
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].master_name).toBe('Лариса')
+  })
+  it('модель при этом обещает запись: ложь не уходит, клиент узнаёт, кто делает', async () => {
+    await turn(PAVEL, [call({ master_name: 'Павел' })], 'Готово, записала вас к Павлу на маникюр!')
+    expect(drafts()).toHaveLength(0)
+    expect(lastOut()).toBe('Эту услугу делает Лариса. Записать вас к этому мастеру?')
+  })
+})
+
 describe('близкий в разговоре это не вторая запись', () => {
   it.each([
     'Мне подруга посоветовала ваш салон. Запишите на маникюр завтра в 15:00.', 'Подруга посоветовала ваш салон. Запишите меня на маникюр завтра в 15:00.', 'Мне вас посоветовала подруга Дана. Запишите меня на маникюр завтра в 15:00.',

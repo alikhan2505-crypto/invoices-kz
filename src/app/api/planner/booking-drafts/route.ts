@@ -23,10 +23,19 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ drafts })
 }
 
-// POST { draftId, action: 'approve' | 'reject' } -- mirrors
+// POST { draftId, action: 'approve' | 'reject', masterName? } -- mirrors
 // ai-agent/invoice-drafts/route.ts exactly, scoped by site_id instead of
 // agent ownership. approve also serves as retry for status='error' drafts,
 // same idempotency guarantee as confirmBookingDraft's atomic claim.
+//
+// masterName: мастер, которого выбрал сотрудник. Мастер не известен или не подходит: ответ с code и masters
+// (из кого выбирать), запись не создана, клиенту ничего не ушло, заявка ждёт дальше.
+const MASTER_ERRORS = {
+  master_required: { status: 409, error: 'Выберите мастера' },
+  unknown_master: { status: 400, error: 'Выберите мастера из списка салона' },
+  master_not_for_service: { status: 400, error: 'Этот мастер не делает выбранную услугу' },
+}
+
 export async function POST(req: NextRequest) {
   const session = await requirePlannerSession(req)
   if ('error' in session) return NextResponse.json({ error: session.error }, { status: session.status })
@@ -59,10 +68,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, status: 'rejected' })
   }
 
-  const result = await confirmBookingDraft(supabase, draftId)
+  const masterName = typeof body.masterName === 'string' ? body.masterName.trim().slice(0, 100) || null : null
+  const result = await confirmBookingDraft(supabase, draftId, { masterName })
   // Мастер в это время уже занят: 409 с данными пересечения, планировщик показывает строку на своём языке.
   if (!result.ok && result.code === 'master_busy' && result.conflict) {
     return NextResponse.json(masterBusyPayload(result.conflict, result.error || 'Мастер в это время занят'), { status: 409 })
+  }
+  if (!result.ok && result.code && result.code !== 'master_busy') {
+    const { status, error } = MASTER_ERRORS[result.code]
+    return NextResponse.json({ error, code: result.code, masters: result.masters ?? [] }, { status })
   }
   if (!result.ok) {
     // 'draft already claimed' = a concurrent approve won the atomic claim

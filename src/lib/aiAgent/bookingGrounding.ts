@@ -143,6 +143,9 @@ export function masterMentions(said: string, masters: string[]): MasterMention[]
   return found
 }
 export const mastersIn = (said: string, masters: string[]) => [...new Set(masterMentions(said, masters).map(m => m.name))]
+/** «Только не к Ларисе», «кроме Ларисы»: masterMentions таких пропускает. */
+const DENIED = new RegExp(`${NOT_THIS.source.replace(/\$$/, '')}(\\p{L}+)`, 'gu')
+const mastersDenied = (said: string, masters: string[]) => (masters.length === 0 ? [] : [...plain(said).matchAll(DENIED)].flatMap(m => mastersIn(m[1], masters)))
 
 /** Из имени остаются только слова, которые клиент написал сам (окончание может отличаться). */
 export function saidName(name: string, client: string[]): string {
@@ -316,6 +319,7 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
       last = null
       anyone = true
     }
+    for (const name of mastersDenied(l.text, masters)) refused.add(name)
     const mentions = masterMentions(l.text, masters)
     for (const m of mentions) if (shown.has(m.name) && m.at > other) offeredBy.add(m.name)
     const said = mentions.filter(m => m.to || !isOwn(m.name))
@@ -416,6 +420,8 @@ export interface Grounded {
   confirm: boolean
   // Запись для другого человека: сохранённое имя собеседника не подставлять.
   forOther: boolean
+  // Мастера, от которых клиент отказался: «только не к Ларисе», «к другому мастеру».
+  refused: string[]
 }
 
 /**
@@ -482,5 +488,5 @@ export function groundBookingInput(raw: BookingToolInput, words: DialogWords, se
     const first = client.flatMap(phonesIn)[0]
     if (first && !saidPhone(phone, [first])) input.customer_phone = first
   }
-  return { input, missing, confirm, forOther: !!other }
+  return { input, missing, confirm, forOther: !!other, refused: [...chosen.refused] }
 }

@@ -12,8 +12,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/planner/bookingConflictDb', () => ({
   loadMasterConflict: async (...args: unknown[]) => { h.conflictCalls.push(args); return h.conflict },
+  loadMasterConflicts: async (...args: unknown[]) => { h.conflictCalls.push(args); return new Map(h.conflict ? [['Лариса', h.conflict]] : []) },
 }))
-vi.mock('./salonContext', () => ({ loadAgentSalonInfo: async () => ({ serviceMinutes: { 'маникюр': 90 } }) }))
+vi.mock('./salonContext', () => ({ loadAgentSalonInfo: async () => ({ services: ['Маникюр'], masters: ['Лариса'], masterCategories: [], serviceMinutes: { 'маникюр': 90 } }) }))
 vi.mock('./channelSend', () => ({ sendIntoConversation: async () => null }))
 vi.mock('@/lib/notifications', () => ({ createNotification: async () => {} }))
 vi.mock('@/lib/notificationPrefsServer', () => ({ notifyOwnerTelegram: async () => {} }))
@@ -56,13 +57,13 @@ beforeEach(() => {
   h.updates = []
   h.draft = {
     id: 'd1', site_id: 's1', service_name: 'Маникюр', master_name: 'Лариса', starts_at: kz('15:30'),
-    duration_minutes: null, customer_name: 'Айгерим', customer_phone: '+77010000000', conversation_id: 'c1', booking_id: null,
+    duration_minutes: null, customer_name: 'Айгерим', customer_phone: '+77010000000', conversation_id: 'c1', booking_id: null, status: 'pending_approval',
   }
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
 describe('create_booking_draft: мастер занят', () => {
-  const salon = { siteId: 's1', services: ['Маникюр'], masters: ['Лариса'], serviceMinutes: { 'маникюр': 90 } }
+  const salon = { siteId: 's1', services: ['Маникюр'], masters: ['Лариса'], masterCategories: [], serviceMinutes: { 'маникюр': 90 } }
   const input = { service_name: 'Маникюр', master_name: 'Лариса', requested_date: '2027-01-15', requested_time: '16:00' }
   const words = { lines: [{ from: 'client' as const, text: 'Запишите к Ларисе на маникюр 15 января в 16:00' }] }
 
@@ -73,7 +74,7 @@ describe('create_booking_draft: мастер занят', () => {
     expect((out as { error?: string }).error).toContain('15:00–16:30')
     expect((out as { error?: string }).error).not.toContain('Салтанат')
     expect(h.inserts.filter((i) => i.table === 'ai_agent_booking_drafts')).toHaveLength(0)
-    expect(h.conflictCalls[0][2]).toMatchObject({ masterName: 'Лариса', startsAt: kz('16:00'), minutes: 90 })
+    expect(h.conflictCalls[0].slice(2, 4)).toMatchObject([['Лариса'], { startsAt: kz('16:00'), minutes: 90 }])
   })
 
   it('время свободно: черновик создаётся как раньше', async () => {
