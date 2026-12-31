@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendIntoConversation } from './channelSend'
 import { validateBookingInput, normalizeBookingToolInput, resolveAgainstList, type BookingToolInput } from './bookingDrafts'
-import { clientTexts, groundBookingInput, lastSaidPhone, saidName, type BookingField, type DialogWords } from './bookingGrounding'
+import { clientTexts, groundBookingInput, lastSaidPhone, mastersIn, saidName, type BookingField, type DialogWords } from './bookingGrounding'
 import { createdMessage, failedMessage, missingMessage, type BookingTool, type BookingToolOutcome } from './bookingReply'
 import type { BookingFact, BookingFacts } from './bookingClaims'
 import { createNotification } from '@/lib/notifications'
@@ -10,7 +10,7 @@ import { escapeHtml } from '@/lib/htmlEscape'
 import { DEFAULT_BOOKING_MINUTES, masterBusyMessage, minutesForService, type MasterConflict, type ServiceMinutes } from '@/lib/planner/bookingConflict'
 import { loadMasterConflict, loadMasterConflicts } from '@/lib/planner/bookingConflictDb'
 import type { SalonRoster } from '@/lib/planner/bookingForm'
-import { approvalMaster, busyError, chooseMaster, clientWords, doersOf, negates, withWords, wordsOf, type ApprovalMaster } from './bookingMaster'
+import { approvalMaster, busyError, chooseMaster, clientWords, doersOf, keepOffer, withWords, wordsOf, type ApprovalMaster } from './bookingMaster'
 import { loadAgentSalonInfo } from './salonContext'
 
 // The create_booking_draft executor a salon-linked agent passes to
@@ -88,7 +88,7 @@ export function buildBookingToolExecutor(
       const saidSince = (from: number) => words.lines.filter((l, i) => l.from === 'client' && (i === words.lines.length - 1 || l.at === undefined || l.at > from)).map(l => l.text)
       const said = saidSince(Date.now() - TALK_MS)
       const later = waiting ? saidSince(new Date(waiting.createdAt ?? 0).getTime()) : []
-      const choice = chooseMaster(salonInfo, serviceName, { name: validated.masterName, last: lastMaster, denied: said.some(negates) },
+      const choice = chooseMaster(salonInfo, serviceName, { name: validated.masterName, last: lastMaster, words: said },
         waiting && { master: waiting.master, named: salonInfo.masters.some(m => m !== waiting.master && saidName(m, later) !== '') })
 
       // Делать услугу в это время некому (находка основателя 28.12): черновик не создаём, модель получает
@@ -102,6 +102,8 @@ export function buildBookingToolExecutor(
       const taken = busyError(salonInfo, serviceName, choice.check, busy)
       if (taken) return notCreated(taken, 'busy')
       const { master } = choice
+      const hint = lastMaster ?? mastersIn(validated.masterName ?? '', salonInfo.masters)[0]
+      const offered = !master && hint && words.lines.some(l => l.from === 'agent' && mastersIn(l.text, salonInfo.masters).includes(hint)) ? hint : null
 
       const draftId = await createBookingDraft(supabase, {
         agentId: agent.id,
@@ -109,7 +111,7 @@ export function buildBookingToolExecutor(
         siteId: salonInfo.siteId,
         serviceName,
         masterName: master,
-        words: salonInfo.masters.length > 0 ? clientWords(said) : null,
+        words: salonInfo.masters.length > 0 ? clientWords(said, salonInfo.masters, offered) : null,
         startsAt: validated.startsAt,
         customerName: norm.customerName,
         customerPhone: norm.customerPhone,
@@ -195,7 +197,7 @@ async function findRepeatedBookingDraft(
   if (!found) return null
 
   const master = args.masterName === undefined ? found.master_name : args.masterName
-  const words = args.words ?? wordsOf(found.notes)
+  const words = args.words ? (master ? args.words : keepOffer(args.words, found.notes)) : wordsOf(found.notes)
   const notes = withWords(args.notes || found.notes, words)
   // Номер чата WhatsApp названного клиентом не затирает.
   const phone = args.phoneIsSaid && digits(found.customer_phone) !== digits(args.customerPhone) ? args.customerPhone : found.customer_phone
@@ -365,7 +367,7 @@ export async function confirmBookingDraft(
       const { data: linked, error: linkedError } = made && made.length > 0
         ? await supabase.from('ai_agent_booking_drafts').select('booking_id').in('booking_id', made.map(b => b.id))
         : { data: [], error: madeError }
-      if (linkedError) return fail(`поиск брони: ${linkedError.message}`)
+      if (linkedError) return fail(`поиск брони: ${linkedError.message}`, { master_name: wished })
       const lost = made?.find(b => !linked?.some(d => d.booking_id === b.id))
       if (lost?.master_name && !picked) draft.master_name = lost.master_name
 
@@ -381,7 +383,7 @@ export async function confirmBookingDraft(
         excludeId: lost?.id,
       }, serviceMinutes)
       if (conflict) {
-        // Занятый мастер, которого выбрал сотрудник, пожеланием клиента не становится.
+        // Мастер, которого выбрал сотрудник, пожеланием клиента не становится, пока записи нет.
         const failed = await fail(masterBusyMessage(conflict, 'ru'), { master_name: wished })
         return { ...failed, code: 'master_busy' as const, conflict }
       }
@@ -398,7 +400,7 @@ export async function confirmBookingDraft(
         conversation_id: draft.conversation_id,
         source: 'ai_draft',
       })).select('id').single()
-      if (bookingError || !booking) return fail(`создание брони: ${bookingError?.message}`)
+      if (bookingError || !booking) return fail(`создание брони: ${bookingError?.message}`, { master_name: wished })
       bookingId = booking.id
       // Persist BEFORE messaging the customer, same reasoning as
       // sendInvoiceForDraft: without booking_id on the draft, a retry
