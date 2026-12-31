@@ -1,5 +1,6 @@
 // Что из ответа сервера считать новым для звука планировщика (просьба основателя 29.12): заявка ИИ-агента или
-// запись, которой экран ещё не видел и которая создана после прошлого ответа. Одного «не видел» мало: старая
+// запись, которой экран ещё не видел и которая создана после прошлого ответа, либо заявка, которая после ошибки
+// снова ждёт ответа (31.12). Одного «не видел» мало: старая
 // запись входит в окно выборки сама (окно двигается каждый день) или переносом.
 import type { AgendaResponse, Booking, Draft } from './agenda'
 
@@ -19,6 +20,8 @@ export function trackArrivals() {
   // null: список ещё ни разу не прочитался. Первый прочитанный это точка отсчёта, звучат в нём только свежие заявки.
   let drafts: List | null = null
   let bookings: List | null = null
+  // Заявки, которые в прошлом списке были с ошибкой.
+  let failed = new Set<string>()
   // Записи, о которых экран уже знает: из виденных заявок и созданные здесь же.
   let expected: string[] = []
 
@@ -69,11 +72,13 @@ export function trackArrivals() {
 
       let isNew = false
       if (data.drafts) {
+        // С ошибкой и снова ждёт ответа: клиент изменил заявку после сбоя.
         isNew = drafts
-          ? unseen(drafts, data.drafts).length > 0
+          ? unseen(drafts, data.drafts).length > 0 || data.drafts.some(d => d.status === 'pending_approval' && failed.has(d.id))
           : data.drafts.some(d => d.status === 'pending_approval' && at - Date.parse(d.created_at ?? '') < FRESH_DRAFT_MS)
         for (const d of data.drafts) if (!drafts?.ids.has(d.id)) expected.push(slotKey(d))
         drafts = read(drafts, data.drafts, at)
+        failed = new Set(data.drafts.filter(d => d.status === 'error').map(d => d.id))
       }
       if (nextBookings) {
         for (const b of unseen(bookings, nextBookings)) {

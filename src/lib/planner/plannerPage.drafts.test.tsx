@@ -87,7 +87,40 @@ describe('мастер в заявке', () => {
     await open()
     expect(card().textContent).toContain('Маникюр — Лариса')
     await click(button('Подтвердить'))
-    expect(posts()).toEqual([{ url: '/api/planner/booking-drafts', body: { draftId: 'd1', action: 'approve' } }])
+    expect(posts()).toEqual([{ url: '/api/planner/booking-drafts', body: { draftId: 'd1', action: 'approve', seen: { masterName: 'Лариса', notes: draft().notes } } }])
+    expect(dialog()).toBeNull()
+  })
+
+  it('seen: заявка, какой она пришла из списка и показана, пустое остаётся null', async () => {
+    db.drafts = [draft({ notes: null })]
+    await open()
+    await openBy(button('Подтвердить'))
+    await click(radio('Татьяна'))
+    await click(button('Подтвердить', dialog()!))
+    expect(posts()[0].body.seen).toStrictEqual({ masterName: null, notes: null })
+  })
+
+  it('клиент дописал заявку при открытом выборе: в seen новые слова, а не те, с которыми окно открыли', async () => {
+    await open()
+    await openBy(button('Подтвердить'))
+    const notes = ' Клиент писал: «лучше к Татьяне»\n'
+    db.drafts = [draft({ notes })]
+    await settle(10_100)
+    await click(radio('Татьяна'))
+    await click(button('Подтвердить', dialog()!))
+    expect(posts()[0].body.seen).toStrictEqual({ masterName: null, notes })
+  })
+
+  it('мастер в салоне один: выбор из одного, заранее не отмечен', async () => {
+    db.masters = ['Лариса']
+    await open()
+    await openBy(button('Подтвердить'))
+    expect(dialog()!.querySelectorAll('input')).toHaveLength(1)
+    expect(radio('Лариса').checked).toBe(false)
+    expect(button('Подтвердить', dialog()!).disabled).toBe(true)
+    await click(radio('Лариса'))
+    await click(button('Подтвердить', dialog()!))
+    expect(posts()[0].body.masterName).toBe('Лариса')
     expect(dialog()).toBeNull()
   })
 
@@ -106,7 +139,7 @@ describe('мастер в заявке', () => {
     expect(posts()).toHaveLength(0)
     await click(radio('Татьяна'))
     await click(button('Подтвердить', dialog()!))
-    expect(posts()[0].body).toEqual({ draftId: 'd1', action: 'approve', masterName: 'Татьяна' })
+    expect(posts()[0].body).toEqual({ draftId: 'd1', action: 'approve', masterName: 'Татьяна', seen: { masterName: null, notes: draft().notes } })
     expect(dialog()).toBeNull()
     expect(text()).not.toContain('Алия')
   })
@@ -234,6 +267,17 @@ describe('ответ сервера', () => {
     expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe('Клиент изменил заявку. Проверьте её ещё раз.')
     expect(dialog()!.querySelector('input:checked')).toBeNull()
     expect(button('Подтвердить', dialog()!).disabled).toBe(true)
+  })
+
+  it('draft_changed у заявки с мастером: обновлённая заявка и причина в карточке', async () => {
+    db.drafts = [draft({ master_name: 'Лариса' })]
+    reply = () => { db.drafts = [draft({ notes: 'Клиент писал: «не к Ларисе»' })]; return json(409, { code: 'draft_changed', error: 'серверный текст', masters: [] }) }
+    await open()
+    await click(button('Подтвердить'))
+    expect(dialog()).toBeNull()
+    expect(card().querySelector('[role="alert"]')!.textContent).toBe('Клиент изменил заявку. Проверьте её ещё раз.')
+    expect(card().textContent).toContain('Без мастера')
+    expect(card().textContent).toContain('не к Ларисе')
   })
 
   it.each([

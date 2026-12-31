@@ -1023,7 +1023,8 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
       const res = await fetch('/api/planner/booking-drafts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draftId: id, action, masterName }),
+        // seen: заявка, какой её видит сотрудник. Клиент успел её изменить: сервер не подтвердит (draft_changed).
+        body: JSON.stringify({ draftId: id, action, masterName, seen: action === 'approve' ? { masterName: d.master_name, notes: d.notes } : undefined }),
         signal,
       }).catch(() => null)
       if (res?.ok) setAsk(prev => (prev?.kind === 'master' && prev.id === id ? null : prev))

@@ -63,6 +63,16 @@ describe('звучит', () => {
     expect(a.hasNew(reply(5, [oldDraft], [oldBooking, booking('b2', T0 + 4 * MIN, { source: 'ai_draft', conversation_id: 'conv-x' })]))).toBe(true)
   })
 
+  // 31.12: подтвердить не вышло, клиент поменял заявку, и она снова ждёт ответа. Номер и время создания прежние.
+  it('заявка с ошибкой снова ждёт ответа: каждый раз, но не на каждый опрос', () => {
+    const failed = { ...oldDraft, status: 'error' }
+    const a = opened([failed])
+    expect(a.hasNew(reply(5, [oldDraft], [oldBooking]))).toBe(true)
+    expect(a.hasNew(reply(6, [oldDraft], [oldBooking]))).toBe(false)
+    expect(a.hasNew(reply(7, [failed], [oldBooking]))).toBe(false)
+    expect(a.hasNew(reply(8, [oldDraft], [oldBooking]))).toBe(true)
+  })
+
   it('чужая заявка в ответе сразу после своего действия', () => {
     const a = opened()
     a.ownBooking({ id: 'b2', service_name: 'Маникюр', starts_at: iso(T0 + 2 * DAY) })
