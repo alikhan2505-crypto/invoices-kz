@@ -756,6 +756,22 @@ describe('заявка пришла, а звука нет', () => {
     Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 0 })
   })
 
+  it.each([31_000, 5_000])('заявке было %i мс, касание вернуло звук: после нового ухода в фон признака нет', async age => {
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
+    start(); await tick()
+    setHidden(true); setHidden(false); await tick(1_000)
+    sound!.ring(); await tick(age)
+    expect(missed()).toBe(true)
+    touch(); await tick(12_000)
+    expect(last()).toBe('on')
+    setHidden(true); setHidden(false); await tick(1_000)
+    expect(last()).toBe('blocked')
+    expect(missed()).toBe(false)
+    sound!.ring(); await tick(1_000)
+    expect(missed()).toBe(true)
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 0 })
+  })
+
   it('звук слышен, выключен или ушли со страницы: признака нет', async () => {
     start(); await tick()
     sound!.ring(); await tick(15_000)

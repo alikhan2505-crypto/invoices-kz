@@ -163,6 +163,8 @@ describe('когда звучит', () => {
       return { ok: true }
     }
     await click(byText('Подтвердить'))
+    await settle(500)
+    await click([...document.querySelectorAll('dialog button')].find(b => b.textContent?.trim() === 'Подтвердить')!)
     await settle(10_100)
     expect(h.rings).toBe(0)
   })

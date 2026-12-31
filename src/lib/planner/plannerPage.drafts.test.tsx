@@ -77,18 +77,69 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { root.unmount() })
   host.remove()
+  localStorage.clear()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('мастер в заявке', () => {
-  it('мастер есть: виден в карточке, подтверждается сразу, мастера в запросе нет', async () => {
+  it('мастер есть: виден в карточке, в окне отмечен заранее, подтвердить можно сразу', async () => {
     db.drafts = [draft({ master_name: 'Лариса' })]
     await open()
     expect(card().textContent).toContain('Маникюр — Лариса')
-    await click(button('Подтвердить'))
-    expect(posts()).toEqual([{ url: '/api/planner/booking-drafts', body: { draftId: 'd1', action: 'approve', seen: { masterName: 'Лариса', notes: draft().notes } } }])
+    await openBy(button('Подтвердить'))
+    expect(posts()).toHaveLength(0)
+    expect(dialog()!.textContent).toContain('к другому')
+    expect(radio('Лариса').checked).toBe(true)
+    await click(button('Подтвердить', dialog()!))
+    expect(posts()).toEqual([{ url: '/api/planner/booking-drafts', body: { draftId: 'd1', action: 'approve', masterName: 'Лариса', seen: { masterName: 'Лариса', notes: draft().notes } } }])
     expect(dialog()).toBeNull()
+  })
+
+  it('сервер понял клиента неверно: сотрудник выбирает другого, опрос его выбор не меняет', async () => {
+    db.drafts = [draft({ master_name: 'Лариса' })]
+    await open()
+    await openBy(button('Подтвердить'))
+    await click(radio('Татьяна'))
+    db.bookings = [booking()]
+    await settle(10_100)
+    expect(radio('Татьяна').checked).toBe(true)
+    await click(button('Подтвердить', dialog()!))
+    expect(posts()[0].body).toMatchObject({ masterName: 'Татьяна', seen: { masterName: 'Лариса' } })
+  })
+
+  it('мастер заявки занят или его нет в списке: не отмечен никто', async () => {
+    db.drafts = [draft({ master_name: 'Лариса' })]
+    db.bookings = [booking({ starts_at: '2026-12-30T10:30:00+00:00' })]
+    await open()
+    await openBy(button('Подтвердить'))
+    expect(radio('Лариса').closest('label')!.textContent).toContain('Это время занято')
+    expect(dialog()!.querySelector('input:checked')).toBeNull()
+    db.bookings = []
+    db.drafts = [draft({ master_name: 'Уволенная' })]
+    await settle(10_100)
+    expect(dialog()!.textContent).toContain('Маникюр — Уволенная')
+    expect(dialog()!.querySelector('input:checked')).toBeNull()
+    expect(button('Подтвердить', dialog()!).disabled).toBe(true)
+  })
+
+  it('мастер заявки занят другой записью, пока окно открыто: отметка снята', async () => {
+    db.drafts = [draft({ master_name: 'Лариса' })]
+    await open()
+    await openBy(button('Подтвердить'))
+    expect(radio('Лариса').checked).toBe(true)
+    db.bookings = [booking({ starts_at: '2026-12-30T10:30:00+00:00' })]
+    await settle(10_100)
+    expect(dialog()!.querySelector('input:checked')).toBeNull()
+  })
+
+  it('расписание не загрузилось: мастеров ещё не знаем, подтвердить нельзя, отклонить можно', async () => {
+    db.drafts = [draft({ master_name: 'Лариса' })]
+    const old = fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.startsWith('/api/planner/bookings') ? json(502, {}) : old(url, init)))
+    await open()
+    expect(button('Подтвердить').disabled).toBe(true)
+    expect(button('Отклонить').disabled).toBe(false)
   })
 
   it('seen: заявка, какой она пришла из списка и показана, пустое остаётся null', async () => {
@@ -208,8 +259,8 @@ describe('ответ сервера', () => {
     await click(button('Подтвердить', dialog()!))
   }
 
-  it('master_required: открыт выбор из мастеров ответа', async () => {
-    db.drafts = [draft({ master_name: 'Уволенная' })]
+  it('master_required, а на экране мастеров ещё нет: открыт выбор из мастеров ответа', async () => {
+    db.masters = []
     reply = () => json(409, { code: 'master_required', error: 'Выберите мастера', masters: ['Ольга', 'Мадина'] })
     await open()
     await click(button('Подтвердить'))
@@ -231,11 +282,24 @@ describe('ответ сервера', () => {
     expect(posts()[1].body.masterName).toBe('Ольга')
   })
 
+  it('master_required при выборе: список из ответа, отметки нет', async () => {
+    db.drafts = [draft({ master_name: 'Лариса' })]
+    reply = () => json(409, { code: 'master_required', error: 'x', masters: ['Лариса', 'Ольга'] })
+    await open()
+    await openBy(button('Подтвердить'))
+    await click(button('Подтвердить', dialog()!))
+    expect([...dialog()!.querySelectorAll('label')].map(l => l.textContent)).toEqual(['Лариса', 'Ольга'])
+    expect(dialog()!.querySelector('input:checked')).toBeNull()
+    expect(button('Подтвердить', dialog()!).disabled).toBe(true)
+  })
+
   it('master_busy у заявки с мастером: кто и когда занят, можно выбрать другого', async () => {
     db.drafts = [draft({ master_name: 'Лариса' })]
     reply = () => { db.drafts = [draft({ master_name: 'Лариса', status: 'error', error_message: 'занят' })]; return json(409, BUSY) }
     await open()
-    await click(button('Подтвердить'))
+    await openBy(button('Подтвердить'))
+    await click(button('Подтвердить', dialog()!))
+    expect(dialog()!.querySelector('input:checked')).toBeNull()
     expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain('Лариса: в это время уже есть запись 15:00–16:00, Жанна')
     expect(radio('Лариса').closest('label')!.textContent).toContain('Это время занято')
     expect(radio('Татьяна').closest('label')!.textContent).not.toContain('занято')
@@ -247,37 +311,45 @@ describe('ответ сервера', () => {
     expect(dialog()).toBeNull()
   })
 
-  it('master_busy, выбирать больше не из кого: ошибка в карточке, окна нет', async () => {
+  it('master_busy, а мастер один: ошибка в окне, после «Назад» в карточке', async () => {
     db.masters = ['Лариса']
     db.drafts = [draft({ master_name: 'Лариса' })]
     reply = () => json(409, BUSY)
     await open()
-    await click(button('Подтвердить'))
+    await openBy(button('Подтвердить'))
+    await click(button('Подтвердить', dialog()!))
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain('15:00–16:00, Жанна')
+    expect(button('Подтвердить', dialog()!).disabled).toBe(true)
+    await click(button('Назад', dialog()!))
     expect(dialog()).toBeNull()
     expect(card().querySelector('[role="alert"]')!.textContent).toContain('15:00–16:00, Жанна')
     expect(button('Подтвердить').disabled).toBe(false)
   })
 
-  it('draft_changed: список обновлён, молча не подтверждено, выбор сброшен', async () => {
+  it('draft_changed: список обновлён, молча не подтверждено, отметка от новой заявки', async () => {
     reply = () => { db.drafts = [draft({ master_name: 'Лариса' })]; return json(409, { code: 'draft_changed', error: 'серверный текст', masters: [] }) }
     await open()
     await choose('Татьяна')
     expect(posts()).toHaveLength(1)
     expect(dialog()!.textContent).toContain('Маникюр — Лариса')
     expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe('Клиент изменил заявку. Проверьте её ещё раз.')
-    expect(dialog()!.querySelector('input:checked')).toBeNull()
-    expect(button('Подтвердить', dialog()!).disabled).toBe(true)
+    expect(radio('Татьяна').checked).toBe(false)
+    expect(radio('Лариса').checked).toBe(true)
+    await click(button('Подтвердить', dialog()!))
+    expect(posts()[1].body).toMatchObject({ masterName: 'Лариса', seen: { masterName: 'Лариса' } })
   })
 
-  it('draft_changed у заявки с мастером: обновлённая заявка и причина в карточке', async () => {
+  it('draft_changed, клиент от мастера отказался: отметка снята, новые слова видны', async () => {
     db.drafts = [draft({ master_name: 'Лариса' })]
     reply = () => { db.drafts = [draft({ notes: 'Клиент писал: «не к Ларисе»' })]; return json(409, { code: 'draft_changed', error: 'серверный текст', masters: [] }) }
     await open()
-    await click(button('Подтвердить'))
-    expect(dialog()).toBeNull()
-    expect(card().querySelector('[role="alert"]')!.textContent).toBe('Клиент изменил заявку. Проверьте её ещё раз.')
-    expect(card().textContent).toContain('Без мастера')
-    expect(card().textContent).toContain('не к Ларисе')
+    await openBy(button('Подтвердить'))
+    await click(button('Подтвердить', dialog()!))
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe('Клиент изменил заявку. Проверьте её ещё раз.')
+    expect(dialog()!.textContent).toContain('Без мастера')
+    expect(dialog()!.textContent).toContain('не к Ларисе')
+    expect(dialog()!.querySelector('input:checked')).toBeNull()
+    expect(button('Подтвердить', dialog()!).disabled).toBe(true)
   })
 
   it.each([
@@ -368,6 +440,23 @@ describe('переспрос своим окном', () => {
     await settle()
     expect(posts()).toEqual([{ url: '/api/planner/booking-drafts', body: { draftId: 'd1', action: 'reject' } }])
     expect(dialog()).toBeNull()
+  })
+
+  // Строки вычитаны основателем 31.12.2026.
+  it('на казахском: мастер не подошёл, клиент изменил заявку, заявку решили в другом месте', async () => {
+    reply = () => json(400, { code: 'unknown_master', error: 'x', masters: ['Ольга'] })
+    await open()
+    await click(button('ҚАЗ'))
+    await openBy(button('Растау'))
+    await click(radio('Татьяна'))
+    await click(button('Растау', dialog()!))
+    expect(dialog()!.textContent).toContain('Бұл шебер сәйкес келмейді. Басқа шеберді таңдаңыз.')
+    db.drafts = [draft({ notes: 'другое' })]
+    await settle(10_100)
+    expect(dialog()!.textContent).toContain('Клиент өтінімді өзгертті. Оны қайта тексеріңіз.')
+    db.drafts = []
+    await settle(10_100)
+    expect(dialog()!.textContent).toContain('Бұл өтінім әлдеқашан өңделген.')
   })
 
   it('двойное касание «Отклонить» кнопку окна не нажимает', async () => {
