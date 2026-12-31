@@ -34,6 +34,8 @@ const MASTER_ERRORS = {
   master_required: { status: 409, error: 'Выберите мастера' },
   unknown_master: { status: 400, error: 'Выберите мастера из списка салона' },
   master_not_for_service: { status: 400, error: 'Этот мастер не делает выбранную услугу' },
+  // Пока сотрудник подтверждал, клиент сменил мастера: заявка не изменена, карточка перечитывает список.
+  draft_changed: { status: 409, error: 'Клиент изменил заявку, проверьте её ещё раз' },
 }
 
 export async function POST(req: NextRequest) {

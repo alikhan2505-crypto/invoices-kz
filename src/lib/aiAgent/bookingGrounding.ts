@@ -1,4 +1,4 @@
-import { resolveAgainstList, type BookingToolInput } from './bookingDrafts'
+import type { BookingToolInput } from './bookingDrafts'
 import { asksDay, dayNumbers, foldRe, hintsDay, hintsTime, mentionedDays, mentionedTimes, phonesIn, plain, timeMatches, type TimeMention } from './bookingTime'
 import { splitSentences } from './sentences'
 
@@ -121,9 +121,6 @@ const OTHER_MASTER = foldRe(/(?<!\p{L})(?:(?:друг\p{L}+|ин(?:ого|ому
 const TO_MASTER = foldRe(/(?<!\p{L})(?:к|ко|у|with|to|мастер\p{L}*|шебер\p{L}*|master|stylist)\s+(?:мастер\p{L}*\s+)?$/u)
 const DOUBTS = /(?<!\p{L})не(?!\p{L}|\s+мог)/u
 
-// «Динара» → «Динаре», «Руслан» → «Руслану», «Павел» → «Павлу».
-const nameStems = (name: string) => tokens(name).filter(k => k.length >= 3).flatMap(k => [k, k.slice(0, Math.max(3, k.length - 1)), k.replace(/[eo](?=\p{L}$)/u, '')]).filter(k => k.length >= 3)
-
 /**
  * Мастера салона, названные в тексте в любом падеже. «Не к Ларисе» не считается. to: сказано «к Ларисе»,
  * «Ларисаға», «мастер Лариса», то есть это именно мастер, а не имя клиентки. doubts: «у Ларисы не понравилось».
@@ -138,7 +135,7 @@ export function masterMentions(said: string, masters: string[]): MasterMention[]
     for (const m of t.matchAll(/\p{L}+/gu)) {
       const [w] = tokens(m[0])
       if (!w || NOT_THIS.test(t.slice(0, m.index)) || /^\s+не(?!\p{L})|^\s+баска/u.test(t.slice(m.index + m[0].length))) continue
-      const fits = masters.map(name => ({ name, stem: Math.max(0, ...nameStems(name).filter(k => w.startsWith(k) && CASE_END.test(w.slice(k.length))).map(k => k.length)) }))
+      const fits = masters.map(name => ({ name, stem: Math.max(0, ...tokens(name).filter(k => k.length >= 3).map(k => k.slice(0, Math.max(3, k.length - 1))).filter(k => w.startsWith(k) && CASE_END.test(w.slice(k.length))).map(k => k.length)) }))
       const best = Math.max(...fits.map(f => f.stem))
       if (best > 0) for (const f of fits.filter(f => f.stem === best)) found.push({ name: f.name, to: TO_MASTER.test(t.slice(0, m.index)) || /^[aeiou]?(?:ga|ge|ka|ke|na|ne)$/.test(w.slice(f.stem)), doubts, at: part.index + m.index })
     }
@@ -146,17 +143,6 @@ export function masterMentions(said: string, masters: string[]): MasterMention[]
   return found
 }
 export const mastersIn = (said: string, masters: string[]) => [...new Set(masterMentions(said, masters).map(m => m.name))]
-/** «Только не к Ларисе», «кроме Ларисы»: masterMentions таких пропускает. */
-const DENIED = new RegExp(`${NOT_THIS.source.replace(/\$$/, '')}(\\p{L}+)`, 'gu')
-const mastersDenied = (said: string, masters: string[]) => (masters.length === 0 ? [] : [...plain(said).matchAll(DENIED)].flatMap(m => mastersIn(m[1], masters)))
-
-// «К Тане», «к Саше»: просят мастера, которого сервер в списке салона не узнал. Имя видно по заглавной
-// букве или по тому, что его же начало передала модель («к тане» и «Татьяна»).
-const TO_NAME = /(?<!\p{L})[Кк]о?\s+(?:мастер\p{L}*\s+)?(\p{L}{3,})/gu
-const NOT_MASTER_NAME = foldRe(/^(?:мастер|вам|трем|сожален|нов|наурыз|рождеств|праздник)/u)
-const asksStranger = (said: string, masters: string[], asked: string) => masters.length > 0 && [...said.matchAll(TO_NAME)].some(([, w]) =>
-  (/^\p{Lu}\p{Ll}/u.test(w) || (!!asked && latin(w).slice(0, 2) === latin(asked).slice(0, 2)))
-  && ![NOT_MASTER_NAME, NOT_OBJECT, ANY_MASTER, OTHER_MASTER].some(re => re.test(plain(w))) && !FAMILIES.some(([, people]) => people.test(plain(w))) && mastersIn(w, masters).length === 0)
 
 /** Из имени остаются только слова, которые клиент написал сам (окончание может отличаться). */
 export function saidName(name: string, client: string[]): string {
@@ -280,7 +266,7 @@ const saidNames = (w: DialogWords, masters: string[]) => w.lines.flatMap((l, i) 
  * согласился на единственного предложенного. allowed: кого может передать модель, даже если сам клиент имени
  * не произнёс («Лариса отдыхает, работает Динара» «Хорошо»). «Другой мастер» прежний выбор снимает.
  */
-function chosenMasters(w: DialogWords, masters: string[], own: string, time: string, requested: string): { refused: Set<string>; allowed: (name: string) => boolean; last: string | null; doubt: boolean } {
+function chosenMasters(w: DialogWords, masters: string[], own: string, time: string): { refused: Set<string>; allowed: (name: string) => boolean; last: string | null } {
   const agreed = new Set(accepted(w))
   const ownNames = mastersIn(own, masters)
   const isOwn = (name: string) => ownNames.includes(name)
@@ -294,8 +280,6 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
   let former: string | null = null
   // Выбор отдан салону: «любой», «другой».
   let anyone = false
-  // Клиент просил о мастере то, чего точно не разобрать: «к другому», «не к Ларисе», «к Тане».
-  let doubt = false
   let asked: string[] = []
   // Все, кого агент называл мастерами. Клиентка-тёзка назвала такое имя, а модель передала мастера: верим ей.
   const shown = new Set<string>()
@@ -332,26 +316,50 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
       last = null
       anyone = true
     }
-    const denied = mastersDenied(l.text, masters)
-    for (const name of denied) refused.add(name)
-    const stranger = asksStranger(l.text, masters, requested)
     const mentions = masterMentions(l.text, masters)
     for (const m of mentions) if (shown.has(m.name) && m.at > other) offeredBy.add(m.name)
     const said = mentions.filter(m => m.to || !isOwn(m.name))
-    // «К Татьяне больше не хочу», «у неё не понравилось»: отказ это или нет, решит сотрудник.
-    const unsure = said.filter(m => m.doubts).map(m => m.name)
-    if (stranger || (last && [...denied, ...unsure].includes(last))) last = null
     for (const m of said) {
       if (m.at < other) refused.add(m.name)
       else { named.add(m.name); refused.delete(m.name) }
     }
     const picked = [...new Set(said.filter(m => m.at > other && !m.doubts && (m.to || (asked.includes(m.name) && !l.text.includes('?')))).map(m => m.name))]
     if (picked.length > 0) last = picked.length === 1 ? picked[0] : null
-    if (picked.length === 1) doubt = false
-    else if (picked.length > 1 || other >= 0 || denied.length > 0 || unsure.length > 0 || stranger) doubt = true
     asked = []
   }
-  return { refused, allowed: name => !refused.has(name) && (anyone || named.has(name) || offeredBy.has(name)), last, doubt }
+  return { refused, allowed: name => !refused.has(name) && (anyone || named.has(name) || offeredBy.has(name)), last }
+}
+
+// ── сказал ли клиент что-то о мастере ──
+
+// Нарочно широко (решение 31.12.2026): кого клиент хочет или не хочет, по словам точно не понять. Имя,
+// «мастер», «другая», «не к ней»: сотрудник видит цитату. Слово отрицания рядом: он же и выбирает мастера.
+const ABOUT_MASTER = foldRe(/(?<!\p{L})(?:мастер|шебер|master|stylist|друг(?:ой|ая|ую|ого|ому|им)(?!\p{L}|\s+(?:врем|день|дн|раз|час|услуг|номер|телефон))|басқа(?!\s+(?:уақыт|күн|сағат|қызмет|нөмір))|someone\s+else)/u)
+const PRONOUN = foldRe(/(?<!\p{L})(?:ней|нему|нее|него|оған|одан|her|him)(?!\p{L})/u)
+const EXCLUDES = foldRe(/(?<!\p{L})(?:(?:не|без|кроме|вместо|емес|not|except|without|instead|other|another)(?!\p{L})|друг|келме|жазба|басқа)|n't/u)
+const ANY_ONE = new RegExp(`(?:(?:мастер|шебер)\\p{L}*\\s+)?${ANY_MASTER.source}(?:\\s+(?:мастер|шебер|master)\\p{L}*)?`, 'gu')
+
+const bare = (t: string) => plain(t).replace(ANY_ONE, ' ')
+const excludes = (t: string) => EXCLUDES.test(bare(t))
+
+/** said: всё, что клиент сказал о мастере, clean: последнее из этого без отрицаний. last: кого он выбрал, offer: где его назвал агент. */
+export interface MasterTalk { said: string; clean: boolean; last: string | null; offer: string }
+
+function saidOfMaster(client: string[], names: string[], own: string): Pick<MasterTalk, 'said' | 'clean'> {
+  const starts = names.flatMap(tokens).filter(t => t.length >= 3).map(t => t.slice(0, Math.max(3, Math.min(4, t.length - 2))))
+  const about = (t: string) => ABOUT_MASTER.test(t) || (PRONOUN.test(t) && EXCLUDES.test(t)) || tokens(t).some(w => starts.some(k => w.startsWith(k)) && !tokens(own).some(o => o === w))
+  const said = client.map(t => splitSentences(t).map(s => s.text.trim()).filter(s => about(bare(s))).join(' ')).filter(Boolean)
+  return { said: said.join(' '), clean: !excludes(said[said.length - 1] ?? '') }
+}
+
+/** Без реплик о другой услуге: мастер, выбранный для неё, на эту не переходит. Отказы остаются. */
+function aboutService(lines: DialogLine[], service: string, services: string[]): DialogLine[] {
+  let away = false
+  return lines.filter(l => {
+    const other: boolean = !mentionsService(l.text, service) && (away || services.some(s => mentionsService(l.text, s)))
+    if (l.from === 'client') away = other
+    return !other || (l.from === 'client' && excludes(l.text))
+  })
 }
 
 const NOT_RUSSIAN = /[әғқңөұүһі]|(?:[a-z]+[^a-zа-яё]+){3}/iu
@@ -440,11 +448,8 @@ export interface Grounded {
   confirm: boolean
   // Запись для другого человека: сохранённое имя собеседника не подставлять.
   forOther: boolean
-  master: SaidMaster
+  master: MasterTalk
 }
-
-/** last: кого клиент выбрал последним. doubt: просил о мастере, но кого, точно не понять. words: его слова об этом. */
-export interface SaidMaster { last: string | null; doubt: boolean; words: string }
 
 /**
  * Оставляет в аргументах инструмента только то, что прозвучало, и называет недостающее из услуги, дня и
@@ -483,35 +488,24 @@ export function groundBookingInput(raw: BookingToolInput, words: DialogWords, se
 
   const fresh = words.lines.filter((l, i) => i === words.lines.length - 1 || l.at === undefined || l.at > since)
   const own = [text(raw.customer_name), o.knownName ?? '', ...(masters.length ? saidNames(words, masters) : [])].join(', ')
-  const asked = text(raw.master_name).replace(/^(?:мастер|шебер|master)\p{L}*\s+/iu, '')
-  const chosen = chosenMasters({ lines: fresh }, masters, own, time, asked)
-  let { last, doubt } = chosen
+  const talk = aboutService(fresh, service, services)
+  const chosen = chosenMasters({ lines: talk }, masters, own, time)
+  const asked = text(raw.master_name)
   if (asked) {
-    const exact = resolveAgainstList(asked, masters)
-    const heard = mastersIn(asked, masters)
-    const known = masters.includes(exact) ? [exact] : heard
+    const known = mastersIn(asked, masters)
     // «К ней же»: мастер назван до последней заявки.
     const earlier = client.flatMap(t => masterMentions(t, masters)).filter(m => m.to || !mastersIn(own, masters).includes(m.name)).map(m => m.name)
-    const isSaid = heard.length > 0 ? known.some(m => chosen.allowed(m) || (!chosen.refused.has(m) && earlier.includes(m))) : saidName(asked, client) !== ''
-    // Имя, которого в салоне нет: «Таня», «Саша». «Любой», «мастер маникюра» и имя самой клиентки не выбор.
-    const isName = heard.length > 0 || (/^\p{Lu}/u.test(asked) && !ANY_MASTER.test(plain(asked)) && !tokens(own).some(t => t === tokens(asked)[0]))
-    if (isSaid && isName && (known.length === 1 || masters.length === 0)) input.master_name = known[0] ?? asked
-    else {
-      delete input.master_name
-      if (isSaid && isName) [last, doubt] = [null, true]
-    }
+    const isSaid = known.length > 0 ? known.some(m => chosen.allowed(m) || (!chosen.refused.has(m) && earlier.includes(m))) : saidName(asked, client) !== ''
+    if (!isSaid) delete input.master_name
+    else if (known.length === 1) input.master_name = known[0]
   }
   // Мастера назвали, а модель его не передала. В сообщении о двоих неясно, чей он.
   const current = currentText(words)
   const several = (booksPerson(current) && booksSelf(current)) || services.filter(s => mentionsService(current, s)).length > 1
-  if (!input.master_name && last) {
-    if (several) doubt = true
-    else input.master_name = last
-  }
-  const about = (s: string) => masterMentions(s, masters).length > 0 || OTHER_MASTER.test(plain(s)) || mastersDenied(s, masters).length > 0 || asksStranger(s, masters, asked) || (doubt && !!asked && saidName(asked, [s]) !== '')
-  let quote = ''
-  if (doubt || input.master_name) for (let i = fresh.length - 1; i >= 0 && !quote; i--) if (fresh[i].from === 'client') quote = splitSentences(fresh[i].text).map(s => s.text.trim()).filter(about).join(' ')
-  const master: SaidMaster = { last, doubt: doubt && !input.master_name, words: (quote || asked).slice(0, 120) }
+  if (!input.master_name && chosen.last && !several) input.master_name = chosen.last
+
+  const offer = talk.filter(l => l.from === 'agent' && !!chosen.last && mastersIn(l.text, masters).includes(chosen.last)).pop()?.text ?? ''
+  const master = { ...saidOfMaster(clientTexts({ lines: talk }), [...masters, ...(asked.match(/\p{Lu}\p{L}+/gu) ?? [])], own), last: chosen.last, offer }
 
   const notes = text(raw.notes)
   if (notes) input.notes = saidNotes(notes, client)

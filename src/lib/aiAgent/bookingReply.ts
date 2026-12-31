@@ -14,9 +14,7 @@ import type { BookingToolInput } from './bookingDrafts'
 export type BookingToolOutcome =
   | { created: true; outcome: 'created'; draftId: string | null; fact: BookingFact; message: string }
   | {
-    created: false; outcome: 'not_created'; missing?: BookingField[]; error?: string; reason?: 'busy' | 'past' | 'invalid' | 'internal' | 'master'; message: string
-    // reason 'master': названный мастер эту услугу не делает, а делают эти.
-    masters?: string[]
+    created: false; outcome: 'not_created'; missing?: BookingField[]; error?: string; reason?: 'busy' | 'past' | 'invalid' | 'internal'; message: string
     // День и время, как их понял агент: клиенту осталось подтвердить.
     confirm?: string
   }
@@ -151,7 +149,7 @@ function stillMissing(f: FailedCall, { facts, words, open }: Known): BookingFiel
 
 function failureText(lang: FallbackLang, f: FailedCall, known: Known): string {
   const ru = lang === 'ru'
-  const { reason, masters = [] } = f.outcome
+  const { reason } = f.outcome
   const missing = stillMissing(f, known)
   const { confirm } = f.outcome
   if (confirm) {
@@ -166,12 +164,6 @@ function failureText(lang: FallbackLang, f: FailedCall, known: Known): string {
   // Отказ модель уже сказала сама.
   if (reason === 'busy' && known.refused) return ru ? 'Какое другое время вам подойдёт?' : 'What other time works for you?'
   if (reason === 'busy') return ru ? 'К сожалению, это время занято. Какое другое время вам подойдёт?' : 'Unfortunately, this time is taken. What other time works for you?'
-  if (reason === 'master' && masters.length > 0) {
-    // Имя в самом вопросе: на «да» выбран именно этот мастер (chosenMasters).
-    const names = list(masters, ru ? 'и' : 'and')
-    if (masters.length === 1) return ru ? `Эту услугу делает ${names}, записать вас к этому мастеру?` : `This service is done by ${names}, shall I book you with this master?`
-    return ru ? `Эту услугу делают ${names}. К кому вас записать?` : `This service is done by ${names}. Who would you like to book with?`
-  }
   if (reason === 'past') return ru ? 'Это время уже прошло. На какой день и время вам удобно?' : 'That time has already passed. What day and time work for you?'
   return ru ? 'Оформить заявку сейчас не получилось. Напишите, пожалуйста, ещё раз через пару минут.' : "I couldn't submit your request just now. Please write again in a couple of minutes."
 }

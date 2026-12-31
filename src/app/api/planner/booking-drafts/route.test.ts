@@ -109,6 +109,7 @@ describe('POST /api/planner/booking-drafts', () => {
 
   it.each([
     ['master_required', 409, 'Выберите мастера'],
+    ['draft_changed', 409, 'Клиент изменил заявку, проверьте её ещё раз'],
     ['unknown_master', 400, 'Выберите мастера из списка салона'],
     ['master_not_for_service', 400, 'Этот мастер не делает выбранную услугу'],
   ])('%s: %i, код и список мастеров', async (code, status, error) => {

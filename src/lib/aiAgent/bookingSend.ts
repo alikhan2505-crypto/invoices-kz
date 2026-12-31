@@ -10,7 +10,7 @@ import { escapeHtml } from '@/lib/htmlEscape'
 import { DEFAULT_BOOKING_MINUTES, masterBusyMessage, minutesForService, type MasterConflict, type ServiceMinutes } from '@/lib/planner/bookingConflict'
 import { loadMasterConflict, loadMasterConflicts } from '@/lib/planner/bookingConflictDb'
 import type { SalonRoster } from '@/lib/planner/bookingForm'
-import { approvalMaster, busyError, chooseMaster, doersOf, masterWishOf, withMasterWish, type ApprovalMaster } from './bookingMaster'
+import { approvalMaster, busyError, chooseMaster, doersOf, withMasterNote, type ApprovalMaster } from './bookingMaster'
 import { loadAgentSalonInfo } from './salonContext'
 
 // The create_booking_draft executor a salon-linked agent passes to
@@ -35,20 +35,20 @@ export function buildBookingToolExecutor(
   // Имя, которое вместе с сообщением передала система клиента (внешний API).
   known?: { name?: string },
 ): BookingTool {
-  const notCreated = (error: string, reason: 'busy' | 'past' | 'invalid' | 'master') =>
+  const notCreated = (error: string, reason: 'busy' | 'past' | 'invalid') =>
     ({ created: false as const, outcome: 'not_created' as const, error, reason, message: failedMessage(error) })
   return {
     loadFacts: () => loadBookingFacts(supabase, conversationId, salonInfo.services, salonInfo.masters),
     execute: async (raw: BookingToolInput, words: DialogWords): Promise<BookingToolOutcome> => {
       const saidPhone = lastSaidPhone(clientTexts(words))
       const facts = await loadBookingFacts(supabase, conversationId, salonInfo.services, salonInfo.masters)
-      const since = Math.max(-Infinity, ...facts.rows.map(r => (r.createdAt ? new Date(r.createdAt).getTime() : -Infinity)))
+      const since = Math.max(Date.now() - TALK_MS, ...facts.rows.map(r => (r.createdAt ? new Date(r.createdAt).getTime() : -Infinity)))
       const { data: conv } = await supabase
         .from('ai_agent_conversations')
         .select('collected_name, collected_phone, channel, external_thread_id')
         .eq('id', conversationId)
         .single()
-      const { input, missing: unsaid, confirm, forOther, master: saidMaster } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since, knownName: conv?.collected_name || known?.name })
+      const { input, missing: unsaid, confirm, forOther, master: talk } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since, knownName: conv?.collected_name || known?.name })
       // WhatsApp's external_thread_id IS the customer's own number (see
       // whatsappWebhookHandler.ts: external_thread_id: params.from, the
       // wa_id every inbound message carries) -- live gap found 18.09.2026:
@@ -85,8 +85,7 @@ export function buildBookingToolExecutor(
       if (existing) return { created: true, outcome: 'created', draftId: null, fact: existing, message: 'Такая запись уже есть и подтверждена владельцем, новая заявка не нужна.' }
 
       const waiting = same.find(f => f.state === 'pending')
-      const choice = chooseMaster(salonInfo, serviceName, { ...saidMaster, name: validated.masterName }, !!waiting)
-      if (!choice.ok) return { ...notCreated(choice.error, 'master'), masters: choice.masters }
+      const choice = chooseMaster(salonInfo, serviceName, validated.masterName, talk, waiting)
 
       // Делать услугу в это время некому (находка основателя 28.12): черновик не создаём, модель получает
       // ошибку с занятым интервалом и предлагает клиенту другое время. Ждущие заявки время не занимают:
@@ -106,7 +105,7 @@ export function buildBookingToolExecutor(
         siteId: salonInfo.siteId,
         serviceName,
         masterName: master,
-        masterWish: master === null ? saidMaster.words : null,
+        masterNote: choice.note,
         startsAt: validated.startsAt,
         customerName: norm.customerName,
         customerPhone: norm.customerPhone,
@@ -120,6 +119,8 @@ export function buildBookingToolExecutor(
   }
 }
 
+// Мастер, названный раньше, это прошлый визит, а не выбор для новой заявки.
+const TALK_MS = 7 * 24 * 60 * 60 * 1000
 const FACTS_LIMIT = 10
 const FACTS_PAST_MS = 24 * 60 * 60 * 1000
 
@@ -174,7 +175,7 @@ const UNDECIDED = ['pending_approval', 'error']
 // для них нужен уникальный индекс в базе.
 async function findRepeatedBookingDraft(
   supabase: SupabaseClient,
-  args: { conversationId: string; serviceName: string; masterName?: string | null; masterWish?: string | null; startsAt: string; customerName: string; customerPhone: string; phoneIsSaid?: boolean; notes?: string },
+  args: { conversationId: string; serviceName: string; masterName?: string | null; masterNote?: string | null; startsAt: string; customerName: string; customerPhone: string; phoneIsSaid?: boolean; notes?: string },
 ): Promise<string | null> {
   const { data: pending } = await supabase
     .from('ai_agent_booking_drafts')
@@ -192,7 +193,7 @@ async function findRepeatedBookingDraft(
   // Клиент о мастере больше не говорил: и мастер, и прежние слова о нём остаются.
   const silent = args.masterName === undefined
   const master = silent ? found.master_name : args.masterName
-  const notes = withMasterWish(args.notes || found.notes, silent ? masterWishOf(found.notes) : args.masterWish ?? null)
+  const notes = withMasterNote(args.notes || found.notes, args.masterNote ?? null, silent ? found.notes : null)
   // Номер чата WhatsApp названного клиентом не затирает.
   const phone = args.phoneIsSaid && digits(found.customer_phone) !== digits(args.customerPhone) ? args.customerPhone : found.customer_phone
   if (master === found.master_name && notes === found.notes && phone === found.customer_phone) return found.id
@@ -211,9 +212,9 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
   conversationId: string
   siteId: string
   serviceName: string
-  // undefined: клиент о мастере не говорил. null: говорил, но выбрать должен сотрудник (masterWish: его слова).
+  // undefined: клиент о мастере не говорил. null: говорил, но выбрать должен сотрудник (masterNote: его слова).
   masterName?: string | null
-  masterWish?: string | null
+  masterNote?: string | null
   startsAt: string
   customerName: string
   customerPhone: string
@@ -233,7 +234,7 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
     starts_at: args.startsAt,
     customer_name: args.customerName,
     customer_phone: args.customerPhone,
-    notes: withMasterWish(args.notes || null, args.masterWish ?? null),
+    notes: withMasterNote(args.notes || null, args.masterNote ?? null),
     status: 'pending_approval',
   }).select('id').single()
   if (error || !draft) throw new Error(`booking draft insert failed: ${error?.message}`)
@@ -290,16 +291,17 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
 // masterName: кого выбрал сотрудник. Если у салона есть мастера, а мастер не известен, запись не создаётся
 // и заявка не меняется вовсе (решение основателя 31.12.2026). Поэтому мастер решается до захвата, а
 // записывается вместе с ним: из двух одновременных нажатий побеждает одно, целиком. Клиент мог сменить
-// мастера, пока его решали: тогда захват не проходит, и заявка один раз перечитывается.
+// мастера, пока его решали: тогда захват не проходит. Без выбора сотрудника заявка один раз перечитывается,
+// а его выбор поверх нового мастера не пишется (draft_changed): пусть посмотрит заявку ещё раз.
 export async function confirmBookingDraft(
   supabase: SupabaseClient,
   draftId: string,
   opts: { masterName?: string | null } = {},
 ): Promise<{
   ok: boolean; error?: string; bookingId?: string
-  code?: 'master_busy' | Extract<ApprovalMaster, { ok: false }>['code']
+  code?: 'master_busy' | 'draft_changed' | Extract<ApprovalMaster, { ok: false }>['code']
   conflict?: MasterConflict
-  // Из кого выбирать: при любом коде, кроме master_busy.
+  // Из кого выбирать, если мастера надо выбрать.
   masters?: string[]
 }> {
   const fail = async (msg: string, patch: { master_name?: string | null } = {}) => {
@@ -309,33 +311,27 @@ export async function confirmBookingDraft(
       .eq('id', draftId)
     return { ok: false, error: msg }
   }
+  const picked = opts.masterName?.trim() || null
   let ours = false
   try {
     let salonInfo: Awaited<ReturnType<typeof loadAgentSalonInfo>> = null
     let wished: string | null = null
     for (let attempt = 0; attempt < 2 && !ours; attempt++) {
       const { data: waiting } = await supabase.from('ai_agent_booking_drafts')
-        .select('service_name, master_name, notes, site_id, status, booking_id, conversation_id, starts_at, customer_name').eq('id', draftId).single()
+        .select('service_name, master_name, notes, site_id, status, booking_id').eq('id', draftId).single()
       if (!waiting) return { ok: false, error: 'черновик не найден' }
       if (!UNDECIDED.includes(waiting.status)) return { ok: false, error: 'draft already claimed' }
+      if (attempt > 0 && picked) return { ok: false, error: 'draft_changed', code: 'draft_changed' }
       wished = waiting.master_name
 
-      const patch: { master_name?: string | null; booking_id?: string } = {}
+      const patch: { master_name?: string | null } = {}
       if (!waiting.booking_id) {
-        // Запись уже создана, но ссылка на неё не сохранилась: привязываем её, а не создаём вторую.
-        const { data: made, error: madeError } = await supabase.from('salon_bookings').select('id, master_name')
-          .eq('conversation_id', waiting.conversation_id).eq('site_id', waiting.site_id).eq('starts_at', waiting.starts_at)
-          .eq('service_name', waiting.service_name).eq('client_name', waiting.customer_name).eq('source', 'ai_draft').neq('status', 'cancelled').limit(1)
-        if (madeError) return { ok: false, error: madeError.message }
-        if (made?.[0]) Object.assign(patch, { booking_id: made[0].id, master_name: made[0].master_name })
-        else {
-          salonInfo = await loadAgentSalonInfo(supabase, waiting.site_id)
-          // Без списка мастеров запись встала бы «Без мастера» или поверх чужой.
-          if (!salonInfo) return { ok: false, error: 'не удалось прочитать мастеров салона' }
-          const decided = approvalMaster(salonInfo, { serviceName: waiting.service_name, masterName: wished, notes: waiting.notes }, opts.masterName?.trim() || null)
-          if (!decided.ok) return { ok: false, error: decided.code, code: decided.code, masters: decided.masters }
-          patch.master_name = decided.master
-        }
+        salonInfo = await loadAgentSalonInfo(supabase, waiting.site_id)
+        // Без списка мастеров запись встала бы «Без мастера» или поверх чужой.
+        if (!salonInfo) return { ok: false, error: 'не удалось прочитать мастеров салона' }
+        const decided = approvalMaster(salonInfo, { serviceName: waiting.service_name, masterName: wished, notes: waiting.notes }, picked)
+        if (!decided.ok) return { ok: false, error: decided.code, code: decided.code, masters: decided.masters }
+        patch.master_name = decided.master
       }
 
       const claim = supabase.from('ai_agent_booking_drafts').update({ status: 'confirming', ...patch }).eq('id', draftId).in('status', UNDECIDED)
@@ -349,6 +345,18 @@ export async function confirmBookingDraft(
 
     let bookingId: string | null = draft.booking_id
     if (!bookingId) {
+      // Запись по этой заявке уже создана, но ссылка на неё не сохранилась: дополняем её, а не создаём вторую.
+      const { data: made, error: madeError } = await supabase.from('salon_bookings').select('id, master_name')
+        .eq('conversation_id', draft.conversation_id).eq('site_id', draft.site_id).eq('starts_at', draft.starts_at)
+        .eq('service_name', draft.service_name).eq('client_name', draft.customer_name).eq('source', 'ai_draft').neq('status', 'cancelled')
+      // Запись, на которую ссылается другая заявка, чужая.
+      const { data: linked, error: linkedError } = made && made.length > 0
+        ? await supabase.from('ai_agent_booking_drafts').select('booking_id').in('booking_id', made.map(b => b.id))
+        : { data: [], error: madeError }
+      if (linkedError) return fail(`поиск брони: ${linkedError.message}`)
+      const lost = made?.find(b => !linked?.some(d => d.booking_id === b.id))
+      if (lost?.master_name && !picked) draft.master_name = lost.master_name
+
       // Пока черновик ждал, время мастера могли занять (ручная запись, другой черновик): подтверждать
       // поверх нельзя (находка основателя 28.12). Черновик уходит в «ошибку» с понятной строкой:
       // владелец переносит время в чате с клиентом или отклоняет.
@@ -358,6 +366,7 @@ export async function confirmBookingDraft(
         masterName: draft.master_name,
         startsAt: draft.starts_at,
         minutes: minutes ?? DEFAULT_BOOKING_MINUTES,
+        excludeId: lost?.id,
       }, serviceMinutes)
       if (conflict) {
         // Занятый мастер, которого выбрал сотрудник, пожеланием клиента не становится.
@@ -365,7 +374,8 @@ export async function confirmBookingDraft(
         return { ...failed, code: 'master_busy' as const, conflict }
       }
 
-      const { data: booking, error: bookingError } = await supabase.from('salon_bookings').insert({
+      const table = supabase.from('salon_bookings')
+      const { data: booking, error: bookingError } = await (lost ? table.update({ master_name: draft.master_name }).eq('id', lost.id) : table.insert({
         site_id: draft.site_id,
         master_name: draft.master_name,
         service_name: draft.service_name,
@@ -375,7 +385,7 @@ export async function confirmBookingDraft(
         duration_minutes: minutes,
         conversation_id: draft.conversation_id,
         source: 'ai_draft',
-      }).select('id').single()
+      })).select('id').single()
       if (bookingError || !booking) return fail(`создание брони: ${bookingError?.message}`)
       bookingId = booking.id
       // Persist BEFORE messaging the customer, same reasoning as
@@ -384,7 +394,7 @@ export async function confirmBookingDraft(
       // re-sending the confirmation for this one.
       const { error: persistError } = await supabase
         .from('ai_agent_booking_drafts')
-        .update({ booking_id: bookingId })
+        .update({ booking_id: bookingId, master_name: draft.master_name })
         .eq('id', draftId)
       if (persistError) return fail(`сохранение ссылки на бронь: ${persistError.message}`)
     }
