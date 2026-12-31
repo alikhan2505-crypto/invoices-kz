@@ -66,7 +66,7 @@ async function open() {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
   Object.assign(h, { rings: 0, enabled: [], started: 0, stopped: 0, polls: false })
-  db = { drafts: [draft('d1')], bookings: [booking('b1')], sound: true, salonId: 's1', status: 200, session: 200 }
+  db = { drafts: [{ ...draft('d1'), created_at: '2026-12-28T10:00:00Z' }], bookings: [booking('b1')], sound: true, salonId: 's1', status: 200, session: 200 }
   onPost = () => ({ ok: true })
   urls = []; hidden = false
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
@@ -106,6 +106,27 @@ describe('когда звучит', () => {
     expect(h.rings).toBe(1)
     await settle(30_000)
     expect(h.rings).toBe(1)
+  })
+
+  // Сбой 31.12: Safari выгрузил вкладку, заявка пришла, страница открылась заново.
+  it('открыли страницу, а свежая заявка уже в списке: один звонок, хотя звук запускается позже списка', async () => {
+    db.drafts = [draft('d2'), ...db.drafts]
+    await open()
+    expect(document.body.textContent).toContain('d2')
+    expect(h.rings).toBe(1)
+    await settle(30_000)
+    expect(h.rings).toBe(1)
+  })
+
+  it('свежая заявка в первом списке, но звук салону не открыт: потом, когда откроют, старое не звенит', async () => {
+    db.sound = false
+    db.drafts = [draft('d2'), ...db.drafts]
+    await open()
+    await settle(60_000)
+    db.sound = true
+    await settle(6 * 60_000)
+    expect(h.started).toBe(1)
+    expect(h.rings).toBe(0)
   })
 
   it('своя запись молчит, а чужая заявка в том же ответе звучит', async () => {

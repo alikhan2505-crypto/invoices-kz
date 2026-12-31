@@ -915,10 +915,13 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
   const [arrivals] = useState(trackArrivals)
   const soundRef = useRef<PlannerSound | null>(null)
   const [soundState, setSoundState] = useState<SoundState | null>(null)
+  // Свежая заявка в первом же списке: звук тогда ещё не запущен, прозвонит при запуске.
+  const ringAtStartRef = useRef(-Infinity)
   useEffect(() => {
     if (!soundAvailable) return
     const sound = startPlannerSound(setSoundState)
     soundRef.current = sound
+    if (Date.now() - ringAtStartRef.current < 30_000) sound.ring()
     return () => {
       soundRef.current = null
       sound.stop()
@@ -934,7 +937,10 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
       apply: (data, { background }) => {
         source.applied(data)
         try {
-          if (arrivals.hasNew(data)) soundRef.current?.ring()
+          if (arrivals.hasNew(data)) {
+            if (soundRef.current) soundRef.current.ring()
+            else ringAtStartRef.current = Date.now()
+          }
         } catch { /* звук расписанию не помеха */ }
         setTodayKey(dayKey(new Date().toISOString()))
         const next = mergeAgenda(shown, data, { background, nowMs: Date.now() })
