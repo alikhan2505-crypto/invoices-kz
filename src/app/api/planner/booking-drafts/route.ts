@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ drafts })
 }
 
-// POST { draftId, action: 'approve' | 'reject', masterName? } -- mirrors
+// POST { draftId, action: 'approve' | 'reject', masterName?, seen? } -- mirrors
 // ai-agent/invoice-drafts/route.ts exactly, scoped by site_id instead of
 // agent ownership. approve also serves as retry for status='error' drafts,
 // same idempotency guarantee as confirmBookingDraft's atomic claim.
@@ -34,7 +34,8 @@ const MASTER_ERRORS = {
   master_required: { status: 409, error: 'Выберите мастера' },
   unknown_master: { status: 400, error: 'Выберите мастера из списка салона' },
   master_not_for_service: { status: 400, error: 'Этот мастер не делает выбранную услугу' },
-  // Пока сотрудник подтверждал, клиент сменил мастера: заявка не изменена, карточка перечитывает список.
+  // Клиент написал новое, чем то, что видел сотрудник (seen: { masterName, notes } из списка): заявка не
+  // изменена, карточка перечитывает список.
   draft_changed: { status: 409, error: 'Клиент изменил заявку, проверьте её ещё раз' },
 }
 
@@ -71,7 +72,9 @@ export async function POST(req: NextRequest) {
   }
 
   const masterName = typeof body.masterName === 'string' ? body.masterName.trim().slice(0, 100) || null : null
-  const result = await confirmBookingDraft(supabase, draftId, { masterName })
+  const text = (v: unknown) => (typeof v === 'string' ? v : null)
+  const seen = body.seen && typeof body.seen === 'object' ? { masterName: text(body.seen.masterName), notes: text(body.seen.notes) } : undefined
+  const result = await confirmBookingDraft(supabase, draftId, { masterName, seen })
   // Мастер в это время уже занят: 409 с данными пересечения, планировщик показывает строку на своём языке.
   if (!result.ok && result.code === 'master_busy' && result.conflict) {
     return NextResponse.json(masterBusyPayload(result.conflict, result.error || 'Мастер в это время занят'), { status: 409 })

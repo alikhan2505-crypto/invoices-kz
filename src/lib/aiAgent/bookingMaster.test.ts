@@ -3,13 +3,12 @@ import { FakeDb } from '@/lib/salonSelfServe/fakeDb.test-util'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- подмена базы в памяти */
 // Находка основателя 31.12.2026: заявка агента встала в расписание «Без мастера», а без мастера не
-// работал и запрет двойной записи. Мастера определяет сервер по привязке «услуга → мастера», а где
-// привязки нет, его выбирает сотрудник при подтверждении. Сомневаемся: заявку принимаем без мастера,
-// пожелание клиента его словами видно сотруднику (ревью 31.12.2026). Настоящие исполнитель, проверка занятости и
+// работал и запрет двойной записи. Мастер в заявке есть, только если клиент ясно назвал его сам, иначе его
+// выбирает сотрудник при подтверждении и видит последние слова клиента. Настоящие исполнитель, проверка занятости и
 // подтверждение; подменены база и отправка сообщений.
-const h = vi.hoisted(() => ({ sent: [] as string[] }))
+const h = vi.hoisted(() => ({ sent: [] as string[], notified: 0 }))
 vi.mock('./channelSend', () => ({ sendIntoConversation: async (_db: unknown, _c: unknown, text: string) => { h.sent.push(text); return null } }))
-vi.mock('@/lib/notifications', () => ({ createNotification: async () => {} }))
+vi.mock('@/lib/notifications', () => ({ createNotification: async () => { h.notified++ } }))
 vi.mock('@/lib/notificationPrefsServer', () => ({ notifyOwnerTelegram: async () => {} }))
 
 import { buildBookingToolExecutor, confirmBookingDraft } from './bookingSend'
@@ -62,13 +61,32 @@ async function book(text: string | DialogWords, input: any = {}) {
 }
 const ASK = 'Запишите на маникюр 15 января в 15:00'
 
+const T0 = new Date('2026-12-31T11:40:00+05:00').getTime()
+const client = (text: string, min = 0) => ({ from: 'client' as const, text, at: T0 + min * 60_000 })
+const agent = (text: string, min = 0) => ({ from: 'agent' as const, text, at: T0 + min * 60_000 })
+const clear = () => { db.tables.ai_agent_booking_drafts = [] }
+// Итог любого неясного диалога: заявка принята, мастера нет, слова клиента сотрудник видит до подтверждения.
+const toStaff = (out: any, ...said: string[]) => {
+  expect(out).toMatchObject({ created: true, fact: { master: null } })
+  expect(drafts()).toHaveLength(1)
+  expect(drafts()[0].master_name).toBeNull()
+  for (const words of said) expect(drafts()[0].notes).toContain(words)
+}
+const toMaster = (out: any, master: string) => {
+  expect(out).toMatchObject({ created: true, fact: { master } })
+  expect(drafts()).toHaveLength(1)
+  expect(drafts()[0].master_name).toBe(master)
+}
+const PAIR = { ...TWO, masterCategories: [{ name: 'Маникюр', masters: ['Татьяна', 'Динара'] }, { name: 'Маникюр с покрытием', masters: ['Татьяна', 'Динара'] }] }
+const UNLINKED = { ...FOUNDER, masters: ['Татьяна', 'Динара'], masterCategories: [] }
+
 describe('заявка агента: услугу делает один мастер', () => {
-  it('мастер подставлен, модель его видит', async () => {
+  it('клиент мастера не называл: сервер его не ставит, выбирает сотрудник, модели имя не дано', async () => {
     const out = await book(ASK)
-    expect(out).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
-    expect(out.message).toContain('мастер Татьяна')
-    expect(drafts()).toHaveLength(1)
-    expect(drafts()[0].master_name).toBe('Татьяна')
+    toStaff(out, ASK)
+    expect(out.message).toMatch(/мастера выберет салон/i)
+    expect(out.message).not.toContain('Татьяна')
+    expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required', masters: ['Татьяна'] })
   })
   it('он занят: заявки нет, исход busy с интервалом, другого мастера модели не советуем', async () => {
     db.tables.salon_bookings = [booked('Татьяна', '14:30')]
@@ -81,36 +99,28 @@ describe('заявка агента: услугу делает один маст
   })
   it('занят другой мастер: не мешает', async () => {
     db.tables.salon_bookings = [booked('Валера', '15:00')]
-    expect(await book(ASK)).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
+    toStaff(await book(ASK))
   })
-  it('услуга названа не буква в букву: кто её делает, неизвестно, мастера нет', async () => {
-    expect(await book(ASK, { service_name: 'Маникюр гель-лак' })).toMatchObject({ created: true, fact: { master: null } })
+  it.each(['Татьяна', 'Татьяне'])('клиент назвал его сам (модель передала %s): он в заявке', async (master_name) => {
+    toMaster(await book('Запишите к Татьяне на маникюр 15 января в 15:00', { master_name }), 'Татьяна')
+    expect(drafts()[0].notes).toContain('Запишите к Татьяне')
+    expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ ok: true })
+    expect(h.sent[0]).toContain('(Татьяна)')
   })
-  it('клиент от него отказался: заявка без мастера, отказ виден сотруднику, сам мастер не встанет', async () => {
-    expect(await book(`${ASK}, только не к Татьяне`)).toMatchObject({ created: true, fact: { master: null } })
-    expect(drafts()[0].notes).toContain('только не к Татьяне')
-    expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required', masters: ['Татьяна'] })
-  })
-  it('клиент его назвал, модель имени не передала, похожих услуг две: он и подставлен', async () => {
-    expect(await book('Запишите к Татьяне на маникюр 15 января в 15:00')).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
-    expect(drafts()[0].notes).toBeNull()
+  it('модель передала мастером имя самой клиентки: это не выбор', async () => {
+    toStaff(await book(ASK, { master_name: 'Алия' }))
   })
 })
 
 describe('заявка агента: услугу делают несколько', () => {
   beforeEach(() => setSalon(TWO))
-  it('свободны оба: заявка без мастера, модели сказано мастера не называть', async () => {
-    const out = await book(ASK)
-    expect(out).toMatchObject({ created: true, fact: { master: null } })
-    expect(out.message).toMatch(/мастера выберет салон/i)
-    expect(drafts()[0].master_name).toBeNull()
-  })
-  it('свободен ровно один: не подставлен, клиент его не выбирал', async () => {
+  it('свободны оба или один: заявка без мастера', async () => {
+    toStaff(await book(ASK))
+    clear()
     db.tables.salon_bookings = [booked('Татьяна', '15:00')]
-    expect(await book(ASK)).toMatchObject({ created: true, fact: { master: null } })
-    expect(drafts()[0]).toMatchObject({ master_name: null, notes: null })
+    toStaff(await book(ASK))
   })
-  it('заняты все: заявки нет, названы оба интервала', async () => {
+  it('заняты все: заявки нет, названы оба интервала; отменённая запись время не занимает', async () => {
     db.tables.salon_bookings = [booked('Татьяна', '14:30'), booked('Динара', '15:15'), booked('Валера', '09:00')]
     const out = await book(ASK)
     expect(out).toMatchObject({ created: false, reason: 'busy' })
@@ -118,10 +128,8 @@ describe('заявка агента: услугу делают нескольк�
     expect(out.error).toContain('Динара уже есть запись 15:15–16:15')
     expect(out.error).not.toContain('Валера')
     expect(drafts()).toHaveLength(0)
-  })
-  it('отменённая запись время не занимает', async () => {
-    db.tables.salon_bookings = [booked('Татьяна', '15:00', { status: 'cancelled' })]
-    expect(await book(ASK)).toMatchObject({ created: true, fact: { master: null } })
+    db.tables.salon_bookings[0].status = 'cancelled'
+    toStaff(await book(ASK))
   })
   it('назван занятый: предложен тот, кто делает услугу и свободен', async () => {
     db.tables.salon_bookings = [booked('Татьяна', '15:00')]
@@ -132,14 +140,13 @@ describe('заявка агента: услугу делают нескольк�
   })
   it('назван в падеже: в заявке имя из списка салона, занятость проверена', async () => {
     const text = 'Запишите к Динаре на маникюр 15 января в 15:00'
-    expect(await book(text, { master_name: 'Динаре' })).toMatchObject({ created: true, fact: { master: 'Динара' } })
-    db.tables.ai_agent_booking_drafts = []
+    toMaster(await book(text, { master_name: 'Динаре' }), 'Динара')
+    clear()
     db.tables.salon_bookings = [booked('Динара', '15:00')]
     expect(await book(text, { master_name: 'Динаре' })).toMatchObject({ created: false, reason: 'busy' })
   })
-  it('отказались от одного: заявка без мастера, отказ в заметке', async () => {
-    expect(await book(`${ASK}, только не к Татьяне`)).toMatchObject({ created: true, fact: { master: null } })
-    expect(drafts()[0].notes).toContain('только не к Татьяне')
+  it('по-казахски просят прямо: мастер стоит', async () => {
+    toMaster(await book('15 қаңтар сағат 15:00-ге маникюрге Динараға жазыңыз', { master_name: 'Динара' }), 'Динара')
   })
   it('прочитать записи не удалось: заявка есть, мастера не угадываем', async () => {
     const from = db.from
@@ -148,266 +155,259 @@ describe('заявка агента: услугу делают нескольк�
       if (t === 'salon_bookings') q.neq = () => ({ gte: () => ({ lt: async () => ({ data: null, error: { message: 'db down' } }) }) })
       return q
     }
-    expect(await book(ASK)).toMatchObject({ created: true, fact: { master: null } })
-  })
-  it('повтор той же заявки: мастер, которого клиент назвал раньше, не сменён', async () => {
-    await book('Запишите к Татьяне на маникюр 15 января в 15:00', { master_name: 'Татьяна' })
-    db.tables.salon_bookings = [booked('Динара', '15:00')]
-    expect(await book(ASK)).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
-    expect(drafts()).toHaveLength(1)
-    expect(drafts()[0].master_name).toBe('Татьяна')
+    toStaff(await book(ASK))
   })
 })
 
-// Сценарии ревью 31.12.2026: сервер угадывал мастера по словам клиента и отказывал ему или ставил чужого.
-describe('сомневаемся: заявка принята без мастера', () => {
-  const PAIR = { ...TWO, masterCategories: [{ name: 'Маникюр', masters: ['Татьяна', 'Динара'] }, { name: 'Маникюр с покрытием', masters: ['Татьяна', 'Динара'] }] }
-  const T0 = new Date('2026-12-31T11:40:00+05:00').getTime()
-  const client = (text: string, min = 0) => ({ from: 'client' as const, text, at: T0 + min * 60_000 })
-  const agent = (text: string, min = 0) => ({ from: 'agent' as const, text, at: T0 + min * 60_000 })
-  const accepted = (out: any, note: string | null) => {
-    expect(out).toMatchObject({ created: true, fact: { master: null } })
-    expect(drafts()).toHaveLength(1)
-    expect(drafts()[0].master_name).toBeNull()
-    if (note === null) expect(drafts()[0].notes).toBeNull()
-    else expect(drafts()[0].notes).toContain(note)
-  }
-
-  it.each(['любой', 'Любой мастер', 'любому', 'без разницы', 'не важно', 'мастер маникюра'])('«%s» это не имя: у одного исполнителя он, у двух выбирает сотрудник, заметки нет', async (master_name) => {
-    const text = `Запишите к любому мастеру на маникюр 15 января в 15:00, без разницы, не важно`
-    expect(await book(text, { master_name })).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
-    expect(drafts()[0].notes).toBeNull()
-    db.tables.ai_agent_booking_drafts = []
-    setSalon(TWO)
-    accepted(await book(text, { master_name }), null)
-  })
-  it('на вопрос «к кому» ответили «к любому»: заявка есть', async () => {
-    setSalon(TWO)
-    accepted(await book({ lines: [client(`${ASK}. ${CONTACTS}`), agent('К кому вас записать?'), client('Да к любому')] }, { master_name: 'любой' }), null)
-  })
-  it.each([['Таня', 'к Тане'], ['Татьяна', 'к Тане'], [undefined, 'к тане']])('уменьшительное имя, модель передала %s, клиент «%s»: не отказ и не чужой мастер', async (master_name, said) => {
-    setSalon(TWO)
-    db.tables.salon_bookings = [booked('Татьяна', '15:00')]
-    // Без помощи модели незнакомое имя не узнаём: известное ограничение, мастера всё равно выбирает сотрудник.
-    accepted(await book(`Запишите ${said} на маникюр 15 января в 15:00`, { master_name }), master_name === 'Таня' ? said : null)
-  })
-  it('имени в салоне нет, исполнитель один: заявка есть, вместо названного никого не ставим', async () => {
-    accepted(await book('Запишите к Саше на маникюр 15 января в 15:00', { master_name: 'Саша' }), 'к Саше')
-    expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required', masters: ['Татьяна'] })
-  })
-  it('но если единственный исполнитель занят, время занято', async () => {
-    db.tables.salon_bookings = [booked('Татьяна', '15:00')]
-    expect(await book('Запишите к Саше на маникюр 15 января в 15:00', { master_name: 'Саша' })).toMatchObject({ created: false, reason: 'busy' })
-  })
-  it('у услуги мастеров нет, назван незнакомый: пожелание не теряется', async () => {
-    accepted(await book('Запишите к Саше на женскую стрижку 15 января в 15:00', { service_name: 'Женская стрижка', master_name: 'Саша' }), 'к Саше')
-  })
-  it('имя и телефон в пожелание не попадают, заметка короткая', async () => {
-    await book('Запишите к Саше на маникюр 15 января в 15:00', { master_name: 'Саша' })
-    expect(drafts()[0].notes).toBe('О мастере клиент написал: «Запишите к Саше на маникюр 15 января в 15:00.»')
-  })
-  it('своя заметка клиента остаётся рядом', async () => {
-    await book('Запишите к Саше на маникюр 15 января в 15:00, у меня аллергия на гель', { master_name: 'Саша', notes: 'аллергия на гель' })
-    expect(drafts()[0].notes).toMatch(/^аллергия на гель; О мастере клиент написал: «.+»$/)
-  })
-  it('«к мастеру Елене»: в салоне такой нет', async () => {
-    accepted(await book('Запишите к мастеру Елене на маникюр 15 января в 15:00'), 'к мастеру Елене')
-  })
-  it.each(['К Татьяне больше не хочу', 'У Татьяны в прошлый раз не понравилось'])('«%s»: единственная исполнительница сама не встаёт', async (said) => {
-    accepted(await book(`${ASK}. ${said}`), said)
-  })
-  it.each(['к Вам', 'к Новому году', 'к Маникюру', 'к Трём часам'])('«%s» это не имя мастера', async (said) => {
-    expect(await book(`${ASK}. Хочу успеть ${said}`)).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
-    expect(drafts()[0].notes).toBeNull()
-  })
-
-  it.each(['мужская стрижка', 'Стрижка'])('услуга названа «%s»: мастера похожих услуг не складываются', async (service_name) => {
-    setSalon({ ...FOUNDER, services: [{ name: 'Стрижка мужская', duration: '60' }, { name: 'Стрижка женская', duration: '60' }], masterCategories: [{ name: 'Стрижка мужская', masters: ['Валера'] }, { name: 'Стрижка женская', masters: ['Татьяна'] }] })
-    db.tables.salon_bookings = [booked('Валера', '15:00')]
-    const text = 'Запишите на мужскую стрижку 15 января в 15:00'
-    accepted(await book(text, { service_name }), null)
-    expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required', masters: ['Татьяна', 'Валера'] })
-    db.tables.ai_agent_booking_drafts = []
-    expect(await book(text, { service_name: 'стрижка  мужская' })).toMatchObject({ created: false, reason: 'busy' })
-  })
-
-  it('«Маникюр» и «Маникюр с покрытием», модель не передала занятую Динару: к Татьяне не записываем', async () => {
-    setSalon(PAIR)
-    db.tables.salon_bookings = [booked('Динара', '15:00')]
-    accepted(await book('Запишите к Динаре на маникюр 15 января в 15:00'), 'к Динаре')
-  })
-  it('клиентка-тёзка мастера: явный выбор не теряется', async () => {
-    setSalon({ ...FOUNDER, masters: ['Татьяна Ким', 'Динара Ахметова'], masterCategories: [{ name: 'Маникюр', masters: ['Татьяна Ким', 'Динара Ахметова'] }] })
-    const text = 'Меня зовут Динара, запишите к Динаре на маникюр 15 января в 15:00'
-    const input = { master_name: 'Динара', customer_name: 'Динара' }
-    expect(await book(text, input)).toMatchObject({ created: true, fact: { master: 'Динара Ахметова' } })
-    db.tables.ai_agent_booking_drafts = []
-    db.tables.salon_bookings = [booked('Динара Ахметова', '15:00')]
-    expect(await book(text, input)).toMatchObject({ created: false, reason: 'busy' })
-  })
-  it.each([['Руслан', 'к Руслану'], ['Павел', 'к Павлу']])('%s в падеже («%s»), имя передала модель: узнан, без неё выбирает сотрудник', async (name, said) => {
-    setSalon({ ...FOUNDER, masters: ['Татьяна', name], masterCategories: [{ name: 'Маникюр', masters: ['Татьяна', name] }] })
-    expect(await book(`Запишите ${said} на маникюр 15 января в 15:00`, { master_name: name })).toMatchObject({ created: true, fact: { master: name } })
-    db.tables.ai_agent_booking_drafts = []
-    accepted(await book(`Запишите ${said} на маникюр 15 января в 15:00`), said)
-  })
-  it.each([['Олег', 'к Ольге', 'Ольга'], ['Жанар', 'к Жанаре', 'Жанара']])('в салоне %s, просят «%s»: это другой человек', async (master, said, master_name) => {
-    setSalon({ ...FOUNDER, masters: ['Татьяна', master], masterCategories: [{ name: 'Маникюр', masters: [master] }, { name: 'Педикюр', masters: ['Татьяна'] }] })
-    accepted(await book(`Запишите ${said} на маникюр 15 января в 15:00`, { master_name }), said)
-    db.tables.ai_agent_booking_drafts = []
-    accepted(await book(`Запишите ${said} на педикюр 15 января в 15:00`, { service_name: 'Педикюр', master_name }), said)
-  })
-  it('две Динары: какая, решает сотрудник', async () => {
-    setSalon({ ...FOUNDER, masters: ['Динара Ахметова', 'Динара Серик'], masterCategories: [{ name: 'Маникюр', masters: ['Динара Ахметова', 'Динара Серик'] }] })
-    db.tables.salon_bookings = [booked('Динара Ахметова', '15:00')]
-    accepted(await book('Запишите к Динаре на маникюр 15 января в 15:00', { master_name: 'Динара' }), 'к Динаре')
-    db.tables.ai_agent_booking_drafts = []
-    accepted(await book('Запишите к Динаре Ахметовой на маникюр 15 января в 15:00'), 'к Динаре Ахметовой')
-  })
-  it('«к другому мастеру» сказано о второй услуге: первая не уходит чужому и не отклонена', async () => {
-    setSalon(TWO)
-    const text = 'Запишите 15 января в 15:00 на маникюр к Татьяне, а в 16:00 на педикюр к другому мастеру'
-    accepted(await book(text, { master_name: 'Татьяна' }), 'на маникюр к Татьяне')
-    db.tables.ai_agent_booking_drafts = []
-    setSalon(FOUNDER)
-    accepted(await book(text, { master_name: 'Татьяна' }), 'на маникюр к Татьяне')
-  })
-  it.each(['Тогда без разницы, запишите', 'Ладно, всё равно, давайте', 'Да'])('отказался от единственного, потом «%s»: заявка есть, по кругу не гоняем', async (answer) => {
-    for (const master_name of ['Татьяна', undefined]) {
-      db.tables.ai_agent_booking_drafts = []
-      accepted(await book({ lines: [client(`${ASK}, только не к Татьяне. ${CONTACTS}`), agent('Маникюр делает только Татьяна. Записать вас к ней?'), client(answer)] }, { master_name }), 'не к Татьяне')
-    }
-  })
-
-  // Второе ревью 31.12.2026. Мастер из просьбы о другой услуге, из слов агента или из старой переписки.
-  describe('мастер назван не для этой услуги: не отказ и не чужой мастер', () => {
-    const PEDI = 'Мне лучше педикюр 15 января в 15:00'
-    const OLD = -31 * 24 * 60
-    it.each<[string, any[]]>([
-      ['только агентом', [client('Есть маникюр?'), agent('Да, маникюр делает Татьяна, 6000 ₸. На какое время вас записать?'), client(`${PEDI}. ${CONTACTS}`)]],
-      ['месяц назад', [client('Запишите к Татьяне на маникюр', OLD), agent('Готово', OLD), client(`Запишите на педикюр 15 января в 15:00. ${CONTACTS}`)]],
-      ['для занятого маникюра', [client(`Запишите к Татьяне на маникюр 15 января в 15:00. ${CONTACTS}`), agent('В 15:00 у Татьяны занято.'), client('Тогда педикюр 15 января в 15:00')]],
-      ['в вопросе о цене', [client('Сколько стоит маникюр у Татьяны?'), agent('6000 ₸'), client(`А педикюр можно 15 января в 15:00? ${CONTACTS}`)]],
-      ['для второй услуги', [client(`Запишите на маникюр 15 января в 15:00. К Татьяне. ${CONTACTS}`), client('И ещё на педикюр 15 января в 15:00')]],
-    ])('%s', async (_n, lines) => {
-      for (const master_name of [undefined, 'Валера']) {
-        db.tables.ai_agent_booking_drafts = []
-        setSalon(FOUNDER)
-        expect(await book({ lines }, { service_name: 'Педикюр', master_name })).toMatchObject({ created: true, fact: { master: 'Валера' } })
-      }
-      // Педикюр делают обе: выбор для маникюра на него не переносится.
-      db.tables.ai_agent_booking_drafts = []
-      setSalon({ ...TWO, masterCategories: [{ name: 'Маникюр', masters: ['Татьяна'] }, { name: 'Педикюр', masters: ['Татьяна', 'Динара'] }] })
-      accepted(await book({ lines }, { service_name: 'Педикюр' }), null)
-    })
-    it('месяц назад просили к Татьяне на ту же услугу: сегодня это не выбор', async () => {
-      setSalon(TWO)
-      accepted(await book({ lines: [client('Запишите к Татьяне на маникюр', OLD), client(`${ASK}. ${CONTACTS}`)] }), null)
-    })
-  })
-
-  // Отказ, просьба о другом или непонятное о мастере: ни сам, ни при подтверждении без выбора.
+// Находки трёх проверок 31.12.2026: сервер ставил мастера, которого клиент не просил или от которого отказался.
+describe('сомневаемся: заявка без мастера, слова клиента у сотрудника', () => {
   it.each([
-    'К Татьяне не хочу', 'К Татьяне не надо', 'Татьяну не надо', 'Татьяна не нужна', 'Татьяну не предлагайте', 'Без Татьяны', 'Кроме мастера Татьяны', 'К кому-нибудь другому', 'К другой девушке',
-    'мастер Саша', 'к мастеру по имени Саша', 'Татьянаға емес', 'Тек Татьяна емес', 'Татьянадан басқа', 'Татьянаға барғым келмейді', 'Татьяна керек емес', 'Татьянаға жазбаңыз', 'Басқа біреуге', 'Басқа шеберге', 'not Татьяна please',
-  ])('«%s»: выбирает сотрудник, слова клиента в заметке', async (said) => {
-    for (const salon of [FOUNDER, TWO]) for (const master_name of [undefined, 'Татьяна']) {
-      db.tables.ai_agent_booking_drafts = []
+    'Только не к Татьяне', 'К Татьяне не хочу', 'Татьяну не надо', 'Без Татьяны, она не подходит', 'Кроме мастера Татьяны', 'К Татьяне ни за что!', 'к Татьяне ни в коем случае', 'К Татьяне больше никогда',
+    'У Татьяны в прошлый раз не понравилось', 'К кому-нибудь другому', 'К другой девушке', 'Давайте к другому мастеру', 'not Татьяна please', "I don't want Татьяна",
+    'Татьянаға емес', 'Тек Татьяна емес', 'Татьянадан басқа', 'Татьянаға барғым келмейді', 'Татьяна керек емес', 'Татьянаға жазбаңыз', 'Татьянаға бармаймын', 'Татьянаға барғым жоқ', 'Татьянаны қаламаймын', 'Басқа біреуге', 'Басқа шеберге',
+  ])('отказ: «%s»', async (said) => {
+    for (const salon of [FOUNDER, TWO, UNLINKED]) for (const master_name of [undefined, 'Татьяна']) {
+      clear()
       setSalon(salon)
-      accepted(await book(`${ASK}. ${said}`, { master_name }), said)
+      toStaff(await book(`${ASK}. ${said}`, { master_name }), said)
       expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required' })
     }
   })
-  it.each(['Только не к ней', 'К ней не хочу', 'Оған емес'])('агент назвал Татьяну, клиент: «%s»', async (said) => {
-    accepted(await book({ lines: [client(`${ASK}. ${CONTACTS}`), agent('Маникюр делает Татьяна. Записать вас?'), client(said)] }), said)
+  it.each([
+    [['Только не к ней']], [['Оған емес']], [['Оған бармаймын']], [['Только не к ней', 'Хочу хорошего мастера']], [['Только не к Татьяне', 'Главное чтобы мастер был опытный']],
+    [['Ой, нет, не к ней', 'Пусть будет мастер поопытнее']], [['Неа', 'Да']], [['Нет, запишите к кому-нибудь ещё']], [['Жоқ, басқа біреуге жазыңыз']], [['Нет, на 15:00 и к кому-нибудь ещё']],
+  ])('агент предложил Татьяну, клиент: %j', async (answers) => {
+    for (const salon of [FOUNDER, TWO, UNLINKED]) for (const master_name of [undefined, 'Татьяна']) {
+      clear()
+      setSalon(salon)
+      const lines = [client(`${ASK}. ${CONTACTS}`), agent('В 15:00 свободна Татьяна. Записать вас к Татьяне?'), ...answers.map(a => client(a))]
+      toStaff(await book({ lines }, { master_name }), ...answers)
+    }
   })
-  it('по-казахски просят прямо: мастер стоит', async () => {
+  it.each([
+    ['к Тане', 'Татьяна'], ['к тане', undefined], ['к Тане', 'Таня'], ['к Саше', 'Саша'], ['к саше', undefined], ['Сашаға', undefined], ['к мастеру Елене', undefined], ['к Лене', 'Елена'], ['к Дианре', 'Динара'], ['к Ольге', 'Ольга'],
+    ['только чтобы делала женщина', undefined], ['к той же, что в прошлый раз', undefined], ['к любому мастеру', 'Любой мастер'], ['кімге болса да', undefined],
+  ])('«%s», модель передала %s: никого не ставим', async (said, master_name) => {
+    for (const salon of [FOUNDER, TWO]) for (const service_name of ['Маникюр', 'Педикюр']) {
+      clear()
+      setSalon(salon)
+      toStaff(await book(`Запишите на ${service_name.toLowerCase()} 15 января в 15:00 ${said}`, { service_name, master_name }), said)
+    }
+  })
+  it('в салоне Олег, просят «к Ольге»; в салоне Жанар, просят «к Жанаре»', async () => {
+    for (const [master, said, master_name] of [['Олег', 'к Ольге', 'Ольга'], ['Жанар', 'к Жанаре', 'Жанара']]) {
+      clear()
+      setSalon({ ...FOUNDER, masters: [master], masterCategories: [{ name: 'Маникюр', masters: [master] }] })
+      toStaff(await book(`Запишите ${said} на маникюр 15 января в 15:00`, { master_name }), said)
+    }
+  })
+  it('«ко второй» на вопрос агента: сотрудник видит ответ', async () => {
     setSalon(TWO)
-    expect(await book('15 қаңтар сағат 15:00-ге маникюрге Динараға жазыңыз', { master_name: 'Динара' })).toMatchObject({ created: true, fact: { master: 'Динара' } })
-    expect(drafts()[0].notes).toBeNull()
+    toStaff(await book({ lines: [client(`${ASK}. ${CONTACTS}`), agent('Маникюр делают Татьяна и Динара. К кому записать?'), client('Ко второй')] }, { master_name: 'Динара' }), 'Ко второй')
   })
-  it('«Қызым Динараға» и «кімге болса да»: не отказ', async () => {
-    setSalon({ ...FOUNDER, masters: ['Татьяна', 'Динара'], masterCategories: [{ name: 'Маникюр', masters: ['Динара'] }, { name: 'Педикюр', masters: ['Татьяна'] }] })
-    accepted(await book('Қызым Динараға 15 қаңтар сағат 15:00-ге педикюрге жазыңыз', { service_name: 'Педикюр', customer_name: 'Динара' }), 'Динараға')
-    db.tables.ai_agent_booking_drafts = []
-    setSalon({ ...FOUNDER, masters: ['Татьяна Ким', 'Валера'], masterCategories: [{ name: 'Маникюр', masters: ['Татьяна Ким'] }, { name: 'Педикюр', masters: ['Валера'] }] })
-    accepted(await book('15 қаңтар сағат 15:00-ге педикюрге жазыңыз, кімге болса да', { service_name: 'Педикюр' }), 'кімге')
+  it.each(['Руслан', 'Павел'])('%s в падеже: имя передала модель, узнан; без неё выбирает сотрудник', async (name) => {
+    setSalon({ ...FOUNDER, masters: ['Татьяна', name], masterCategories: [{ name: 'Маникюр', masters: ['Татьяна', name] }] })
+    const said = name === 'Павел' ? 'к Павлу' : 'к Руслану'
+    toMaster(await book(`Запишите ${said} на маникюр 15 января в 15:00`, { master_name: name }), name)
+    clear()
+    toStaff(await book(`Запишите ${said} на маникюр 15 января в 15:00`), said)
   })
-  it('клиент согласился на предложенную Динару, услуги похожи, модель имени не передала: сотрудник видит слова агента', async () => {
-    setSalon(PAIR)
-    const lines = [client('Можно 15 января в 15:00?'), agent('В 15:00 свободна Динара. Записать вас к Динаре?'), client(`Да, запишите на маникюр с покрытием. ${CONTACTS}`)]
-    accepted(await book({ lines }, { service_name: 'Маникюр с покрытием' }), 'О мастере агент предложил: «В 15:00 свободна Динара. Записать вас к Динаре?»')
-    db.tables.ai_agent_booking_drafts = []
-    expect(await book({ lines }, { service_name: 'Маникюр с покрытием', master_name: 'Динара' })).toMatchObject({ created: true, fact: { master: 'Динара' } })
+  it('две Динары: какая, решает сотрудник', async () => {
+    setSalon({ ...FOUNDER, masters: ['Динара Ахметова', 'Динара Серик'], masterCategories: [{ name: 'Маникюр', masters: ['Динара Ахметова', 'Динара Серик'] }] })
+    toStaff(await book('Запишите к Динаре на маникюр 15 января в 15:00', { master_name: 'Динара' }), 'к Динаре')
+  })
+  it('клиентка-тёзка мастера: явный выбор не теряется', async () => {
+    setSalon({ ...FOUNDER, masters: ['Татьяна Ким', 'Динара Ахметова'], masterCategories: [{ name: 'Маникюр', masters: ['Татьяна Ким', 'Динара Ахметова'] }] })
+    toMaster(await book('Меня зовут Динара, запишите к Динаре на маникюр 15 января в 15:00', { master_name: 'Динара', customer_name: 'Динара' }), 'Динара Ахметова')
+  })
+  it('модель передала прежнего мастера, а клиент передумал', async () => {
+    setSalon(TWO)
+    const lines = [client(`Запишите к Татьяне на маникюр 15 января в 15:00. ${CONTACTS}`), client('Ой, лучше к Динаре')]
+    toStaff(await book({ lines }, { master_name: 'Татьяна' }), 'лучше к Динаре')
+    for (const master_name of ['Динара', undefined]) {
+      clear()
+      toMaster(await book({ lines }, { master_name }), 'Динара')
+    }
   })
   it('Татьяна занята, клиент согласился на Динару: Динара', async () => {
     setSalon(TWO)
     db.tables.salon_bookings = [booked('Татьяна', '15:00')]
     const lines = [client(`Запишите к Татьяне на маникюр 15 января в 15:00. ${CONTACTS}`), agent('В 15:00 Татьяна занята, свободна Динара. Записать к ней?'), client('Да')]
     for (const master_name of [undefined, 'Динара']) {
-      db.tables.ai_agent_booking_drafts = []
-      expect(await book({ lines }, { master_name })).toMatchObject({ created: true, fact: { master: 'Динара' } })
+      clear()
+      toMaster(await book({ lines }, { master_name }), 'Динара')
     }
   })
-  it('«на другое время» это не о мастере', async () => {
-    expect(await book(`${ASK}. На другое время не могу`)).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
+  it('услуги похожи, модель имени не передала: выбирает сотрудник', async () => {
+    setSalon(PAIR)
+    toStaff(await book('Запишите к Динаре на маникюр с покрытием 15 января в 15:00', { service_name: 'Маникюр с покрытием' }), 'к Динаре')
   })
-
-  describe('отказ после созданной заявки', () => {
-    const first = client(`Запишите к Татьяне на маникюр 15 января в 15:00. ${CONTACTS}`)
-    const created = async () => {
-      expect(await book({ lines: [first] }, { master_name: 'Татьяна' })).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
-      drafts()[0].created_at = new Date(T0 + 60_000).toISOString()
-    }
-    const THREE = { ...TWO, masterCategories: [{ name: 'Маникюр', masters: ['Татьяна', 'Динара', 'Валера'] }] }
-    it.each([['трое', THREE], ['двое', TWO], ['одна', FOUNDER]])('услугу делают %s: прежний мастер из заявки ушёл, выбирает сотрудник', async (_n, salon) => {
-      for (const text of ['Только не к Татьяне', 'К Татьяне не хочу', 'Только не к ней', 'К кому-нибудь другому', 'Татьянаға емес', 'Давайте лучше к другому мастеру']) {
-        db.tables.ai_agent_booking_drafts = []
-        setSalon(salon)
-        await created()
-        accepted(await book({ lines: [first, agent('Передала заявку.', 1), client(text, 2)] }), text)
-        expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required' })
-      }
-    })
-    it('потом выбрал другого: мастер в заявке, старое пожелание убрано', async () => {
-      setSalon(TWO)
-      await created()
-      const lines = [first, client('Только не к Татьяне', 2)]
-      await book({ lines })
-      expect(await book({ lines: [...lines, client('Давайте к Динаре', 3)] }, { master_name: 'Динара' })).toMatchObject({ created: true, fact: { master: 'Динара' } })
-      expect(drafts()).toHaveLength(1)
-      expect(drafts()[0]).toMatchObject({ master_name: 'Динара', notes: null })
-    })
-    it('отказ был в первой просьбе, потом «спасибо»: мастер сам не возвращается', async () => {
-      const refusal = client(`${ASK}, только не к Татьяне. ${CONTACTS}`)
-      await book({ lines: [refusal] })
-      drafts()[0].created_at = new Date(T0 + 60_000).toISOString()
-      accepted(await book({ lines: [refusal, client('Спасибо', 2)] }), 'не к Татьяне')
-    })
+  it.each(['мужская стрижка', 'Стрижка'])('услуга названа «%s»: мастера похожих услуг не складываются', async (service_name) => {
+    setSalon({ ...FOUNDER, services: [{ name: 'Стрижка мужская', duration: '60' }, { name: 'Стрижка женская', duration: '60' }], masterCategories: [{ name: 'Стрижка мужская', masters: ['Валера'] }, { name: 'Стрижка женская', masters: ['Татьяна'] }] })
+    db.tables.salon_bookings = [booked('Валера', '15:00')]
+    const text = 'Запишите на мужскую стрижку 15 января в 15:00'
+    toStaff(await book(text, { service_name }))
+    expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required', masters: ['Татьяна', 'Валера'] })
+    clear()
+    expect(await book(text, { service_name: 'стрижка  мужская' })).toMatchObject({ created: false, reason: 'busy' })
   })
 })
 
-describe('заявка агента: назван мастер, который услугу не делает', () => {
-  it.each(['Валера', undefined])('заявка всё равно есть, пожелание видно сотруднику (модель передала %s)', async (master_name) => {
-    expect(await book('Запишите к Валере на маникюр 15 января в 15:00', { master_name })).toMatchObject({ created: true, fact: { master: null } })
-    expect(drafts()[0].notes).toContain('к Валере')
-    expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required', masters: ['Татьяна'] })
-  })
-  it('модель передала мастером имя самой клиентки: это не выбор', async () => {
-    expect(await book(ASK, { master_name: 'Алия' })).toMatchObject({ created: true, fact: { master: 'Татьяна' } })
-  })
-  it.each(['Валера делает только педикюр. Маникюр у нас делает Татьяна. Записать вас?', 'Маникюр делает только Татьяна. Записать вас к ней?', 'Валера маникюр жасамайды, маникюрді Татьяна жасайды. Оған жазайын ба?'])('клиент согласился на предложенного (%s): заявка есть с любым именем от модели', async (offer) => {
-    for (const master_name of ['Татьяна', undefined, 'Валера']) {
-      db.tables.ai_agent_booking_drafts = []
-      const out = await book({ lines: [
-        { from: 'client', text: `Запишите к Валере на маникюр 15 января в 15:00. ${CONTACTS}` },
-        { from: 'agent', text: offer },
-        { from: 'client', text: 'Да' },
-      ] }, { master_name })
-      expect(out.created).toBe(true)
-      expect(['Татьяна', null]).toContain(out.fact.master)
-      if (master_name === 'Татьяна') expect(out.fact.master).toBe('Татьяна')
+describe('в разговоре две услуги', () => {
+  it('назван мастер, который эту услугу не делает', async () => {
+    for (const master_name of ['Валера', undefined]) {
+      clear()
+      toStaff(await book('Запишите к Валере на маникюр 15 января в 15:00', { master_name }), 'к Валере')
+      expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ code: 'master_required', masters: ['Татьяна'] })
     }
+  })
+  it('спросил о другой услуге, агент вернулся к маникюру, клиент назвал мастера', async () => {
+    const lines = (said: string) => [client('Хочу на маникюр'), client('А педикюр у вас сколько?'), agent('Педикюр 5000 ₸. На маникюр к кому и на когда записать?'), client(`${said}, 15 января в 15:00. ${CONTACTS}`)]
+    for (const master_name of ['Валера', undefined]) {
+      clear()
+      toStaff(await book({ lines: lines('К Валере') }, { master_name }), 'К Валере')
+    }
+    setSalon(TWO)
+    for (const master_name of ['Динара', undefined]) {
+      clear()
+      toMaster(await book({ lines: lines('К Динаре') }, { master_name }), 'Динара')
+    }
+  })
+  it('спросил о другой услуге, потом «Да» на предложенную Динару', async () => {
+    const lines = [client(`Хочу на маникюр 15 января в 15:00. ${CONTACTS}`), client('А педикюр у вас сколько?'), agent('Педикюр 5000 ₸. На маникюр в 15:00 свободна Динара. Записать к ней?'), client('Да')]
+    for (const salon of [TWO, UNLINKED, ADMIN]) for (const master_name of ['Динара', undefined]) {
+      clear()
+      setSalon(salon)
+      toMaster(await book({ lines }, { master_name }), 'Динара')
+    }
+  })
+  it('мастер маникюра назван, а записывают на педикюр: Татьяна его не делает', async () => {
+    for (const lines of [
+      [client('Есть маникюр?'), agent('Да, маникюр делает Татьяна, 6000 ₸. На какое время вас записать?'), client(`Мне лучше педикюр 15 января в 15:00. ${CONTACTS}`)],
+      [client(`Запишите к Татьяне на маникюр 15 января в 15:00. ${CONTACTS}`), agent('В 15:00 у Татьяны занято.'), client('Тогда педикюр 15 января в 15:00')],
+      [client('Сколько стоит маникюр у Татьяны?'), agent('6000 ₸'), client(`А педикюр можно 15 января в 15:00? ${CONTACTS}`)],
+    ]) for (const master_name of [undefined, 'Валера', 'Татьяна']) {
+      clear()
+      toStaff(await book({ lines }, { service_name: 'Педикюр', master_name }), 'педикюр')
+    }
+  })
+  it('после первой заявки «ещё к ней же на педикюр»', async () => {
+    const first = client(`Запишите к Татьяне на маникюр 15 января в 15:00. ${CONTACTS}`)
+    await book({ lines: [first] }, { master_name: 'Татьяна' })
+    drafts()[0].created_at = new Date(T0 + 60_000).toISOString()
+    for (const master_name of ['Татьяна', undefined]) {
+      db.tables.ai_agent_booking_drafts = drafts().slice(0, 1)
+      await book({ lines: [first, agent('Передала заявку.', 1), client('И запишите ещё к ней же на педикюр 15 января в 16:00', 2)] }, { service_name: 'Педикюр', requested_time: '16:00', master_name })
+      expect(drafts()[1]).toMatchObject({ service_name: 'Педикюр', master_name: null })
+      expect(drafts()[1].notes).toContain('к Татьяне')
+      expect(drafts()[1].notes).toContain('к ней же')
+    }
+  })
+})
+
+describe('слова клиента для сотрудника', () => {
+  it('последние реплики целиком, обрезано начало, до 300 знаков, слов агента нет', async () => {
+    setSalon(TWO)
+    const long = `Здравствуйте, хочу записаться к Татьяне на маникюр 15 января в 15:00, мне её очень советовали. ${'Очень жду этого дня. '.repeat(15)}${CONTACTS}`
+    const last = 'Подруга сейчас написала, что Татьяна ей испортила ногти. Запишите не к ней'
+    toStaff(await book({ lines: [client(long), agent('Записываю к Татьяне?'), client(last)] }, { master_name: 'Татьяна' }), last)
+    const quote = drafts()[0].notes.match(/^Клиент писал: «(.*)»$/)![1]
+    expect([...quote]).toHaveLength(300)
+    expect(quote.startsWith('…')).toBe(true)
+    expect(quote).not.toContain('Записываю')
+  })
+  it('пожелание клиента остаётся рядом, при повторе слова заменяются, а не копятся', async () => {
+    const one = client(`${ASK}, у меня аллергия на гель. ${CONTACTS}`)
+    await book({ lines: [one] }, { notes: 'аллергия на гель' })
+    expect(drafts()[0].notes).toMatch(/^аллергия на гель; Клиент писал: «Запишите/)
+    await book({ lines: [one, client('И можно к Татьяне?', 1)] })
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].notes).toMatch(/^аллергия на гель; Клиент писал: «Запишите.* \/ И можно к Татьяне\?»$/)
+    expect(drafts()[0].notes.match(/Клиент писал/g)).toHaveLength(1)
+  })
+  it('старше недели не берём: и слова, и отказ, и выбор', async () => {
+    setSalon(TWO)
+    toStaff(await book({ lines: [client('Запишите к Татьяне на маникюр', -31 * 24 * 60), client(`${ASK}. ${CONTACTS}`)] }), ASK)
+    expect(drafts()[0].notes).not.toContain('к Татьяне')
+    clear()
+    toMaster(await book({ lines: [client('Только не к Татьяне', -31 * 24 * 60), client(`${ASK} к Татьяне. ${CONTACTS}`)] }, { master_name: 'Татьяна' }), 'Татьяна')
+  })
+  it('в салоне без мастеров заметки нет', async () => {
+    setSalon(NO_MASTERS)
+    await book(ASK)
+    expect(drafts()[0].notes).toBeNull()
+  })
+})
+
+describe('клиент пишет после заявки', () => {
+  const first = client(`Запишите к Татьяне на маникюр 15 января в 15:00. ${CONTACTS}`)
+  const then = (...texts: string[]) => ({ lines: [first, agent('Передала заявку.', 1), ...texts.map((t, i) => client(t, i + 2))] })
+  beforeEach(async () => {
+    setSalon(TWO)
+    await book({ lines: [first] }, { master_name: 'Татьяна' })
+    drafts()[0].created_at = new Date(T0 + 60_000).toISOString()
+  })
+  it.each(['Спасибо!', 'Рахмет!', 'Всё верно'])('«%s»: мастер прежний, что бы ни передала модель', async (text) => {
+    for (const master_name of [undefined, 'Татьяна', 'Динара']) toMaster(await book(then(text), { master_name }), 'Татьяна')
+  })
+  it('повтор, когда время уже занято: ждущая заявка не отклоняется', async () => {
+    db.tables.salon_bookings = [booked('Татьяна', '15:00'), booked('Динара', '15:00')]
+    toMaster(await book(then('Спасибо!')), 'Татьяна')
+  })
+  it.each(['Только не к Татьяне', 'К Татьяне не хочу', 'Только не к ней', 'К кому-нибудь другому', 'Татьянаға емес', 'Оған бармаймын', 'Давайте лучше к другому мастеру'])('«%s»: мастер снят', async (text) => {
+    toStaff(await book(then(text), { master_name: 'Татьяна' }), text)
+  })
+  it('выбрал другого: он в заявке, а «Спасибо!» его не меняет', async () => {
+    toMaster(await book(then('Давайте лучше к Динаре'), { master_name: 'Динара' }), 'Динара')
+    toMaster(await book(then('Давайте лучше к Динаре', 'Спасибо!'), { master_name: 'Татьяна' }), 'Динара')
+  })
+  it('просит другого, а модель передала прежнего: выбирает сотрудник', async () => {
+    toStaff(await book(then('Можно лучше к Динаре?'), { master_name: 'Татьяна' }), 'к Динаре')
+  })
+  it('на предложенную агентом Динару ответил «Да», имени не назвал: выбирает сотрудник', async () => {
+    toStaff(await book({ lines: [first, agent('Есть и Динара. Записать к Динаре?', 2), client('Да', 3)] }, { master_name: 'Динара' }), 'Да')
+  })
+  it.each([['Ещё на 29 января в 15:00', { requested_date: '2027-01-29' }], ['Ещё запишите дочку Дану на маникюр 15 января в 16:00', { customer_name: 'Дана', requested_time: '16:00' }], ['Тогда на 16:00', { requested_time: '16:00' }], ['16:00-ге де жазыңыз', { requested_time: '16:00' }]])('отказ помнится и в следующей заявке: «%s»', async (text, input) => {
+    for (const salon of [FOUNDER, TWO]) {
+      clear()
+      setSalon(salon)
+      const refusal = client(`${ASK}, только не к Татьяне. ${CONTACTS}`)
+      await book({ lines: [refusal] })
+      drafts()[0].created_at = new Date(T0 + 60_000).toISOString()
+      await book({ lines: [refusal, agent('Передала заявку.', 1), client(text, 2)] }, { master_name: 'Татьяна', ...input })
+      expect(drafts()).toHaveLength(2)
+      expect(drafts()[1].master_name).toBeNull()
+      expect(drafts()[1].notes).toContain('только не к Татьяне')
+    }
+  })
+
+  describe('заявка в ошибке', () => {
+    const failed = () => { Object.assign(drafts()[0], { status: 'error', error_message: 'Татьяна: в это время уже есть запись', decided_at: '2026-12-31' }); h.notified = 0 }
+    it.each([['Давайте лучше к Динаре', 'Динара'], ['Только не к Татьяне', null], ['Буду с ребёнком', 'Татьяна']])('«%s»: владелец решает её заново, уведомление ушло', async (text, master) => {
+      failed()
+      expect(await book(then(text))).toMatchObject({ created: true, fact: { master } })
+      expect(drafts()).toHaveLength(1)
+      expect(drafts()[0]).toMatchObject({ status: 'pending_approval', error_message: null, decided_at: null, master_name: master })
+      expect(drafts()[0].notes).toContain(text)
+      expect(h.notified).toBe(1)
+    })
+    it('другой телефон: тоже', async () => {
+      failed()
+      await book(then('Мой номер 87019998877'), { customer_phone: '87019998877' })
+      expect(drafts()[0]).toMatchObject({ status: 'pending_approval', customer_phone: '87019998877' })
+      expect(h.notified).toBe(1)
+    })
+    it('повтор без изменений: тихо', async () => {
+      failed()
+      await book({ lines: [first] }, { master_name: 'Татьяна', notes: 'маникюр' })
+      expect(drafts()[0]).toMatchObject({ status: 'error', error_message: 'Татьяна: в это время уже есть запись' })
+      expect(h.notified).toBe(0)
+    })
+  })
+  it('заявка ждёт, клиент дописал: без второго уведомления', async () => {
+    h.notified = 0
+    await book(then('Давайте лучше к Динаре'))
+    expect(h.notified).toBe(0)
   })
 })
 
@@ -472,7 +472,7 @@ describe('подтверждение заявки', () => {
   const seed = (extra: any = {}) => {
     db.tables.ai_agent_booking_drafts = [{
       id: 'd1', agent_id: 'a1', site_id: 's1', conversation_id: 'cv', service_name: 'Женская стрижка', master_name: null, starts_at: kz('15:00'),
-      duration_minutes: null, customer_name: 'Алия', customer_phone: '+77773555177', status: 'pending_approval', booking_id: null, ...extra,
+      duration_minutes: null, customer_name: 'Алия', customer_phone: '+77773555177', status: 'pending_approval', booking_id: null, notes: null, ...extra,
     }]
   }
   const nothingHappened = (status = 'pending_approval') => {
@@ -508,12 +508,11 @@ describe('подтверждение заявки', () => {
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]).toContain('Женская стрижка (Валера)')
   })
-  it('старая заявка на услугу одного мастера: подставлен при подтверждении', async () => {
-    seed({ service_name: 'Маникюр' })
-    expect(await confirmBookingDraft(db, 'd1')).toMatchObject({ ok: true })
-    expect(bookings()[0].master_name).toBe('Татьяна')
-    expect(drafts()[0].master_name).toBe('Татьяна')
-    expect(h.sent[0]).toContain('(Татьяна)')
+  it.each([null, 'только не к Татьяне'])('старая заявка на услугу одного мастера (заметка %s): и его выбирает сотрудник', async (notes) => {
+    seed({ service_name: 'Маникюр', notes })
+    expect(await confirmBookingDraft(db, 'd1')).toMatchObject({ ok: false, code: 'master_required', masters: ['Татьяна'] })
+    nothingHappened()
+    expect(await confirmBookingDraft(db, 'd1', { masterName: 'Татьяна' })).toMatchObject({ ok: true })
   })
   it('услугу делают двое: выбор обязателен и только из них', async () => {
     setSalon(TWO)
@@ -553,11 +552,12 @@ describe('подтверждение заявки', () => {
       expect(await confirmBookingDraft(db, 'd1', { masterName: 'Татьяна' })).toMatchObject({ code: 'master_busy' })
       expect(drafts()[0]).toMatchObject({ master_name: before, status: 'error' })
       expect(await book(ASK)).toMatchObject({ created: true, draftId: 'd1', fact: { master: before } })
+      expect(drafts()[0].status).toBe('pending_approval')
       expect(drafts()).toHaveLength(1)
     }
   })
   it('две заявки на одного мастера и время: вторая не подтверждается', async () => {
-    seed({ service_name: 'Маникюр' })
+    seed({ service_name: 'Маникюр', master_name: 'Татьяна' })
     drafts().push({ ...drafts()[0], id: 'd2', customer_name: 'Дана' })
     expect(await confirmBookingDraft(db, 'd1')).toMatchObject({ ok: true })
     expect(await confirmBookingDraft(db, 'd2')).toMatchObject({ ok: false, code: 'master_busy' })
@@ -641,10 +641,34 @@ describe('подтверждение заявки', () => {
     expect(drafts()[0].master_name).toBe('Динара')
     expect(await confirmBookingDraft(db, 'd1', { masterName: 'Татьяна' })).toMatchObject({ ok: true })
   })
-  it.each(['только не к Татьяне', 'аллергия на гель'])('у заявки есть заметка «%s»: единственный исполнитель сам не встаёт', async (notes) => {
+  it('пока сотрудник подтверждал, клиент написал отказ, а мастера в заявке и не было: draft_changed', async () => {
+    setSalon(TWO)
+    const from = db.from
+    for (const before of [null, 'Клиент писал: «Запишите на маникюр»']) {
+      seed({ service_name: 'Маникюр', notes: before })
+      let changed = false
+      db.from = (t: string) => {
+        if (t === 'salon_sites' && !changed) { changed = true; drafts()[0].notes = 'Клиент писал: «Только не к Татьяне»' }
+        return from(t)
+      }
+      expect(await confirmBookingDraft(db, 'd1', { masterName: 'Татьяна' })).toMatchObject({ ok: false, code: 'draft_changed' })
+      nothingHappened()
+      expect(drafts()[0].notes).toBe('Клиент писал: «Только не к Татьяне»')
+    }
+  })
+  it('seen: на экране было старое, draft_changed; совпало, подтверждено; без seen как раньше', async () => {
+    setSalon(TWO)
+    const notes = 'Клиент писал: «Только не к Татьяне»'
+    for (const seen of [{ masterName: null, notes: null }, { masterName: 'Динара', notes }, { masterName: null, notes: 'Клиент писал: «Запишите»' }]) {
+      seed({ service_name: 'Маникюр', notes })
+      expect(await confirmBookingDraft(db, 'd1', { masterName: 'Татьяна', seen })).toMatchObject({ ok: false, code: 'draft_changed' })
+      nothingHappened()
+      expect(drafts()[0]).toMatchObject({ master_name: null, notes })
+    }
+    expect(await confirmBookingDraft(db, 'd1', { masterName: 'Динара', seen: { masterName: null, notes } })).toMatchObject({ ok: true })
+    db.tables.salon_bookings = []
     seed({ service_name: 'Маникюр', notes })
-    expect(await confirmBookingDraft(db, 'd1')).toMatchObject({ code: 'master_required', masters: ['Татьяна'] })
-    nothingHappened()
+    expect(await confirmBookingDraft(db, 'd1', { masterName: 'Динара' })).toMatchObject({ ok: true })
   })
   it('пока сотрудник нажимал, клиент отказался от мастера: выбирает сотрудник', async () => {
     setSalon(TWO)

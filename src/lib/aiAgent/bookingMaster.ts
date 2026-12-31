@@ -1,12 +1,12 @@
 import { almatyHm, type MasterConflict } from '@/lib/planner/bookingConflict'
 import { linkedToServices, mastersForService, type SalonRoster } from '@/lib/planner/bookingForm'
 import { resolveAgainstList } from './bookingDrafts'
-import type { MasterTalk } from './bookingGrounding'
+import { mastersIn } from './bookingGrounding'
+import { foldRe, plain } from './bookingTime'
 
-// К какому мастеру заявка ИИ-агента (находка основателя 31.12.2026: заявка встала «Без мастера», и запрет
-// двойной записи для неё не работал). Из-за слов о мастере заявка не отклоняется никогда: кто что делает,
-// клиенту объясняет модель. Есть сомнение: заявка без мастера, слова клиента в заметке, выбирает сотрудник.
-// Чистые функции.
+// К какому мастеру заявка ИИ-агента. Правило основателя 31.12.2026: сотрудник сам выбирает мастера и только
+// потом подтверждает. Сервер никого не угадывает, даже единственного исполнителя: мастер в заявке есть, только
+// если клиент ясно назвал его сам. Чистые функции.
 
 /** Кто точно делает услугу: она названа как в прайсе, и мастера к ней привязаны. Пусто: неизвестно. */
 export function doersOf(r: SalonRoster, serviceName: string): string[] {
@@ -14,26 +14,24 @@ export function doersOf(r: SalonRoster, serviceName: string): string[] {
   return r.masters.filter(m => linked.includes(m))
 }
 
-// check: заняты все, значит, принимать некому. master undefined: о мастере ничего нового. note: для сотрудника.
-export interface MasterChoice { check: string[]; master: string | null | undefined; note: string | null }
-
-const quote = (who: string, words: string) => `О мастере ${who}: «${words.length > 200 ? `${words.slice(0, 200)}…` : words}»`
+// Нарочно широко: лишнее срабатывание («не позже 5») значит только, что мастера выберет сотрудник.
+const NEGATION = foldRe(/(?<!\p{L})(?:(?:не|ни|нет|неа|никогда|кроме|вместо|жоқ|емес|no|not|never)(?!\p{L})|друг(?:ой|ая|ую|ого|ому|им|ие|их)(?!\p{L})|басқа|\p{L}+[мбп][ае](?:й|ң[ыі]з))|нибудь|n't/u)
+export const negates = (text: string) => NEGATION.test(plain(text))
 
 /**
- * name: мастер от модели или выбор, найденный в переписке, оба уже сверены с ней (groundBookingInput).
- * waiting: такая заявка уже ждёт. Если мастера в ней выбирает сотрудник, без новых слов клиента это так и остаётся.
+ * name: мастер, прошедший сверку с перепиской, last: выбор, найденный в самой переписке. denied: клиент что-то
+ * отрицал. waiting: такая заявка уже ждёт, named: после неё клиент назвал другого мастера. check: заняты все,
+ * значит, принимать некому.
  */
-export function chooseMaster(r: SalonRoster, serviceName: string, name: string | undefined, talk: MasterTalk, waiting?: { master: string | null }): MasterChoice {
-  if (r.masters.length === 0) return { check: name ? [name] : [], master: name, note: null }
-  const { said, clean, last, offer } = talk
+export function chooseMaster(r: SalonRoster, serviceName: string, said: { name?: string; last: string | null; denied: boolean }, waiting?: { master: string | null; named: boolean }): { master: string | null; check: string[] } {
+  const { name = '', last, denied } = said
+  if (r.masters.length === 0) return { master: name || waiting?.master || null, check: name ? [name] : [] }
   const doers = doersOf(r, serviceName)
-  const only = doers.length === 1 ? doers[0] : undefined
-  const pick = clean ? name ?? (said && last === only ? only : null) : null
-  if (pick && (doers.length > 0 ? doers : r.masters).includes(pick) && (said || !waiting || waiting.master)) return { check: [pick], master: pick, note: null }
-  const note = [said && quote('клиент написал', said), offer && quote('агент предложил', offer)].filter(Boolean).join('; ') || null
-  if (!said && waiting) return { check: [], master: undefined, note: waiting.master ? null : note }
-  if (!said && only) return { check: doers, master: only, note: null }
-  return { check: doers, master: note ? null : undefined, note }
+  const alike = mastersIn(name, r.masters)
+  const own = resolveAgainstList(alike.length === 1 ? alike[0] : name, r.masters)
+  let master = !denied && (!last || last === own) && (doers.length > 0 ? doers : r.masters).includes(own) ? own : null
+  if (waiting?.master && !waiting.named && !denied) master = last && last !== waiting.master ? null : waiting.master
+  return { master, check: waiting && (!master || master === waiting.master) ? [] : master ? [master] : doers }
 }
 
 /** Отказ для модели, если заняты все, кого проверяли. Имён чужих клиентов в нём нет. */
@@ -46,26 +44,30 @@ export function busyError(r: SalonRoster, serviceName: string, check: string[], 
   return `Это время занято: ${check.map(m => line(busy.get(m)!)).join(', ')}. Предложи клиенту другое время${other}.`
 }
 
-const NOTE = /(?:; )?О мастере (?:клиент написал|агент предложил): «[^]*$/
-/** Заметка к заявке со словами о мастере. Прежние слова заменяются, а при keep остаются. */
-export const withMasterNote = (notes: string | null, words: string | null, keep: string | null = null): string | null =>
-  [(notes ?? '').replace(NOTE, ''), keep?.match(NOTE)?.[0].replace(/^; /, '') ?? words].filter(Boolean).join('; ') || null
+const WORDS = /(?:; )?Клиент писал: «[^]*$/
+/** Последние слова клиента для сотрудника: по ним он видит отказ, просьбу без имени и всё, чего сервер не понял. */
+export function clientWords(lines: string[]): string {
+  const text = [...lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ')]
+  return `Клиент писал: «${text.length > 300 ? `…${text.slice(-299).join('')}` : text.join('')}»`
+}
+export const wordsOf = (notes: string | null): string | null => notes?.match(WORDS)?.[0].replace(/^; /, '') ?? null
+/** Прежние слова клиента заменяются новыми, его пожелания остаются. */
+export const withWords = (notes: string | null, words: string | null): string | null =>
+  [(notes ?? '').replace(WORDS, ''), words].filter(Boolean).join('; ') || null
 
 export type ApprovalMaster =
   | { ok: true; master: string | null }
   | { ok: false; code: 'master_required' | 'unknown_master' | 'master_not_for_service'; masters: string[] }
 
 /**
- * Мастер при подтверждении заявки. masters в отказе: из кого выбирать. Мастер из самой заявки годится,
- * пока он в салоне и делает услугу. Единственный исполнитель подставляется, только если в заметке к заявке
- * пусто: там могут быть слова клиента о мастере. У услуги без привязки выбирает сотрудник, даже когда мастер в салоне один.
+ * Мастер при подтверждении заявки: кого выбрал сотрудник, иначе названный в заявке, пока он в салоне и делает
+ * услугу. masters в отказе: из кого выбирать. Сам сервер не подставляет никого, даже единственного.
  */
-export function approvalMaster(r: SalonRoster, draft: { serviceName: string; masterName: string | null; notes: string | null }, picked: string | null): ApprovalMaster {
+export function approvalMaster(r: SalonRoster, draft: { serviceName: string; masterName: string | null }, picked: string | null): ApprovalMaster {
   const doers = doersOf(r, draft.serviceName)
   const masters = doers.length > 0 ? doers : [...r.masters]
   const own = resolveAgainstList(picked ?? draft.masterName ?? '', r.masters)
   if (masters.includes(own)) return { ok: true, master: own }
   if (picked) return { ok: false, code: r.masters.includes(own) ? 'master_not_for_service' : 'unknown_master', masters }
-  if (r.masters.length === 0) return { ok: true, master: draft.masterName }
-  return !draft.masterName && doers.length === 1 && !draft.notes?.trim() ? { ok: true, master: doers[0] } : { ok: false, code: 'master_required', masters }
+  return r.masters.length === 0 ? { ok: true, master: draft.masterName } : { ok: false, code: 'master_required', masters }
 }

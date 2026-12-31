@@ -1086,7 +1086,7 @@ describe('мастер', () => {
     h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, master_name: 'Динара', notes: 'Аллергия на акрил' } } : 'Заявка на маникюр к Динаре завтра в 15:00 передана владельцу.')
     await site(`${ASK_1}. ${ASK_2}`)
     expect(drafts()).toHaveLength(1)
-    expect(drafts()[0]).toMatchObject({ master_name: null, notes: null })
+    expect(drafts()[0]).toMatchObject({ master_name: null, notes: expect.stringMatching(/^Клиент писал: «/) })
     expect(lastOut()).not.toContain('Динар')
     expect(lastOut()).toMatch(/передана владельцу/)
   })
@@ -1114,7 +1114,7 @@ describe('мастер', () => {
   it('пожелание клиента остаётся в заявке', async () => {
     h.model = (c) => (c.messages.length === 1 ? { tool: { ...FULL, notes: 'Аллергия на акрил' } } : 'Заявка передана владельцу.')
     await site(`${ASK_1}, у меня аллергия на акрил. ${ASK_2}`)
-    expect(drafts()[0].notes).toBe('Аллергия на акрил')
+    expect(drafts()[0].notes).toMatch(/^Аллергия на акрил; Клиент писал: «/)
   })
   it.each([
     'К сожалению, у Ларисы в это время уже есть запись (14:30–15:30). Могу предложить вам 13:00 или 16:00 в тот же день, либо посещение к Динаре в удобное для вас время. Какой вариант вас устраивает?',
@@ -1308,7 +1308,7 @@ describe('какого мастера выбрал клиент', () => {
   })
 })
 
-// 31.12.2026: мастер известен по привязке «услуга → мастера», модель о нём может и не сказать.
+// 31.12.2026: кто делает услугу, известно по привязке, но мастера ставит только ясный выбор клиента.
 describe('салон с привязкой мастеров к услугам', () => {
   beforeEach(() => {
     Object.assign(h.db.tables.salon_sites[0].salon, { masters: ['Лариса', 'Павел'], masterCategories: [{ name: 'Маникюр', masters: ['Лариса'] }, { name: 'Педикюр', masters: ['Павел'] }] })
@@ -1322,19 +1322,23 @@ describe('салон с привязкой мастеров к услугам', 
     expect(drafts()).toHaveLength(0)
     expect(lastOut()).toBe(busy)
   })
-  it('мастер подставлен сервером: слова о нём правда и уходят дословно', async () => {
+  it('клиент мастера не называл: единственный сам не встаёт, слова модели о нём не уходят; назвал: уходят', async () => {
     const ok = 'Заявка на маникюр к Ларисе завтра в 15:00 передана владельцу, он её подтвердит.'
     await turn(`${ASK_1}. ${ASK_2}`, [call()], ok)
+    expect(drafts()[0].master_name).toBeNull()
+    expect(lastOut()).not.toContain('Ларис')
+    await turn('Давайте к Ларисе', [call({ master_name: 'Лариса' })], ok)
+    expect(drafts()).toHaveLength(1)
     expect(drafts()[0].master_name).toBe('Лариса')
     expect(lastOut()).toBe(ok)
   })
-  it('назван мастер не той услуги, агент предложил другого, клиент согласен: заявка одна, выбирает сотрудник', async () => {
+  it('назван мастер не той услуги, агент предложил другого, клиент согласен: заявка одна, мастер в ней тот, на кого согласился', async () => {
     const offer = 'Павел маникюр не делает, его делает Лариса. Записать вас к ней?'
     await turn(PAVEL, [call({ master_name: 'Павел' })], offer)
     expect(drafts()).toHaveLength(1)
     await turn('Да', [call({ master_name: 'Лариса' })], 'Заявка на маникюр завтра в 15:00 передана владельцу.')
     expect(drafts()).toHaveLength(1)
-    expect(drafts()[0].master_name).toBeNull()
+    expect(drafts()[0].master_name).toBe('Лариса')
     expect(drafts()[0].notes).toContain('к Павлу')
   })
   it('назван мастер не той услуги, модель оформила сразу: заявка есть, мастера выберет сотрудник', async () => {

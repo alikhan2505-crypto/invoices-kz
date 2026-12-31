@@ -102,9 +102,16 @@ describe('POST /api/planner/booking-drafts', () => {
 
   it('мастер из запроса доходит до подтверждения; пустой, пробелы и не строка: без мастера', async () => {
     await post(JSON.stringify({ draftId: 'd1', action: 'approve', masterName: ' Валера ' }))
-    expect(h.confirm.mock.calls[0].slice(1)).toEqual(['d1', { masterName: 'Валера' }])
+    expect(h.confirm.mock.calls[0].slice(1)).toEqual(['d1', { masterName: 'Валера', seen: undefined }])
     for (const masterName of [undefined, null, '', '  ', 5]) await post(JSON.stringify({ draftId: 'd1', action: 'approve', masterName }))
-    for (const call of h.confirm.mock.calls.slice(1)) expect(call.slice(1)).toEqual(['d1', { masterName: null }])
+    for (const call of h.confirm.mock.calls.slice(1)) expect(call.slice(1)).toEqual(['d1', { masterName: null, seen: undefined }])
+  })
+
+  it('seen: что сотрудник видел на экране, доходит до подтверждения; кривое не мешает', async () => {
+    await post(JSON.stringify({ draftId: 'd1', action: 'approve', seen: { masterName: 'Динара', notes: null } }))
+    expect(h.confirm.mock.calls[0][2].seen).toEqual({ masterName: 'Динара', notes: null })
+    for (const seen of [null, 'x', 5]) await post(JSON.stringify({ draftId: 'd1', action: 'approve', seen }))
+    for (const call of h.confirm.mock.calls.slice(1)) expect(call[2].seen).toBeUndefined()
   })
 
   it.each([
