@@ -23,6 +23,9 @@ function categoriesAreServices(r: SalonRoster): boolean {
   return r.masterCategories.every((c) => services.has(norm(c.name)))
 }
 
+/** Известно, кто какую услугу делает: мастера заведены и привязаны к услугам. */
+export const linkedToServices = (r: SalonRoster): boolean => r.masters.length > 0 && categoriesAreServices(r)
+
 function inRosterOrder(r: SalonRoster, names: Iterable<string>): string[] {
   const set = new Set(names)
   const ordered = r.masters.filter((m) => set.has(m))
@@ -68,7 +71,7 @@ export type ManualBookingError =
 /**
  * Сервер не принимает услугу и мастера мимо списка салона; салон без списков принимает как есть.
  * Мастер обязателен, если у салона есть мастера (решение основателя 28.12). Колонка «Без мастера»
- * в таблице дня остаётся для записей ИИ-агента и старых записей: эта проверка только для ручной записи.
+ * в таблице дня остаётся для старых записей. Заявки ИИ-агента проверяет approvalMaster (aiAgent/bookingMaster.ts).
  */
 export function validateManualBooking(r: SalonRoster, serviceName: string, masterName: string | null): ManualBookingError | null {
   if (r.services.length > 0 && !r.services.some((s) => norm(s) === norm(serviceName))) return 'unknown_service'

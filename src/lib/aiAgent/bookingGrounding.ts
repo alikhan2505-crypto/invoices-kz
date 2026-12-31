@@ -416,6 +416,8 @@ export interface Grounded {
   confirm: boolean
   // Запись для другого человека: сохранённое имя собеседника не подставлять.
   forOther: boolean
+  // Мастер, которого по переписке выбрал сам клиент (chosenMasters), даже если модель передала другого.
+  lastMaster: string | null
 }
 
 /**
@@ -482,5 +484,5 @@ export function groundBookingInput(raw: BookingToolInput, words: DialogWords, se
     const first = client.flatMap(phonesIn)[0]
     if (first && !saidPhone(phone, [first])) input.customer_phone = first
   }
-  return { input, missing, confirm, forOther: !!other }
+  return { input, missing, confirm, forOther: !!other, lastMaster: chosen.last }
 }

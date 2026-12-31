@@ -109,7 +109,7 @@ describe('groundBookingInput', () => {
     expect(ground({ ...full, requested_date: '2026-12-29' }, c('на маникюр завтра в 15:00', yesterday), c('Алия', NOW)).missing).toEqual([])
   })
   it('выдуманное отброшено', () => {
-    expect(ground(full, c('Запишите меня'))).toEqual({ input: {}, missing: ['service_name', 'requested_date', 'requested_time'], confirm: false, forOther: false })
+    expect(ground(full, c('Запишите меня'))).toEqual({ input: {}, missing: ['service_name', 'requested_date', 'requested_time'], confirm: false, forOther: false, lastMaster: null })
     expect(ground({ ...full, requested_date: '2027-01-03' }, c('на маникюр завтра в 15:00')).missing).toEqual(['requested_date'])
   })
 })

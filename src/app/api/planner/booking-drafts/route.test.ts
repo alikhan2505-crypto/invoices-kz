@@ -100,6 +100,32 @@ describe('POST /api/planner/booking-drafts', () => {
     expect(json.error).toContain('15:00–16:30')
   })
 
+  it('мастер из запроса доходит до подтверждения; пустой, пробелы и не строка: без мастера', async () => {
+    await post(JSON.stringify({ draftId: 'd1', action: 'approve', masterName: ' Валера ' }))
+    expect(h.confirm.mock.calls[0].slice(1)).toEqual(['d1', { masterName: 'Валера', seen: undefined }])
+    for (const masterName of [undefined, null, '', '  ', 5]) await post(JSON.stringify({ draftId: 'd1', action: 'approve', masterName }))
+    for (const call of h.confirm.mock.calls.slice(1)) expect(call.slice(1)).toEqual(['d1', { masterName: null, seen: undefined }])
+  })
+
+  it('seen: что сотрудник видел на экране, доходит до подтверждения; кривое не мешает', async () => {
+    await post(JSON.stringify({ draftId: 'd1', action: 'approve', seen: { masterName: 'Динара', notes: null } }))
+    expect(h.confirm.mock.calls[0][2].seen).toEqual({ masterName: 'Динара', notes: null })
+    for (const seen of [null, 'x', 5]) await post(JSON.stringify({ draftId: 'd1', action: 'approve', seen }))
+    for (const call of h.confirm.mock.calls.slice(1)) expect(call[2].seen).toBeUndefined()
+  })
+
+  it.each([
+    ['master_required', 409, 'Выберите мастера'],
+    ['draft_changed', 409, 'Клиент изменил заявку, проверьте её ещё раз'],
+    ['unknown_master', 400, 'Выберите мастера из списка салона'],
+    ['master_not_for_service', 400, 'Этот мастер не делает выбранную услугу'],
+  ])('%s: %i, код и список мастеров', async (code, status, error) => {
+    h.confirm.mockResolvedValue({ ok: false, error: 'внутренний текст', code, masters: ['Татьяна', 'Валера'] })
+    const res = await post(JSON.stringify({ draftId: 'd1', action: 'approve' }))
+    expect(res.status).toBe(status)
+    expect(await res.json()).toEqual({ error, code, masters: ['Татьяна', 'Валера'] })
+  })
+
   it('сбой отклонения: 502 без текста ошибки базы', async () => {
     h.rejectError = { message: 'permission denied for table ai_agent_booking_drafts' }
     const res = await post(JSON.stringify({ draftId: 'd1', action: 'reject' }))
