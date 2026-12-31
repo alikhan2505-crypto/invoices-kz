@@ -1090,12 +1090,13 @@ describe('мастер', () => {
     expect(lastOut()).not.toContain('Динар')
     expect(lastOut()).toMatch(/передана владельцу/)
   })
-  it('клиент согласился на единственного предложенного', async () => {
+  it('клиент согласился на единственного предложенного: мастера выбирает сотрудник, предложение видно в заметке', async () => {
     h.model = (c) => (c.prompt.includes('87773555177') ? (c.messages.length === 1 ? { tool: { ...FULL, master_name: 'Динара' } } : 'Заявка к Динаре передана владельцу.') : 'Могу записать к Динаре. Как вас зовут и какой номер телефона?')
     await site(ASK_1)
     await site(`Хорошо, ${ASK_2}`)
-    expect(drafts()[0].master_name).toBe('Динара')
-    expect(lastOut()).toBe('Заявка к Динаре передана владельцу.')
+    expect(drafts()[0]).toMatchObject({ master_name: null, notes: expect.stringMatching(/^Агент предлагал: Динара; Клиент писал: «/) })
+    expect(lastOut()).not.toContain('Динар')
+    expect(lastOut()).toMatch(/передана владельцу/)
   })
   it('клиент назвал мастера, модель его не передала: мастер в заявке, занятость проверена', async () => {
     h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'К сожалению, Лариса занята. Подойдёт 16:00?')
@@ -1253,14 +1254,16 @@ describe('какого мастера выбрал клиент', () => {
     ['К сожалению, у Ларисы это время занято. Могу предложить Динару на 15:00 или Ларису на 16:00.', 'Тогда к другой', DIN, null],
     ['К сожалению, у Ларисы это время занято. Могу предложить Динару на 15:00 или Ларису на 16:00.', 'Давайте в 15:00', DIN, 'Динара'],
     ['К сожалению, у Ларисы это время занято. Могу предложить Динару на 15:00 или Ларису на 16:00.', 'Давайте в 15:00', call(), 'Динара'],
-  ])('Лариса занята: «%s», «%s»', async (offer, answer, tool, master) => {
+  ])('Лариса занята: «%s», «%s»', async (offer, answer, tool, offered) => {
     busy()
     await turn(`Запишите к Ларисе на маникюр завтра в 15:00. ${ASK_2}`, [LAR], offer)
     expect(drafts()).toHaveLength(0)
-    await turn(answer, [tool], master ? OK_D : OK)
+    await turn(answer, [tool], OK)
     expect(drafts()).toHaveLength(1)
-    expect(drafts()[0].master_name).toBe(master)
-    expect(lastOut()).toBe(master ? OK_D : OK)
+    expect(drafts()[0].master_name).toBeNull()
+    if (offered) expect(drafts()[0].notes).toContain(`Агент предлагал: ${offered}; Клиент писал`)
+    else expect(drafts()[0].notes).toContain(answer)
+    expect(lastOut()).toBe(OK)
   })
   it('другого мастера просили, а модель снова передала прежнего: прежний в заявку не идёт', async () => {
     busy()
@@ -1271,12 +1274,12 @@ describe('какого мастера выбрал клиент', () => {
   it.each([
     ['Лариса завтра работает?', 'Нет, завтра работает только Динара.', DIN, 'Динара'], ['Динара у вас ещё работает?', 'Динара завтра не работает, но есть Лариса, она делает маникюр.', LAR, 'Лариса'],
     ['Лариса завтра работает?', 'Нет, завтра Лариса отдыхает. Работает Динара.', DIN, 'Динара'], ['Лариса завтра работает?', 'Кажется, да. Есть и Динара.', call(), null],
-  ])('вопрос о мастере это не выбор: «%s», «%s»', async (ask, reply, tool, master) => {
+  ])('вопрос о мастере это не выбор: «%s», «%s»', async (ask, reply, tool, offered) => {
     await turn(ask, [], reply)
-    const done = master === 'Динара' ? OK_D : master ? 'Заявка на маникюр к Ларисе завтра в 15:00 передана владельцу, он её подтвердит.' : OK
-    await turn(`Хорошо, запишите на маникюр завтра в 15:00. ${ASK_2}`, [tool], done)
-    expect(drafts()[0].master_name).toBe(master)
-    expect(lastOut()).toBe(done)
+    await turn(`Хорошо, запишите на маникюр завтра в 15:00. ${ASK_2}`, [tool], OK)
+    expect(drafts()[0].master_name).toBeNull()
+    if (offered) expect(drafts()[0].notes).toContain(`Агент предлагал: ${offered}; Клиент писал`)
+    expect(lastOut()).toBe(OK)
   })
   it('жалоба на мастера это не выбор', async () => {
     await turn(`В прошлый раз Лариса мне криво сделала. Запишите на маникюр завтра в 15:00 к другому мастеру. ${ASK_2}`, [call()], OK)
@@ -1332,13 +1335,14 @@ describe('салон с привязкой мастеров к услугам', 
     expect(drafts()[0].master_name).toBe('Лариса')
     expect(lastOut()).toBe(ok)
   })
-  it('назван мастер не той услуги, агент предложил другого, клиент согласен: заявка одна, мастер в ней тот, на кого согласился', async () => {
+  it('назван мастер не той услуги, агент предложил другого, клиент согласен: заявка одна, мастера выбирает сотрудник, предложение видно', async () => {
     const offer = 'Павел маникюр не делает, его делает Лариса. Записать вас к ней?'
     await turn(PAVEL, [call({ master_name: 'Павел' })], offer)
     expect(drafts()).toHaveLength(1)
     await turn('Да', [call({ master_name: 'Лариса' })], 'Заявка на маникюр завтра в 15:00 передана владельцу.')
     expect(drafts()).toHaveLength(1)
-    expect(drafts()[0].master_name).toBe('Лариса')
+    expect(drafts()[0].master_name).toBeNull()
+    expect(drafts()[0].notes).toContain('Агент предлагал: Лариса; ')
     expect(drafts()[0].notes).toContain('к Павлу')
   })
   it('назван мастер не той услуги, модель оформила сразу: заявка есть, мастера выберет сотрудник', async () => {
@@ -1467,10 +1471,10 @@ describe('клиентку зовут как мастера, а мастера �
     await turn('Да, 87773555177', [call(D)], OK)
     expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: null })
   })
-  it('клиентка Динара согласилась на Ларису', async () => {
+  it('клиентка Динара согласилась на Ларису: ни Динары, ни Ларисы, предложение видно', async () => {
     await turn(`${ASK_1}. Меня зовут Динара`, [], 'Динара, в 15:00 свободна Лариса. Записать вас к ней?')
     await turn('Да, 87773555177', [call(D)], OK)
-    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: 'Лариса' })
+    expect(drafts()[0]).toMatchObject({ customer_name: 'Динара', master_name: null, notes: expect.stringMatching(/^Агент предлагал: Лариса; /) })
   })
   it('агент предложил «к Динаре», и она согласилась: мастер Динара', async () => {
     await turn(ASK_1, [], 'Записать вас к Динаре на 15:00?')
