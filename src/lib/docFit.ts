@@ -77,6 +77,14 @@ export function docShareButtonHtml(on: boolean | undefined): string {
   return `<button id="shBtn" onclick="ikzShare()" style="display:none; background:#1C2056; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px; white-space:nowrap;">📤 Отправить</button>`
 }
 
+// Значение для вставки в inline-<script>: JSON-строка без «<» и разделителей строк U+2028/2029, как jsString в генераторах.
+function jsString(value: string): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+}
+
 export function docShareScript(
   on: boolean | undefined,
   opts: { filename: string; orientation: 'portrait' | 'landscape'; text: string },
@@ -85,9 +93,9 @@ export function docShareScript(
   return `
 <script>
 (function () {
-  var FILE = ${JSON.stringify(opts.filename)};
-  var ORIENT = ${JSON.stringify(opts.orientation)};
-  var TEXT = ${JSON.stringify(opts.text)};
+  var FILE = ${jsString(opts.filename)};
+  var ORIENT = ${jsString(opts.orientation)};
+  var TEXT = ${jsString(opts.text)};
   function canShareFiles() {
     try {
       if (!navigator.canShare || !navigator.share) return false;
