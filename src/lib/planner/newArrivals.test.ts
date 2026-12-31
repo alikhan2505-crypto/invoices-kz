@@ -63,10 +63,42 @@ describe('звучит', () => {
     expect(a.hasNew(reply(5, [oldDraft], [oldBooking, booking('b2', T0 + 4 * MIN, { source: 'ai_draft', conversation_id: 'conv-x' })]))).toBe(true)
   })
 
+  // 31.12: подтвердить не вышло, клиент поменял заявку, и она снова ждёт ответа. Номер и время создания прежние.
+  it('заявка с ошибкой снова ждёт ответа: каждый раз, но не на каждый опрос', () => {
+    const failed = { ...oldDraft, status: 'error' }
+    const a = opened([failed])
+    expect(a.hasNew(reply(5, [oldDraft], [oldBooking]))).toBe(true)
+    expect(a.hasNew(reply(6, [oldDraft], [oldBooking]))).toBe(false)
+    expect(a.hasNew(reply(7, [failed], [oldBooking]))).toBe(false)
+    expect(a.hasNew(reply(8, [oldDraft], [oldBooking]))).toBe(true)
+  })
+
   it('чужая заявка в ответе сразу после своего действия', () => {
     const a = opened()
     a.ownBooking({ id: 'b2', service_name: 'Маникюр', starts_at: iso(T0 + 2 * DAY) })
     expect(a.hasNew(reply(5, [draft('d2', T0 + 4 * MIN), oldDraft], [oldBooking, booking('b2', T0 + 4 * MIN)]))).toBe(true)
+  })
+})
+
+// Сбой 31.12 на iPhone: Safari выгрузил вкладку, после перезагрузки свежая заявка была уже в первом списке.
+describe('первый список после открытия или перезагрузки', () => {
+  const first = (...drafts: Draft[]) => trackArrivals().hasNew(reply(0, drafts, [oldBooking]))
+
+  it('заявка ждёт ответа и создана за последние 5 минут: звучит, и только один раз', () => {
+    const a = trackArrivals()
+    const list = [draft('d2', T0 - 23_000), oldDraft]
+    expect(a.hasNew(reply(0, list, [oldBooking]))).toBe(true)
+    expect(a.hasNew(reply(1, list, [oldBooking]))).toBe(false)
+    expect(first(draft('d2', T0 - 5 * MIN + 1))).toBe(true)
+  })
+
+  it('старше 5 минут или уже не ждёт ответа: молчит', () => {
+    expect(first(draft('d2', T0 - 5 * MIN))).toBe(false)
+    expect(first(draft('d2', T0 - MIN, { status: 'error' }))).toBe(false)
+  })
+
+  it('свежая запись, а не заявка: молчит', () => {
+    expect(trackArrivals().hasNew(reply(0, [], [booking('b2', T0 - MIN)]))).toBe(false)
   })
 })
 
@@ -135,9 +167,10 @@ describe('половина ответа не прочиталась', () => {
     expect(a.hasNew(reply(7, [oldDraft], [oldBooking]))).toBe(false)
   })
 
-  it('пропала на первой загрузке: первый прочитанный список это точка отсчёта', () => {
+  it('пропала на первой загрузке: первый прочитанный список старое не озвучивает, свежую заявку да', () => {
     const a = opened(null, [oldBooking])
-    expect(a.hasNew(reply(1, [oldDraft, draft('d3', T0 + 0.5 * MIN)], [oldBooking]))).toBe(false)
+    expect(a.hasNew(reply(1, [oldDraft], [oldBooking]))).toBe(false)
+    expect(opened(null, [oldBooking]).hasNew(reply(1, [oldDraft, draft('d3', T0 + 0.5 * MIN)], [oldBooking]))).toBe(true)
     expect(a.hasNew(reply(5, [draft('d2', T0 + 4 * MIN), oldDraft], [oldBooking]))).toBe(true)
   })
 
@@ -156,6 +189,6 @@ describe('половина ответа не прочиталась', () => {
 
 it('в этом браузере вошли в другой салон: его списки это точка отсчёта, а не новые заявки', () => {
   const a = opened()
-  expect(a.hasNew(reply(5, [draft('x1', T0 + 4.5 * MIN)], [booking('y1', T0 + 4.5 * MIN)], 's2'))).toBe(false)
-  expect(a.hasNew(reply(9, [draft('x2', T0 + 8 * MIN), draft('x1', T0 + 4.5 * MIN)], [booking('y1', T0 + 4.5 * MIN)], 's2'))).toBe(true)
+  expect(a.hasNew(reply(5, [draft('x1', T0 - MIN)], [booking('y1', T0 + 4.5 * MIN)], 's2'))).toBe(false)
+  expect(a.hasNew(reply(9, [draft('x2', T0 + 8 * MIN), draft('x1', T0 - MIN)], [booking('y1', T0 + 4.5 * MIN)], 's2'))).toBe(true)
 })
