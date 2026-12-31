@@ -31,6 +31,9 @@ function fakeSupabase() {
         select: () => b,
         eq: () => b,
         in: () => b,
+        is: () => b,
+        neq: () => b,
+        limit: () => b,
         insert: (r: Record<string, unknown>) => { op = 'insert'; row = r; h.inserts.push({ table, row: r }); return b },
         update: (p: Record<string, unknown>) => { op = 'update'; h.updates.push({ table, patch: p }); return b },
         single: async () => {

@@ -10,7 +10,7 @@ import { escapeHtml } from '@/lib/htmlEscape'
 import { DEFAULT_BOOKING_MINUTES, masterBusyMessage, minutesForService, type MasterConflict, type ServiceMinutes } from '@/lib/planner/bookingConflict'
 import { loadMasterConflict, loadMasterConflicts } from '@/lib/planner/bookingConflictDb'
 import type { SalonRoster } from '@/lib/planner/bookingForm'
-import { approvalMaster, chooseMaster, settleMaster, type ApprovalMaster } from './bookingMaster'
+import { approvalMaster, busyError, chooseMaster, doersOf, masterWishOf, withMasterWish, type ApprovalMaster } from './bookingMaster'
 import { loadAgentSalonInfo } from './salonContext'
 
 // The create_booking_draft executor a salon-linked agent passes to
@@ -48,7 +48,7 @@ export function buildBookingToolExecutor(
         .select('collected_name, collected_phone, channel, external_thread_id')
         .eq('id', conversationId)
         .single()
-      const { input, missing: unsaid, confirm, forOther, refused } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since, knownName: conv?.collected_name || known?.name })
+      const { input, missing: unsaid, confirm, forOther, master: saidMaster } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since, knownName: conv?.collected_name || known?.name })
       // WhatsApp's external_thread_id IS the customer's own number (see
       // whatsappWebhookHandler.ts: external_thread_id: params.from, the
       // wa_id every inbound message carries) -- live gap found 18.09.2026:
@@ -84,36 +84,36 @@ export function buildBookingToolExecutor(
       const existing = same.find(f => f.state === 'confirmed')
       if (existing) return { created: true, outcome: 'created', draftId: null, fact: existing, message: 'Такая запись уже есть и подтверждена владельцем, новая заявка не нужна.' }
 
-      // Имя самой клиентки, попавшее в поле мастера, это не выбор.
-      const wished = validated.masterName?.toLowerCase() === norm.customerName.toLowerCase() && !salonInfo.masters.includes(validated.masterName) ? undefined : validated.masterName
-      const choice = chooseMaster(salonInfo, serviceName, { name: wished, refused, before: same.find(f => f.state === 'pending')?.master })
+      const waiting = same.find(f => f.state === 'pending')
+      const choice = chooseMaster(salonInfo, serviceName, { ...saidMaster, name: validated.masterName }, !!waiting)
       if (!choice.ok) return { ...notCreated(choice.error, 'master'), masters: choice.masters }
 
       // Делать услугу в это время некому (находка основателя 28.12): черновик не создаём, модель получает
       // ошибку с занятым интервалом и предлагает клиенту другое время. Ждущие заявки время не занимают:
       // до подтверждения это не запись, поэтому две на одно время возможны, а подтвердится одна.
       const serviceMinutes = salonInfo.serviceMinutes || {}
-      const busy = await loadMasterConflicts(supabase, salonInfo.siteId, [...choice.candidates, ...choice.others], {
+      const busy = await loadMasterConflicts(supabase, salonInfo.siteId, choice.check.length > 0 ? [...new Set([...choice.check, ...doersOf(salonInfo, serviceName)])] : [], {
         startsAt: validated.startsAt,
         minutes: minutesForService(serviceName, serviceMinutes) ?? DEFAULT_BOOKING_MINUTES,
       }, serviceMinutes)
-      const settled = settleMaster(choice, busy)
-      if ('error' in settled) return notCreated(settled.error, 'busy')
-      const masterName = settled.master ?? undefined
+      const taken = busyError(salonInfo, serviceName, choice.check, busy)
+      if (taken) return notCreated(taken, 'busy')
+      const { master } = choice
 
       const draftId = await createBookingDraft(supabase, {
         agentId: agent.id,
         conversationId,
         siteId: salonInfo.siteId,
         serviceName,
-        masterName,
+        masterName: master,
+        masterWish: master === null ? saidMaster.words : null,
         startsAt: validated.startsAt,
         customerName: norm.customerName,
         customerPhone: norm.customerPhone,
         phoneIsSaid: saidPhone !== null,
         notes: norm.notes,
       })
-      const fact: BookingFact = { service: serviceName, master: masterName ?? null, startsAt: validated.startsAt, customerName: norm.customerName, state: 'pending', createdAt: new Date().toISOString() }
+      const fact: BookingFact = { service: serviceName, master: (master === undefined ? waiting?.master : master) ?? null, startsAt: validated.startsAt, customerName: norm.customerName, state: 'pending', createdAt: new Date().toISOString() }
       const message = createdMessage(fact) + (!fact.master && salonInfo.masters.length > 0 ? ' Мастера выберет салон при подтверждении, сам его не называй.' : '')
       return { created: true, outcome: 'created', draftId, fact, message }
     },
@@ -164,6 +164,9 @@ export async function loadBookingFacts(supabase: SupabaseClient, conversationId:
   }
 }
 
+// Заявку ещё решает владелец.
+const UNDECIDED = ['pending_approval', 'error']
+
 // Клиент пишет очередью («запишите на 15:00», следом «к Динаре»): второй запрос видит оба сообщения и
 // снова зовёт инструмент. Та же запись (диалог, время, услуга, имя), которая ещё ждёт владельца,
 // дополняется, а не создаётся второй раз; «лучше другой номер» меняет в ней телефон. Другое имя, услуга или время это другая запись:
@@ -171,22 +174,25 @@ export async function loadBookingFacts(supabase: SupabaseClient, conversationId:
 // для них нужен уникальный индекс в базе.
 async function findRepeatedBookingDraft(
   supabase: SupabaseClient,
-  args: { conversationId: string; serviceName: string; masterName?: string; startsAt: string; customerName: string; customerPhone: string; phoneIsSaid?: boolean; notes?: string },
+  args: { conversationId: string; serviceName: string; masterName?: string | null; masterWish?: string | null; startsAt: string; customerName: string; customerPhone: string; phoneIsSaid?: boolean; notes?: string },
 ): Promise<string | null> {
   const { data: pending } = await supabase
     .from('ai_agent_booking_drafts')
     .select('id, service_name, master_name, customer_name, customer_phone, notes')
     .eq('conversation_id', args.conversationId)
     .eq('starts_at', args.startsAt)
-    .eq('status', 'pending_approval')
+    .in('status', UNDECIDED)
+    .is('booking_id', null)
   const same = (a: string | null, b: string) => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase()
   const digits = (s: string | null) => (s ?? '').replace(/\D/g, '').slice(-10)
   const found = (pending || []).find(d =>
     same(d.service_name, args.serviceName) && same(d.customer_name, args.customerName))
   if (!found) return null
 
-  const master = args.masterName || found.master_name
-  const notes = args.notes || found.notes
+  // Клиент о мастере больше не говорил: и мастер, и прежние слова о нём остаются.
+  const silent = args.masterName === undefined
+  const master = silent ? found.master_name : args.masterName
+  const notes = withMasterWish(args.notes || found.notes, silent ? masterWishOf(found.notes) : args.masterWish ?? null)
   // Номер чата WhatsApp названного клиентом не затирает.
   const phone = args.phoneIsSaid && digits(found.customer_phone) !== digits(args.customerPhone) ? args.customerPhone : found.customer_phone
   if (master === found.master_name && notes === found.notes && phone === found.customer_phone) return found.id
@@ -195,7 +201,7 @@ async function findRepeatedBookingDraft(
     .from('ai_agent_booking_drafts')
     .update({ master_name: master, notes, customer_phone: phone })
     .eq('id', found.id)
-    .eq('status', 'pending_approval')
+    .in('status', UNDECIDED)
     .select('id')
   return updated && updated.length > 0 ? found.id : null
 }
@@ -205,7 +211,9 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
   conversationId: string
   siteId: string
   serviceName: string
-  masterName?: string
+  // undefined: клиент о мастере не говорил. null: говорил, но выбрать должен сотрудник (masterWish: его слова).
+  masterName?: string | null
+  masterWish?: string | null
   startsAt: string
   customerName: string
   customerPhone: string
@@ -225,7 +233,7 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
     starts_at: args.startsAt,
     customer_name: args.customerName,
     customer_phone: args.customerPhone,
-    notes: args.notes || null,
+    notes: withMasterWish(args.notes || null, args.masterWish ?? null),
     status: 'pending_approval',
   }).select('id').single()
   if (error || !draft) throw new Error(`booking draft insert failed: ${error?.message}`)
@@ -281,7 +289,8 @@ export async function createBookingDraft(supabase: SupabaseClient, args: {
 //
 // masterName: кого выбрал сотрудник. Если у салона есть мастера, а мастер не известен, запись не создаётся
 // и заявка не меняется вовсе (решение основателя 31.12.2026). Поэтому мастер решается до захвата, а
-// записывается вместе с ним: из двух одновременных нажатий побеждает одно, целиком.
+// записывается вместе с ним: из двух одновременных нажатий побеждает одно, целиком. Клиент мог сменить
+// мастера, пока его решали: тогда захват не проходит, и заявка один раз перечитывается.
 export async function confirmBookingDraft(
   supabase: SupabaseClient,
   draftId: string,
@@ -293,40 +302,47 @@ export async function confirmBookingDraft(
   // Из кого выбирать: при любом коде, кроме master_busy.
   masters?: string[]
 }> {
-  const fail = async (msg: string) => {
+  const fail = async (msg: string, patch: { master_name?: string | null } = {}) => {
     await supabase
       .from('ai_agent_booking_drafts')
-      .update({ status: 'error', error_message: msg, decided_at: new Date().toISOString() })
+      .update({ status: 'error', error_message: msg, decided_at: new Date().toISOString(), ...patch })
       .eq('id', draftId)
     return { ok: false, error: msg }
   }
   let ours = false
   try {
-    const { data: waiting } = await supabase.from('ai_agent_booking_drafts').select('service_name, master_name, site_id, status, booking_id').eq('id', draftId).single()
-    if (!waiting) return { ok: false, error: 'черновик не найден' }
-    if (waiting.status !== 'pending_approval' && waiting.status !== 'error') return { ok: false, error: 'draft already claimed' }
-    // Запись уже создана, это повтор после сбоя: мастера в ней не меняем.
-    const needsMaster = !waiting.booking_id
-    const salonInfo = needsMaster ? await loadAgentSalonInfo(supabase, waiting.site_id) : null
-    let master: string | null = waiting.master_name
-    if (needsMaster) {
-      // Список мастеров не прочитался: без него запись встала бы «Без мастера» или к кому попало.
-      if (!salonInfo && (opts.masterName || !master)) return { ok: false, error: 'не удалось прочитать мастеров салона' }
-      if (salonInfo) {
-        const decided = approvalMaster(salonInfo, { serviceName: waiting.service_name, masterName: master }, opts.masterName?.trim() || null)
-        if (!decided.ok) return { ok: false, error: decided.code, code: decided.code, masters: decided.masters }
-        master = decided.master
-      }
-    }
+    let salonInfo: Awaited<ReturnType<typeof loadAgentSalonInfo>> = null
+    let wished: string | null = null
+    for (let attempt = 0; attempt < 2 && !ours; attempt++) {
+      const { data: waiting } = await supabase.from('ai_agent_booking_drafts')
+        .select('service_name, master_name, notes, site_id, status, booking_id, conversation_id, starts_at, customer_name').eq('id', draftId).single()
+      if (!waiting) return { ok: false, error: 'черновик не найден' }
+      if (!UNDECIDED.includes(waiting.status)) return { ok: false, error: 'draft already claimed' }
+      wished = waiting.master_name
 
-    const { data: claimed } = await supabase
-      .from('ai_agent_booking_drafts')
-      .update({ status: 'confirming', ...(needsMaster ? { master_name: master } : {}) })
-      .eq('id', draftId)
-      .in('status', ['pending_approval', 'error'])
-      .select('id')
-    if (!claimed || claimed.length === 0) return { ok: false, error: 'draft already claimed' }
-    ours = true
+      const patch: { master_name?: string | null; booking_id?: string } = {}
+      if (!waiting.booking_id) {
+        // Запись уже создана, но ссылка на неё не сохранилась: привязываем её, а не создаём вторую.
+        const { data: made, error: madeError } = await supabase.from('salon_bookings').select('id, master_name')
+          .eq('conversation_id', waiting.conversation_id).eq('site_id', waiting.site_id).eq('starts_at', waiting.starts_at)
+          .eq('service_name', waiting.service_name).eq('client_name', waiting.customer_name).eq('source', 'ai_draft').neq('status', 'cancelled').limit(1)
+        if (madeError) return { ok: false, error: madeError.message }
+        if (made?.[0]) Object.assign(patch, { booking_id: made[0].id, master_name: made[0].master_name })
+        else {
+          salonInfo = await loadAgentSalonInfo(supabase, waiting.site_id)
+          // Без списка мастеров запись встала бы «Без мастера» или поверх чужой.
+          if (!salonInfo) return { ok: false, error: 'не удалось прочитать мастеров салона' }
+          const decided = approvalMaster(salonInfo, { serviceName: waiting.service_name, masterName: wished, notes: waiting.notes }, opts.masterName?.trim() || null)
+          if (!decided.ok) return { ok: false, error: decided.code, code: decided.code, masters: decided.masters }
+          patch.master_name = decided.master
+        }
+      }
+
+      const claim = supabase.from('ai_agent_booking_drafts').update({ status: 'confirming', ...patch }).eq('id', draftId).in('status', UNDECIDED)
+      const { data: claimed } = await (wished === null ? claim.is('master_name', null) : claim.eq('master_name', wished)).select('id')
+      ours = !!claimed && claimed.length > 0
+    }
+    if (!ours) return { ok: false, error: 'draft already claimed' }
 
     const { data: draft } = await supabase.from('ai_agent_booking_drafts').select('*').eq('id', draftId).single()
     if (!draft) return fail('черновик не найден')
@@ -344,7 +360,8 @@ export async function confirmBookingDraft(
         minutes: minutes ?? DEFAULT_BOOKING_MINUTES,
       }, serviceMinutes)
       if (conflict) {
-        const failed = await fail(masterBusyMessage(conflict, 'ru'))
+        // Занятый мастер, которого выбрал сотрудник, пожеланием клиента не становится.
+        const failed = await fail(masterBusyMessage(conflict, 'ru'), { master_name: wished })
         return { ...failed, code: 'master_busy' as const, conflict }
       }
 

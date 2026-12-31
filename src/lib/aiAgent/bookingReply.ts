@@ -167,8 +167,9 @@ function failureText(lang: FallbackLang, f: FailedCall, known: Known): string {
   if (reason === 'busy' && known.refused) return ru ? 'Какое другое время вам подойдёт?' : 'What other time works for you?'
   if (reason === 'busy') return ru ? 'К сожалению, это время занято. Какое другое время вам подойдёт?' : 'Unfortunately, this time is taken. What other time works for you?'
   if (reason === 'master' && masters.length > 0) {
+    // Имя в самом вопросе: на «да» выбран именно этот мастер (chosenMasters).
     const names = list(masters, ru ? 'и' : 'and')
-    if (masters.length === 1) return ru ? `Эту услугу делает ${names}. Записать вас к этому мастеру?` : `This service is done by ${names}. Shall I book you with this master?`
+    if (masters.length === 1) return ru ? `Эту услугу делает ${names}, записать вас к этому мастеру?` : `This service is done by ${names}, shall I book you with this master?`
     return ru ? `Эту услугу делают ${names}. К кому вас записать?` : `This service is done by ${names}. Who would you like to book with?`
   }
   if (reason === 'past') return ru ? 'Это время уже прошло. На какой день и время вам удобно?' : 'That time has already passed. What day and time work for you?'

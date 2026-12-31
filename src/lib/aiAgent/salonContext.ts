@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { almatyHm, bookingMinutes, serviceMinutesMap, type ServiceMinutes } from '@/lib/planner/bookingConflict'
-import { linkedToServices, mastersForService } from '@/lib/planner/bookingForm'
+import { linkedToServices } from '@/lib/planner/bookingForm'
+import { doersOf } from './bookingMaster'
 
 export type SalonInfo = {
   siteId: string
@@ -170,7 +171,7 @@ export function buildSalonBlock(info: SalonInfo): string {
   if (info.servicePrices?.length) lines.push(`Цены и длительность услуг: ${info.servicePrices.join('; ')}. Если в описании указаны другие цены или длительность услуг, верны эти. Правило про цены только из каталога относится к товарам, а не к услугам. Если цены услуги здесь и в описании нет, не выдумывай её, скажи, что уточнишь.`)
   if (info.masters.length) lines.push(`Мастера: ${info.masters.join(', ')}.`)
   if (linkedToServices(info)) {
-    const doers = info.services.map((s) => ({ s, who: mastersForService(info, s) }))
+    const doers = info.services.map((s) => ({ s, who: doersOf(info, s) }))
     const known = doers.filter((d) => d.who.length > 0).map((d) => `${d.s}: ${d.who.join(', ')}`)
     const unknown = doers.filter((d) => d.who.length === 0).map((d) => d.s)
     if (known.length) lines.push(`Кто какую услугу делает: ${known.join('; ')}. Другого мастера на эти услуги не предлагай.`)
