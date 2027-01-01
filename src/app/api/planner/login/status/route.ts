@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { signPlannerCookie } from '@/lib/plannerSession'
 import { PLANNER_COOKIE_NAME } from '@/lib/plannerAuth'
+import { isLoginScreen } from '@/lib/planner/loginScreen'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -18,6 +19,11 @@ const supabase = createClient(
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get('code') || ''
   if (!code) return NextResponse.json({ error: 'bad_code' }, { status: 400 })
+
+  // Код виден в QR всем, вход забирает только экран, который его запросил. Остальным всегда один ответ, без
+  // обращения к базе: по нему не понять, подтвердил ли владелец вход, и код остаётся настоящему экрану.
+  // Именно expired, а не pending: экран, потерявший куку, сам запросит новый QR, а не зависнет на старом.
+  if (!isLoginScreen(req, code)) return NextResponse.json({ status: 'expired' })
 
   const { data: session } = await supabase
     .from('planner_sessions')

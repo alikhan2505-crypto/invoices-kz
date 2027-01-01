@@ -30,13 +30,24 @@ function builder(table: string) {
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: (t: string) => builder(t) }) }))
 vi.mock('@/lib/plannerSession', () => ({ signPlannerCookie: () => 'signed-cookie' }))
 
+import { NextRequest, NextResponse } from 'next/server'
+import { bindLoginScreen } from '@/lib/planner/loginScreen'
 import { GET } from './route'
 
 const FUTURE = () => new Date(Date.now() + 60_000).toISOString()
 const PAST = () => new Date(Date.now() - 60_000).toISOString()
-const call = (code: string) => GET({ nextUrl: new URL(`https://invoices.kz/api/planner/login/status?code=${code}`) } as any)
+
+/** Кука, которую login/init ставит экрану вместе с этим кодом: «имя=значение». */
+function screenCookie(code: string): string {
+  const res = NextResponse.json({})
+  bindLoginScreen(res, code, 300)
+  return res.headers.get('set-cookie')!.split(';')[0]
+}
+const call = (code: string, cookie: string | null = screenCookie(code)) =>
+  GET(new NextRequest(`https://invoices.kz/api/planner/login/status?code=${code}`, { headers: cookie ? { cookie } : {} }))
 
 beforeEach(() => {
+  process.env.PLANNER_SESSION_SECRET = 'test-secret'
   h.sessions.length = 0
   h.sites.length = 0
   h.sites.push({ id: 'site-1', slug: 'salon' })
@@ -72,5 +83,56 @@ describe('GET /api/planner/login/status', () => {
   it('unknown or empty code gives expired / 400', async () => {
     expect((await (await call('nope')).json()).status).toBe('expired')
     expect((await call('')).status).toBe(400)
+  })
+})
+
+// Код виден всем, кто смотрит на экран: сфотографировавший QR не должен забрать вход владельца (01.01.2027).
+describe('вход получает только экран, который запросил QR', () => {
+  const confirmed = (code: string) => ({ code, status: 'confirmed', site_id: 'site-1', owner_profile_id: 'owner-1', expires_at: FUTURE() })
+  const nameOf = (code: string) => screenCookie(code).split('=')[0]
+  const valueOf = (code: string) => screenCookie(code).split('=')[1]
+
+  it.each<[string, (code: string) => string | null]>([
+    ['без куки', () => null],
+    ['с кукой от своего кода', () => screenCookie('own-code-of-the-stranger')],
+    ['со значением от своего кода под именем чужого', (c) => `${nameOf(c)}=${valueOf('own-code-of-the-stranger')}`],
+    ['с пустой подписью', (c) => `${nameOf(c)}=`],
+    ['с обрезанной подписью', (c) => `${nameOf(c)}=${valueOf(c).slice(0, -1)}`],
+  ])('чужой %s входа не получает и код не портит, настоящий экран входит после него', async (_n, cookie) => {
+    h.sessions.push(confirmed('code-on-the-salon-screen'))
+    const stranger = await call('code-on-the-salon-screen', cookie('code-on-the-salon-screen'))
+    expect(stranger.headers.get('set-cookie')).toBeNull()
+    expect(h.sessions).toHaveLength(1)
+
+    const screen = await call('code-on-the-salon-screen')
+    expect((await screen.json()).status).toBe('confirmed')
+    expect(screen.headers.get('set-cookie')).toContain('signed-cookie')
+  })
+
+  it('чужой видит один и тот же ответ, что бы ни было с кодом', async () => {
+    const answers = []
+    for (const row of [null, { ...confirmed('c'), status: 'pending' }, confirmed('c'), { ...confirmed('c'), expires_at: PAST() }]) {
+      h.sessions.splice(0, h.sessions.length, ...(row ? [row] : []))
+      const r = await call('c', null)
+      answers.push(`${r.status} ${await r.text()}`)
+    }
+    expect(new Set(answers)).toEqual(new Set(['200 {"status":"expired"}']))
+  })
+
+  it('две вкладки и обновлённый QR: у каждого кода своя кука, они не мешают друг другу', async () => {
+    const [first, second] = ['first-tab-code-000000', 'second-tab-code-00000']
+    const jar = `${screenCookie(first)}; ${screenCookie(second)}`
+    h.sessions.push(confirmed(first), { ...confirmed(second), status: 'pending' })
+    expect((await (await call(second, jar)).json()).status).toBe('pending')
+    expect((await (await call(first, jar)).json()).status).toBe('confirmed')
+    h.sessions[0].status = 'confirmed'
+    expect((await (await call(second, jar)).json()).status).toBe('confirmed')
+  })
+
+  it('протухший код: настоящий экран получает expired и обновит QR', async () => {
+    h.sessions.push({ ...confirmed('old'), status: 'pending', expires_at: PAST() })
+    const r = await call('old')
+    expect((await r.json()).status).toBe('expired')
+    expect(r.headers.get('set-cookie')).toBeNull()
   })
 })
