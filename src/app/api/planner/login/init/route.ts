@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { checkLimits, hashIpForLimiter, shouldPrune, type LimitSpec } from '@/lib/aiAgent/widgetLimiter'
 import { clientIp, quotaIp } from '@/lib/toolQuota'
 import { newLoginCode } from '@/lib/planner/telegramLogin'
+import { bindLoginScreen } from '@/lib/planner/loginScreen'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -59,5 +60,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'insert_failed' }, { status: 500 })
   }
 
-  return NextResponse.json({ code, botUsername, expiresInSeconds: CODE_TTL_MS / 1000 })
+  const res = NextResponse.json({ code, botUsername, expiresInSeconds: CODE_TTL_MS / 1000 })
+  bindLoginScreen(res, code, CODE_TTL_MS / 1000)
+  return res
 }
