@@ -40,11 +40,12 @@ const STRINGS = {
     salonNotFound: 'Салон не найден',
     loginFailed: 'Не удалось начать вход',
     loginTitle: 'Вход в планировщик',
-    loginBody: 'Откройте Telegram на телефоне и отсканируйте QR-код — это подтвердит, что вы владелец салона.',
+    loginBody: 'Откройте Telegram на телефоне, отсканируйте QR-код и нажмите «Да, это я». Так мы убедимся, что вы владелец салона.',
     qrAlt: 'QR для входа в планировщик',
     qrPreparing: 'Готовлю QR…',
     cabinetLogin: 'Войти через кабинет invoices.kz',
     cabinetLoginHint: 'Вы уже вошли в invoices.kz на этом устройстве.',
+    cabinetSharedHint: 'На общем экране салона входите по QR. После входа через кабинет здесь останутся открыты и ваши счета.',
     notYourSalon: 'Этот планировщик принадлежит другому аккаунту',
     hintAgent: 'Записей уже {n}. ИИ-агент будет готовить записи клиентов из WhatsApp и Instagram, вам останется их подтвердить.',
     hintMore: 'Подробнее',
@@ -146,11 +147,12 @@ const STRINGS = {
     salonNotFound: 'Салон табылмады',
     loginFailed: 'Кіруді бастау сәтсіз аяқталды',
     loginTitle: 'Жоспарлағышқа кіру',
-    loginBody: 'Телефоныңызда Telegram-ды ашып, QR-кодты сканерлеңіз — бұл сіздің салон иесі екеніңізді растайды.',
+    loginBody: 'Телефоныңызда Telegram-ды ашып, QR-кодты сканерлеңіз де, «Да, это я» түймесін басыңыз. Осылай сіздің салон иесі екеніңізді тексереміз.',
     qrAlt: 'Жоспарлағышқа кіру үшін QR-код',
     qrPreparing: 'QR дайындалуда…',
     cabinetLogin: 'invoices.kz кабинеті арқылы кіру',
     cabinetLoginHint: 'Сіз осы құрылғыда invoices.kz-ке кірдіңіз.',
+    cabinetSharedHint: 'Салонның ортақ экранында QR арқылы кіріңіз. Кабинет арқылы кірсеңіз, мұнда шоттарыңыз да ашық қалады.',
     notYourSalon: 'Бұл жоспарлағыш басқа аккаунтқа тиесілі',
     hintAgent: 'Жазылулар саны {n}. AI-агент WhatsApp пен Instagram-нан келген клиенттерге жазылу өтінімдерін жасайды, ал сіз оларды растайсыз.',
     hintMore: 'Толығырақ',
@@ -432,6 +434,7 @@ export default function PlannerPage() {
         )}
         <div className="space-y-2 sm:pt-2 max-sm:-order-1">
           {cabinetToken && <p className="text-xs plnr-text-3">{t(lang, 'cabinetLoginHint')}</p>}
+          {!cabinetToken && <p className="text-xs plnr-text-3 max-sm:hidden">{t(lang, 'cabinetSharedHint')}</p>}
           <button
             type="button"
             onClick={() => void loginViaCabinet()}
