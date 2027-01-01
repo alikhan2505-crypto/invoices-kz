@@ -69,7 +69,7 @@ export async function releaseClaim(db: SupabaseClient, code: string, waId: strin
 
 interface AdminApi {
   createUser(attrs: Record<string, unknown>): Promise<{ data: { user: { id: string } | null }; error: { message: string } | null }>
-  getUserById(id: string): Promise<{ data: { user: { email?: string | null } | null }; error: { message: string } | null }>
+  getUserById(id: string): Promise<{ data: { user: { email?: string | null; email_confirmed_at?: string | null } | null }; error: { message: string } | null }>
   deleteUser(id: string): Promise<{ error: { message: string } | null }>
   generateLink(params: Record<string, unknown>): Promise<{ data: { properties?: { action_link?: string } } | null; error: { message: string } | null }>
 }
@@ -100,6 +100,8 @@ export async function ensureUserForWaId(db: SupabaseClient, admin: AdminApi, waI
     const { data, error } = await db.rpc('auth_user_id_by_email', { p_email: email })
     if (error) throw new Error(`whatsapp login: user lookup failed: ${error.message}`)
     userId = (data as string | null) ?? null
+    // Наш createUser сразу подтверждает адрес. Неподтверждённый значит, что аккаунт завёл кто-то другой.
+    if (userId && !(await admin.getUserById(userId)).data.user?.email_confirmed_at) userId = null
     if (!userId) throw new Error(`whatsapp login: createUser failed: ${created.error?.message ?? 'unknown'}`)
   }
 

@@ -14,7 +14,15 @@ function setup() {
   }
   const { client, tables } = makeLoginDb({}, rpcs)
   const fake = makeFakeAdmin(tables)
-  return { db: client, tables, ...fake }
+  // Как в Supabase: почта подтверждена, только если createUser попросил об этом.
+  const admin = {
+    ...fake.admin,
+    async getUserById(id: string) {
+      const u = fake.users.find((x) => x.id === id)
+      return { data: { user: u ? { email: u.email, email_confirmed_at: u.user_metadata?.unconfirmed ? null : '2026-11-15T12:00:00Z' } : null }, error: null }
+    },
+  }
+  return { db: client, tables, ...fake, admin }
 }
 
 describe('createLoginCode / claimLoginCode', () => {
@@ -105,6 +113,13 @@ describe('ensureUserForWaId', () => {
     expect(await ensureUserForWaId(db, admin, WA, {})).toBe(own.data.user!.id)
     expect(tables.whatsapp_identities).toEqual([expect.objectContaining({ wa_id: WA, user_id: own.data.user!.id })])
     expect(tables.profiles[0]).toEqual(foreignProfile)
+  })
+
+  it('пользователь со служебным адресом есть, но почта не подтверждена (завёл не наш сервер): привязки нет', async () => {
+    const { db, tables, admin } = setup()
+    await admin.createUser({ email: placeholderEmailFor(WA), user_metadata: { unconfirmed: true } })
+    await expect(ensureUserForWaId(db, admin, WA, {})).rejects.toThrow('createUser failed')
+    expect(tables.whatsapp_identities ?? []).toHaveLength(0)
   })
 
   it('поиск по auth.users не ответил: вход не удался, привязки нет', async () => {
