@@ -5,6 +5,13 @@ import { goRedirects } from "./src/lib/goLinks";
 // вычисляется один раз при сборке, поэтому всегда совпадает с последним деплоем.
 const BUILD_DATE = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10).split('-').reverse().join('.')
 
+// Вход и кабинеты: чужой сайт не должен показывать их у себя во фрейме (кража нажатий).
+// Новый раздел в src/app/(cabinet) без строки здесь роняет src/lib/nextConfigRoutes.test.ts.
+const FRAME_PROTECTED = [
+  'login', 'auth', 'admin', 'planner', 'crm', 'cfo', 'ai-agent', 'kaspi-shop', 'wildberries',
+  'dashboard', 'create', 'history', 'invoice', 'contract', 'profile', 'salon', 'upgrade',
+].map((section) => `/${section}/:path*`).concat('/kaspi-api') // /kaspi-api/docs публичная
+
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_BUILD_DATE: BUILD_DATE },
   // /print's server side reads the curated keychain fonts straight off disk
@@ -31,11 +38,18 @@ const nextConfig: NextConfig = {
     '/api/print/orders/**': ['public/fonts/print-shop/**/*.ttf'],
     '/api/cron/kaspi-poll': ['public/fonts/print-shop/**/*.ttf'],
   },
-  // Базовые заголовки безопасности (аудит 24.10.2026). Без X-Frame-Options и CSP:
-  // чат-виджет для сайтов клиентов встраивается во внешние страницы в iframe, а CSP
-  // для всего приложения нужен отдельным шагом с Report-Only. Салоны отдают свой CSP сами.
+  // Базовые заголовки безопасности (аудит 24.10.2026, дополнено 01.01.2027). Полного CSP (скрипты, стили)
+  // для приложения нет: он нужен отдельным шагом с Report-Only. Запрет чужого фрейма стоит только на входе и
+  // в кабинетах; публичные страницы (/view, /shop, /tools, лендинги) можно встраивать. Чат-виджету фрейм не
+  // нужен: public/widget.js рисует чат прямо в странице клиента. Салоны (/s/<slug>) отдают свой CSP сами.
   async headers() {
     return [
+      // Правило смотрит на адрес из запроса, до rewrites в src/proxy.ts, поэтому действует на всех поддоменах
+      // одинаково, а корень поддомена (лендинг салона или продукта) не задевает.
+      ...FRAME_PROTECTED.map((source) => ({
+        source,
+        headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'self'" }],
+      })),
       {
         source: '/:path*',
         headers: [
