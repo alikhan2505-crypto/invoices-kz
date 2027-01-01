@@ -82,6 +82,27 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+describe('заметка заявки', () => {
+  const notes = 'Аллергия на акрил; Агент предлагал: Динара; Клиент писал: «Запишите / не к Татьяне / Алия / 87010000000»'
+  it('карточка и окно: сообщения строками, без имени и телефона; на сервер уходит нетронутая строка (№ 71)', async () => {
+    db.drafts = [draft({ notes })]
+    await open()
+    const shown = (el: Element) => [...el.querySelectorAll('.plnr-said')].map(e => e.textContent)
+    expect(shown(card())).toEqual(['Запишите', 'не к Татьяне'])
+    for (const part of ['Аллергия на акрил', 'Агент предлагал: Динара', 'Клиент писал']) expect(card().textContent).toContain(part)
+    expect(card().textContent).not.toContain('«')
+    await openBy(button('Подтвердить'))
+    expect(shown(dialog()!)).toEqual(['Запишите', 'не к Татьяне'])
+    await click(radio('Лариса'))
+    await click(button('Подтвердить', dialog()!))
+    expect(posts()[0].body.seen).toEqual({ masterName: null, notes })
+  })
+  it('другая заметка показана как есть', async () => {
+    await open()
+    expect(card().textContent).toContain('О мастере клиент написал: «к другому»')
+  })
+})
+
 describe('мастер в заявке', () => {
   it('мастер есть: виден в карточке, в окне отмечен заранее, подтвердить можно сразу', async () => {
     db.drafts = [draft({ master_name: 'Лариса' })]

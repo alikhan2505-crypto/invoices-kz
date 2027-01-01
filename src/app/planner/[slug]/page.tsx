@@ -19,6 +19,7 @@ import { resolveKzDateTime } from '@/lib/aiAgent/bookingDrafts'
 import { agendaSource, EMPTY_AGENDA, mergeAgenda, type Agenda, type Booking, type Draft } from '@/lib/planner/agenda'
 import { startAutoRefresh, type AutoRefresh } from '@/lib/planner/autoRefresh'
 import { holdScroll } from '@/lib/planner/scrollAnchor'
+import { draftNotes } from '@/lib/planner/draftNotes'
 import { trackArrivals } from '@/lib/planner/newArrivals'
 import { startPlannerSound, type PlannerSound, type SoundState } from '@/lib/planner/plannerSound'
 import { PlannerDialog } from './PlannerDialog'
@@ -1288,7 +1289,7 @@ function PlannerDashboard({ salonName, theme, setTheme, lang, setLang, onLoginEx
                   </div>
                   <div className="text-sm plnr-text-2">{fmtDateTime(d.starts_at, lang)}</div>
                   <div className="text-sm plnr-text-2">{d.customer_name || t(lang, 'noName')}{d.customer_phone ? `, ${d.customer_phone}` : ''}</div>
-                  {d.notes && <div className="text-sm plnr-text-2">{d.notes}</div>}
+                  <DraftNotesView notes={d.notes} name={d.customer_name} phone={d.customer_phone} />
                   {draftError?.id === d.id && !(ask?.kind === 'master' && ask.id === d.id) ? (
                     <div role="alert" className="text-sm text-red-400" style={busyTextStyle}>{draftError.text}</div>
                   ) : d.status === 'error' && d.error_message && (
@@ -1505,8 +1506,26 @@ function AskFacts({ service, master, startsAt, name, phone, notes, lang }: {
       <div className="font-medium">{service} — {master || t(lang, 'unassigned')}</div>
       <div className="plnr-text-2">{fmtDateTime(startsAt, lang)}</div>
       <div className="plnr-text-2">{name || t(lang, 'noName')}{phone ? `, ${phone}` : ''}</div>
-      {notes && <div className="plnr-text-2">{notes}</div>}
+      <DraftNotesView notes={notes ?? null} name={name} phone={phone} />
     </div>
+  )
+}
+
+// Подписи «Агент предлагал» и «Клиент писал» по-русски и на казахском экране: так они приходят из базы.
+function DraftNotesView({ notes, name, phone }: { notes: string | null; name: string | null; phone: string | null }) {
+  const parts = draftNotes(notes, name, phone)
+  if (!parts) return notes ? <div className="text-sm plnr-text-2">{notes}</div> : null
+  return (
+    <>
+      {parts.note && <div className="text-sm plnr-text-2 whitespace-pre-line">{parts.note}</div>}
+      {parts.offered && <div className="text-sm plnr-text-2">Агент предлагал: {parts.offered}</div>}
+      {parts.said.length > 0 && (
+        <div className="text-sm plnr-text-2 space-y-1">
+          <div>Клиент писал</div>
+          {parts.said.map((line, i) => <div key={i} className="plnr-said">{line}</div>)}
+        </div>
+      )}
+    </>
   )
 }
 

@@ -187,3 +187,14 @@ html:has(.plnr-dialog[open]) { overflow: hidden; background-color: #666; }
 .plnr-masters label:has(:focus-visible) { outline: 2px solid var(--p-text); outline-offset: -4px; }
 .plnr-masters input { flex: none; width: 20px; height: 20px; accent-color: var(--p-accent); }
 .plnr-masters label > span:first-of-type { flex: 1; min-width: 0; }
+
+/* Слова клиента в заявке (№ 71): каждое сообщение репликой, чуть отличной от карточки в обеих темах. */
+.plnr-said {
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--p-text) 7%, var(--p-card));
+  color: var(--p-text);
+  overflow-wrap: anywhere;
+}
