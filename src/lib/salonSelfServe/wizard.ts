@@ -1,9 +1,10 @@
+import { breakMinutesOf } from '@/lib/aiAgent/freeSlots'
 import type { SalonData, SalonMasterCategory, SalonService } from '@/lib/salonSites/types'
 
 // Анкета самостоятельного салона (мастер /salon/new и правка /salon/settings) → SalonData.
 // Строка уходит в базу и в промпт агента салона, поэтому длины ограничены здесь, на сервере.
 export const LIMITS = {
-  name: 80, city: 60, phone: 20, services: 60, serviceName: 80, masters: 30, masterName: 40, hours: 120,
+  name: 80, city: 60, phone: 20, services: 60, serviceName: 80, masters: 30, masterName: 40, hours: 120, breakMinutes: 120,
 } as const
 
 export type WizardService = { name: string; price: string; duration: string }
@@ -15,6 +16,7 @@ export type WizardInput = {
   services: WizardService[]
   masters: WizardMaster[]
   workingHours: string
+  breakMinutes: string
 }
 export type WizardError = 'bad_name' | 'bad_services' | 'bad_field'
 
@@ -46,7 +48,7 @@ export const SERVICE_PRESETS: Record<SalonPresetKey, WizardService[]> = {
 }
 
 export function emptyWizard(): WizardInput {
-  return { name: '', city: '', phone: '', services: [{ name: '', price: '', duration: '' }], masters: [], workingHours: '' }
+  return { name: '', city: '', phone: '', services: [{ name: '', price: '', duration: '' }], masters: [], workingHours: '', breakMinutes: String(breakMinutesOf(undefined)) }
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -69,6 +71,11 @@ export function parseWizardInput(body: unknown): { ok: true; salon: SalonData } 
   const phone = str(raw.phone)
   const workingHours = str(raw.workingHours)
   if (city.length > LIMITS.city || phone.length > LIMITS.phone || workingHours.length > LIMITS.hours) {
+    return { ok: false, error: 'bad_field' }
+  }
+  // Поля нет (страница открыта до обновления): сохранённый перерыв не трогаем. Пустое: вернуть обычный.
+  const breakText = str(raw.breakMinutes)
+  if (raw.breakMinutes !== undefined && (typeof raw.breakMinutes !== 'string' || (breakText !== '' && (!/^\d{1,3}$/.test(breakText) || Number(breakText) > LIMITS.breakMinutes)))) {
     return { ok: false, error: 'bad_field' }
   }
 
@@ -110,6 +117,7 @@ export function parseWizardInput(body: unknown): { ok: true; salon: SalonData } 
   if (masters.length) salon.masters = masters.map((m) => m.name)
   if (masterCategories.length) salon.masterCategories = masterCategories
   if (workingHours) salon.workingHours = workingHours
+  if (raw.breakMinutes !== undefined) salon.breakMinutes = breakMinutesOf(breakText)
   return { ok: true, salon }
 }
 
@@ -126,5 +134,6 @@ export function wizardFromSalon(salon: SalonData): WizardInput {
       services: categories.filter((c) => c.masters.includes(name)).map((c) => c.name),
     })),
     workingHours: salon.workingHours ?? '',
+    breakMinutes: String(breakMinutesOf(salon.breakMinutes)),
   }
 }

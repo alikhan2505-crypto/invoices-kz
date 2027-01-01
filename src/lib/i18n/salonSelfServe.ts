@@ -51,6 +51,7 @@ export interface SalonSelfServeText {
   addMaster: string
   fieldHours: string
   hoursPlaceholder: string
+  fieldBreak: string
   back: string
   next: string
   create: string
@@ -117,6 +118,7 @@ export const SALON_SELF_SERVE_TEXT: Record<Lang, SalonSelfServeText> = {
     addMaster: '+ Мастер',
     fieldHours: 'Часы работы',
     hoursPlaceholder: 'Пн–Сб 10:00–20:00',
+    fieldBreak: 'Перерыв между клиентами, минут',
     back: 'Назад',
     next: 'Дальше',
     create: 'Создать планировщик',
@@ -192,6 +194,7 @@ export const SALON_SELF_SERVE_TEXT: Record<Lang, SalonSelfServeText> = {
     addMaster: '+ Шебер',
     fieldHours: 'Жұмыс уақыты',
     hoursPlaceholder: 'Дс–Сб 10:00–20:00',
+    fieldBreak: 'Клиенттер арасындағы үзіліс, минут', // не вычитано основателем
     back: 'Артқа',
     next: 'Әрі қарай',
     create: 'Жоспарлағыш құру',
@@ -267,6 +270,7 @@ export const SALON_SELF_SERVE_TEXT: Record<Lang, SalonSelfServeText> = {
     addMaster: '+ Master',
     fieldHours: 'Opening hours',
     hoursPlaceholder: 'Mon–Sat 10:00–20:00',
+    fieldBreak: 'Break between clients, minutes',
     back: 'Back',
     next: 'Next',
     create: 'Create planner',

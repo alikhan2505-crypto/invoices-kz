@@ -71,6 +71,15 @@ describe('updateSalon', () => {
     expect(fake.tables.salon_sites[0].slug).toBe('mine')
   })
 
+  it('перерыв: новый сохраняется, не присланный остаётся прежним, остальные поля целы', async () => {
+    await createSalon(db, 'u1', { slug: 'mine', slugFromUser: false, salon })
+    fake.tables.salon_sites[0].salon = { ...salon, address: 'Абая 1', breakMinutes: 20 }
+    await updateSalon(db, 'u1', salon)
+    expect(fake.tables.salon_sites[0].salon).toMatchObject({ address: 'Абая 1', breakMinutes: 20 })
+    await updateSalon(db, 'u1', { ...salon, breakMinutes: 0 })
+    expect(fake.tables.salon_sites[0].salon).toMatchObject({ address: 'Абая 1', breakMinutes: 0 })
+  })
+
   it('no salon: false', async () => {
     expect(await updateSalon(db, 'u1', salon)).toBe(false)
   })
