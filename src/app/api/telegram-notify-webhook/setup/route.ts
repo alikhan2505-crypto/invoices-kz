@@ -32,7 +32,9 @@ export async function POST(req: NextRequest) {
     body: JSON.stringify({
       url: webhookUrl,
       secret_token: process.env.TELEGRAM_NOTIFY_WEBHOOK_SECRET,
-      allowed_updates: ['message'],
+      // callback_query: кнопки «Да, это я» / «Нет» при входе в планировщик. Без него
+      // Telegram молча не присылает нажатия, и по QR никто не войдёт.
+      allowed_updates: ['message', 'callback_query'],
     }),
   })
   const data = await res.json()

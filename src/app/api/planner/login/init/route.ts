@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import crypto from 'crypto'
 import { checkLimits, hashIpForLimiter, shouldPrune, type LimitSpec } from '@/lib/aiAgent/widgetLimiter'
 import { clientIp, quotaIp } from '@/lib/toolQuota'
+import { newLoginCode } from '@/lib/planner/telegramLogin'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -46,7 +46,8 @@ export async function POST(req: NextRequest) {
     await supabase.from('planner_sessions').delete().lt('expires_at', new Date(Date.now() - STALE_GRACE_MS).toISOString())
   }
 
-  const code = crypto.randomBytes(24).toString('hex')
+  // В коде зашито описание экрана: бот покажет его владельцу в вопросе «это вы?».
+  const code = newLoginCode(req.headers)
   const { error } = await supabase.from('planner_sessions').insert({
     code,
     site_id: site.id,

@@ -37,7 +37,7 @@ describe('POST /api/planner/login/init', () => {
     const r = await POST(req())
     expect(r.status).toBe(200)
     const body = await r.json()
-    expect(body.code).toMatch(/^[0-9a-f]{48}$/)
+    expect(body.code).toMatch(/^[A-Za-z0-9_-]{34,56}$/)
     expect(body.botUsername).toBe('test_bot')
   })
 
