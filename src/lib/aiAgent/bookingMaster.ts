@@ -1,8 +1,9 @@
-import { almatyHm, type MasterConflict } from '@/lib/planner/bookingConflict'
+import { almatyHm } from '@/lib/planner/bookingConflict'
 import { linkedToServices, mastersForService, type SalonRoster } from '@/lib/planner/bookingForm'
 import { resolveAgainstList } from './bookingDrafts'
 import { mastersIn, saidName } from './bookingGrounding'
-import { foldRe, plain } from './bookingTime'
+import { foldRe, plain, phonesIn, writtenPhones } from './bookingTime'
+import type { BusyTime } from './freeSlots'
 
 // К какому мастеру заявка ИИ-агента. Правило основателя 31.12.2026: сотрудник сам выбирает мастера и только
 // потом подтверждает. Сервер никого не угадывает, даже единственного исполнителя: мастер в заявке есть, только
@@ -35,14 +36,34 @@ export function chooseMaster(r: SalonRoster, serviceName: string, said: { name?:
   return { master, check: waiting && (!master || master === waiting.master) ? [] : master ? [master] : doers }
 }
 
-/** Отказ для модели, если заняты все, кого проверяли. Имён чужих клиентов в нём нет. */
-export function busyError(r: SalonRoster, serviceName: string, check: string[], busy: Map<string, MasterConflict>): string | null {
+/**
+ * Почему не записать, если заняты все, кого проверяли. Имён чужих клиентов здесь нет, мастера названы, только
+ * если их несколько или клиент просил именно этого (asked).
+ */
+export function busyReason(r: SalonRoster, serviceName: string, check: string[], busy: Map<string, BusyTime>, asked: boolean): string | null {
   if (check.length === 0 || check.some(m => !busy.has(m))) return null
   const doers = doersOf(r, serviceName)
   const free = doers.filter(m => !busy.has(m))
-  const other = free.length > 0 ? ` или другого мастера, в это время не заняты: ${free.join(', ')}` : doers.length === 0 && r.masters.length > 1 ? ' или другого мастера' : ''
-  const line = (c: MasterConflict) => `у мастера ${c.masterName} уже есть запись ${almatyHm(c.startsAt)}–${almatyHm(c.endsAt)}`
-  return `Это время занято: ${check.map(m => line(busy.get(m)!)).join(', ')}. Предложи клиенту другое время${other}.`
+  const other = free.length > 0 ? ` В это же время свободны другие мастера: ${free.join(', ')}, предложи и это.` : doers.length === 0 && r.masters.length > 1 ? ' Можно предложить другого мастера.' : ''
+  const iso = (at: number) => almatyHm(new Date(at).toISOString())
+  const line = (m: string) => `${asked || check.length > 1 ? `у мастера ${m} ` : ''}уже есть запись ${iso(busy.get(m)!.from)}–${iso(busy.get(m)!.to)}`
+  return `Записать на это время нельзя: ${check.map(line).join(', ')}.${other}`
+}
+
+/**
+ * Слова клиента, которых нет в других полях заявки: строки, где только имя или телефон этой заявки, сотрудник и так
+ * видит в карточке. Тёзку мастера оставляем: «Татьяна» может быть и просьбой.
+ */
+export function withoutContacts(lines: string[], name: string, phone: string, masters: string[]): string[] {
+  const tail = phone.replace(/\D/g, '').slice(-10)
+  const own = new Set([...(plain(name).match(/\p{L}+/gu) ?? []), ...['меня', 'зовут', 'мое', 'имя', 'мой', 'телефон', 'номер', 'это', 'я', 'и']])
+  return lines.filter(line => {
+    if (mastersIn(line, masters).length > 0) return true
+    if (phonesIn(line).some(p => !p.endsWith(tail))) return true
+    const rest = writtenPhones(line).reduce((t, p) => t.replace(p, ' '), line)
+    const words = plain(rest).match(/[\p{L}\p{N}]+/gu) ?? []
+    return words.some(w => !own.has(w))
+  })
 }
 
 const OFFER = 'Агент предлагал: '
@@ -57,8 +78,9 @@ const cut = (text: string, from: number, to?: number) => text.slice(from, to).re
  * Длинное обрезается с начала, но последнее место, где назван мастер, и последний отказ встают перед хвостом.
  * offered: кого предлагал агент, если в заявку он не поставлен.
  */
-export function clientWords(lines: string[], masters: string[], offered: string | null = null): string {
+export function clientWords(lines: string[], masters: string[], offered: string | null = null): string | null {
   const text = lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).map(l => ` / ${l}`).join('')
+  if (!text) return null
   // Важные слова, которые не попали в хвост с этого места.
   const lost = (from: number) => [...text.slice(0, from).matchAll(/\S+/g)]
     .map(m => ({ at: m.index, named: masters.some(name => saidName(name, [m[0]])), other: /мастер|шебер/.test(plain(m[0])) || negates(m[0]) })).filter(w => w.named || w.other)

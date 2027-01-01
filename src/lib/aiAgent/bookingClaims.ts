@@ -29,6 +29,8 @@ export interface BookingFacts {
   services: string[]
   // Мастера салона: «заявка к Ларисе» правда, только если в строке Лариса.
   masters?: string[]
+  // Когда появилась последняя заявка, которую салон уже решил: разговор до неё закончен.
+  settledAt?: number
   // false: прочитать базу не удалось. Утверждать тогда нельзя ничего.
   loaded: boolean
 }
@@ -348,7 +350,8 @@ function isTrue(kind: ClaimKind, sentence: string, m: Mentions, ctx: ClaimContex
   // Вторая просьба того же дня и услуги: чья заявка, видно по имени.
   const byName = active.some(r => named(r.customerName)) && !named(ctx.openName ?? null)
   if (ctx.newRequestOpen && !pointsPastOpen(m, ctx.open) && !byName) return false
-  const onlyConfirmed = kind === 'booked' || (kind === 'visit' && (m.times.length > 0 || m.days.length > 0))
+  // «До встречи!» и «ждём вас», пока заявка ждёт, клиент поймёт как «вы записаны» (01.01.2027).
+  const onlyConfirmed = kind === 'booked' || kind === 'visit'
   const proof = matching(active.filter(r => !onlyConfirmed || r.state === 'confirmed'), m)
   if (proof.length === 0 || (proof.length < 2 && BOTH.test(plain(sentence)))) return false
   // «Лариса, заявка к Динаре передана»: мастер тот, к кому заявка, а имя клиентки может быть таким же.

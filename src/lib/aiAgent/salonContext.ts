@@ -1,19 +1,32 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { almatyHm, bookingMinutes, serviceMinutesMap, type ServiceMinutes } from '@/lib/planner/bookingConflict'
+import { almatyHm, bookingMinutes, DEFAULT_BOOKING_MINUTES, minutesForService, serviceMinutesMap, type ServiceMinutes } from '@/lib/planner/bookingConflict'
 import { linkedToServices } from '@/lib/planner/bookingForm'
 import { doersOf } from './bookingMaster'
+import { durationText, moneyText } from './bookingTexts'
+import { breakMinutesOf, dayText, parseWorkingHours, type BusyTime, type WeekHours } from './freeSlots'
+import { busyTimes } from './freeSlotsDb'
+import { almatyDay } from './bookingTime'
+import { serviceKey } from '@/lib/salonCrm/price'
 
 export type SalonInfo = {
   siteId: string
   name: string
   services: string[]
-  // «Маникюр: 6000 ₸, 60 мин», только услуги с заполненной ценой или минутами.
+  // «Маникюр: 6 000 ₸, 1 час», только услуги с заполненной ценой или минутами.
   servicePrices?: string[]
   masters: string[]
   // Из мастера салона это «услуга → мастера», у салона админа свои категории («Ногти»):
   // различает linkedToServices (planner/bookingForm.ts).
   masterCategories: { name: string; masters: string[] }[]
   workingHours?: string
+  // Часы, по которым считается свободное время: салона, а если их там нет, из описания агента (replyContext.ts).
+  hoursText?: string
+  // Перерыв между клиентами одного мастера, минут. Действует только для агента.
+  breakMinutes?: number
+  // Занятое время мастеров для расчёта окон, без ограничения в 50 строк. Нет: база не ответила.
+  busy?: BusyTime[]
+  // Цена и длительность услуги словами (ключ serviceKey): образец ответа в инструменте записи.
+  costs?: Record<string, { price?: string; time?: string }>
   // Конец слота (длительность записи, иначе услуги, иначе 60 минут): находка основателя 28.12,
   // агент видел только начала и мог предложить время внутри чужой записи.
   upcomingBookings: { startsAt: string; endsAt?: string; masterName: string | null }[]
@@ -23,23 +36,29 @@ export type SalonInfo = {
 
 const DIGITS_RE = /^\d+$/
 
-// Одни цифры получают единицу, готовый текст владельца («от 5 000 ₸», «90 мин») идёт как есть.
-function withUnit(value: unknown, unit: string): string | null {
+// Одни цифры становятся «9 000 ₸» и «1,5 часа», готовый текст владельца («от 5 000 ₸», «90 мин») идёт как есть.
+function withUnit(value: unknown, unit: (digits: string) => string): string | null {
   const text = typeof value === 'number' || typeof value === 'string' ? String(value).trim() : ''
   const digits = text.replace(/\s+/g, '')
   if (!DIGITS_RE.test(digits)) return text || null
-  return Number(digits) > 0 ? `${text} ${unit}` : null
+  return Number(digits) > 0 ? unit(digits) : null
 }
 
-function servicePriceLines(services: unknown): string[] {
+function serviceCosts(services: unknown): { name: string; price?: string; time?: string }[] {
   if (!Array.isArray(services)) return []
   return services.flatMap((s) => {
     if (!s || typeof s !== 'object') return []
     const rec = s as Record<string, unknown>
-    const details = [withUnit(rec.price, '₸'), withUnit(rec.duration, 'мин')].filter(Boolean)
-    return rec.name && details.length ? [`${String(rec.name)}: ${details.join(', ')}`] : []
+    const price = withUnit(rec.price, moneyText) ?? undefined
+    const time = withUnit(rec.duration, d => durationText(Number(d))) ?? undefined
+    return rec.name && (price || time) ? [{ name: String(rec.name), price, time }] : []
   })
 }
+
+// Записи, которые уже идут, тоже занимают мастера: начало у них в прошлом, поэтому смотрим сутки назад.
+const LOOKBACK_MS = 24 * 60 * 60 * 1000
+// Больше строк список занятого в промпте не показывает. Окна считаются по всем.
+const SHOWN_BOOKINGS = 50
 
 // Loads a salon's own services/masters/hours (+ this week's confirmed
 // bookings, so the model can avoid proposing an already-taken slot) for
@@ -77,25 +96,31 @@ export async function loadAgentSalonInfo(
     const serviceMinutes = serviceMinutesMap(salon.services)
 
     const weekAhead = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    const { data: bookings } = await supabase
+    const { data: bookings, error: bookingsError } = await supabase
       .from('salon_bookings')
       .select('starts_at, master_name, service_name, duration_minutes')
       .eq('site_id', siteId)
-      .eq('status', 'confirmed')
-      .gte('starts_at', new Date().toISOString())
+      .neq('status', 'cancelled')
+      .gte('starts_at', new Date(Date.now() - LOOKBACK_MS).toISOString())
       .lte('starts_at', weekAhead)
       .order('starts_at', { ascending: true })
-      .limit(50)
+      .limit(1000)
+    const costs = serviceCosts(salon.services)
+    const rows = (bookings || []).filter((b) => new Date(b.starts_at).getTime() + bookingMinutes(b, serviceMinutes) * 60_000 > Date.now())
 
     return {
       siteId,
       name,
       services,
-      servicePrices: servicePriceLines(salon.services),
+      servicePrices: costs.map((c) => `${c.name}: ${[c.price, c.time].filter(Boolean).join(', ')}`),
+      costs: Object.fromEntries(costs.map(({ name: n, price, time }) => [serviceKey(n), { price, time }])),
       masters,
       masterCategories,
       workingHours,
-      upcomingBookings: (bookings || []).map((b) => ({
+      hoursText: workingHours?.trim() || undefined,
+      breakMinutes: breakMinutesOf(salon.breakMinutes),
+      ...(bookingsError ? {} : { busy: busyTimes(rows, serviceMinutes) }),
+      upcomingBookings: rows.map((b) => ({
         startsAt: b.starts_at,
         endsAt: new Date(new Date(b.starts_at).getTime() + bookingMinutes(b, serviceMinutes) * 60 * 1000).toISOString(),
         masterName: b.master_name,
@@ -150,6 +175,29 @@ function nextTwoWeeksTable(): string {
   return Array.from({ length: 14 }, (_, i) => formatWithWeekday(almatyNow(i))).join(', ')
 }
 
+// Свободное время на сегодня и завтра по услугам. Услуги с одними мастерами и длительностью идут вместе.
+// Мастера услуги неизвестны: окон нет, обещать нечего.
+function freeTimeLines(info: SalonInfo): string[] {
+  const { busy } = info
+  if (!linkedToServices(info) || !busy) return []
+  const hours: WeekHours | null = parseWorkingHours(info.hoursText)
+  const groups = new Map<string, { names: string[]; masters: string[]; minutes: number }>()
+  for (const s of info.services) {
+    const masters = doersOf(info, s)
+    if (masters.length === 0) continue
+    const minutes = minutesForService(s, info.serviceMinutes ?? {}) ?? DEFAULT_BOOKING_MINUTES
+    const key = `${masters.join('|')}/${minutes}`
+    const group = groups.get(key) ?? { names: [], masters, minutes }
+    group.names.push(s)
+    groups.set(key, group)
+  }
+  const now = Date.now()
+  const day = (title: string, at: number, g: { masters: string[]; minutes: number }) =>
+    `${title}: ${dayText({ day: almatyDay(at), minutes: g.minutes, masters: g.masters, busy, breakMin: info.breakMinutes ?? breakMinutesOf(undefined), hours, now }) ?? 'записей нет, часы работы не указаны, сам время не называй, спроси, когда удобно'}`
+  return [...groups.values()].slice(0, MAX_FREE_LINES).map(g => `- ${g.names.join(', ')}. ${day('сегодня', now, g)}. ${day('завтра', now + 24 * 60 * 60 * 1000, g)}.`)
+}
+const MAX_FREE_LINES = 15
+
 // Pure formatter -- mirrors buildCatalogBlock's shape (promptContext.ts).
 // Kept OUT of the universal businessContextLine so every non-salon agent's
 // prompt stays byte-for-byte unchanged; callers append this only when the
@@ -179,7 +227,7 @@ export function buildSalonBlock(info: SalonInfo): string {
   }
   if (info.workingHours) lines.push(`Часы работы: ${info.workingHours}. Если в описании указаны другие часы, верны эти.`)
   if (info.upcomingBookings.length) {
-    const busy = info.upcomingBookings
+    const busy = info.upcomingBookings.slice(0, SHOWN_BOOKINGS)
       .map((b) => {
         const start = new Date(b.startsAt).toLocaleString('ru-KZ', { timeZone: 'Asia/Almaty', dateStyle: 'short', timeStyle: 'short' })
         const when = b.endsAt ? `${start}–${almatyHm(b.endsAt)}` : start
@@ -188,5 +236,7 @@ export function buildSalonBlock(info: SalonInfo): string {
       .join('; ')
     lines.push(`Уже занятые слоты на ближайшую неделю: ${busy}. У мастера не предлагай время, которое пересекается с его занятым слотом.`)
   }
+  const free = freeTimeLines(info)
+  if (free.length) lines.push(`Свободное время для начала записи (посчитано с учётом длительности и перерыва между клиентами):\n${free.join('\n')}\nТам, где время указано, другое время не свободно. Где сказано спросить, время называет сам клиент.`)
   return `Данные салона «${info.name}»:\n${lines.join('\n')}`
 }

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildBusinessContextLine, buildCatalogBlock, buildDeliveryBlock, buildShopLinksBlock, type AgentTone, type AgentGoal, type BusinessContext } from './promptContext'
 import { loadAgentCatalog, loadAgentDeliveryInfo, loadAgentShopLinks, storePinFor, NO_STORE } from './catalogContext'
+import { parseDescription } from './businessProfile'
 import { loadAgentSalonInfo, buildSalonBlock, type SalonInfo } from './salonContext'
 
 // Единый сборщик контекста промпта для ИИ-ответа агента: строка о бизнесе +
@@ -72,6 +73,11 @@ export async function buildAgentReplyContext(
     loadAgentShopLinks(supabase, agent.user_id, pin),
   ])
   const salonInfo = opts.withSalon && agent.salon_site_id ? await loadAgentSalonInfo(supabase, agent.salon_site_id) : null
+  // Часы салона важнее. В описании они бывают отдельной строкой сверху или прямо в рассказе о салоне.
+  if (salonInfo && !salonInfo.hoursText) {
+    const about = agent.business_description ?? ''
+    salonInfo.hoursText = parseDescription(about).hours || about.match(/(?<!\p{L})часы\s+работы\s*:\s*([^\n]+)/iu)?.[1].replace(/[.\s]+$/, '') || undefined
+  }
   const data: ReplyContextData = { catalog, deliveryInfo, shopLinks, salonInfo }
   return { ...data, businessContextLine: composeReplyContextLine(agent, opts.channel, data) }
 }

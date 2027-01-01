@@ -79,7 +79,7 @@ export function buildBusinessContextLine(ctx: BusinessContext): string {
   }
   const custom = ctx.customInstructions?.trim()
   if (custom) {
-    line += ` Дополнительные инструкции от владельца бизнеса (следуй им): ${custom}`
+    line += ` Дополнительные инструкции бизнеса (следуй им): ${custom}`
   }
   return line
 }
