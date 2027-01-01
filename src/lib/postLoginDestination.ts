@@ -1,5 +1,5 @@
 import { hasPendingUpgrade } from './pendingUpgrade'
-import { consumePostLoginRedirect, type PostLoginRedirectPath } from './postLoginRedirect'
+import { consumePostLoginRedirect, isPlannerPath, type PostLoginRedirectPath } from './postLoginRedirect'
 import { homeFor } from './products'
 
 // The one rule for where an authenticated user goes after /login -- shared by
@@ -35,11 +35,15 @@ export interface PostLoginIntents {
 // остаётся пустым).
 // 25.12.2026 (проход основателя): так же /salon. Владелец салона пришёл заводить
 // салон, а попадал в мастер реквизитов счетов и тур по дашборду.
+// 01.01.2027: /planner/<адрес салона> тоже мимо тура и с меткой: по ней планировщик один раз входит сам.
+// Метка в адресе, а не в sessionStorage: ссылка из письма и из WhatsApp открывается в новой вкладке.
+export const PLANNER_LOGIN_RETURN = '?from=login'
 const DIRECT_INTENTS: readonly string[] = ['/kaspi-shop', '/kaspi-shop/overview', '/salon']
 export function choosePostLoginDestination(intents: PostLoginIntents, enabledProducts: unknown, tourDone?: boolean): string {
   if (intents.hasPendingUpgrade) return '/upgrade'
   if (intents.postLoginRedirect === '/upgrade') return '/upgrade'
   if (intents.postLoginRedirect && DIRECT_INTENTS.includes(intents.postLoginRedirect)) return intents.postLoginRedirect
+  if (isPlannerPath(intents.postLoginRedirect)) return intents.postLoginRedirect + PLANNER_LOGIN_RETURN
   if (tourDone === false) return '/dashboard'
   if (intents.postLoginRedirect) return intents.postLoginRedirect
   return homeFor(enabledProducts)

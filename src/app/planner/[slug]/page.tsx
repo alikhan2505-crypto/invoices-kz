@@ -6,6 +6,7 @@ import type { AnalyticsSummary } from '@/lib/planner/analytics'
 import { serviceKey } from '@/lib/salonCrm/price'
 import { localizeDate } from '@/lib/date'
 import { supabase } from '@/lib/supabase'
+import { PLANNER_LOGIN_RETURN } from '@/lib/postLoginDestination'
 import {
   buildDayColumns, defaultBookingTime, mastersForService, plannerPhoneInput, manualBookingPhone, type SalonRoster,
   bookableServices, masterAfterServiceChange,
@@ -298,8 +299,9 @@ export default function PlannerPage() {
   const [checking, setChecking] = useState(true)
   const [authed, setAuthed] = useState<{ salonName: string } | null>(null)
   const [login, setLogin] = useState<LoginState | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  // Есть ли на этом устройстве вход в invoices.kz: тогда рядом с QR кнопка входа через кабинет.
+  // Ключ строки, а не текст: язык экрана применяется уже после первой попытки входа.
+  const [error, setError] = useState<keyof typeof STRINGS['ru'] | null>(null)
+  // Есть ли на этом устройстве вход в invoices.kz. Без него кнопка кабинета ведёт на /login.
   const [cabinetToken, setCabinetToken] = useState<string | null>(null)
 
   useEffect(() => {
@@ -310,19 +312,33 @@ export default function PlannerPage() {
     return () => { alive = false }
   }, [])
 
-  async function loginViaCabinet() {
-    if (!cabinetToken) return
-    setError(null)
+  // Код ответа, 0 без связи.
+  async function enterViaCabinet(token: string) {
     const res = await fetch('/api/planner/session/cabinet', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cabinetToken}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ slug }),
-    })
-    if (res.ok) {
-      void checkSession()
-      return
-    }
-    setError(res.status === 404 ? t(lang, 'notYourSalon') : t(lang, 'loginFailed'))
+    }).catch(() => null)
+    return res?.status ?? 0
+  }
+
+  async function loginViaCabinet() {
+    const loginUrl = `/login?next=${encodeURIComponent(`/planner/${slug}`)}`
+    setError(null)
+    const status = cabinetToken ? await enterViaCabinet(cabinetToken) : 401
+    if (status === 200) void checkSession()
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- полной загрузкой, как и возврат с /login
+    else if (status === 401) window.location.assign(loginUrl)
+    else setError(status === 404 ? 'notYourSalon' : 'loginFailed')
+  }
+
+  // Сразу после входа на /login (метка в адресе) открываем планировщик сами: ровно одна попытка,
+  // метка стирается до неё. null: метки или входа нет.
+  async function enterAfterLogin() {
+    if (window.location.search !== PLANNER_LOGIN_RETURN) return null
+    window.history.replaceState(null, '', window.location.pathname)
+    const token = await supabase.auth.getSession().then(({ data }) => data.session?.access_token, () => undefined)
+    return token ? enterViaCabinet(token) : null
   }
 
   async function startLogin() {
@@ -334,7 +350,7 @@ export default function PlannerPage() {
     })
     const data = await res.json()
     if (!res.ok) {
-      setError(data.error === 'not_found' ? t(lang, 'salonNotFound') : t(lang, 'loginFailed'))
+      setError(data.error === 'not_found' ? 'salonNotFound' : 'loginFailed')
       return
     }
     const qrDataUrl = await QRCode
@@ -358,7 +374,12 @@ export default function PlannerPage() {
 
   useEffect(() => {
     if (!slug) return
-    void checkSession()
+    void enterAfterLogin().then(async status => {
+      await checkSession()
+      if (status === null || status === 200) return
+      if (status === 401) setCabinetToken(null)
+      setError(status === 404 ? 'notYourSalon' : 'loginFailed')
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug])
 
@@ -397,28 +418,27 @@ export default function PlannerPage() {
 
   return (
     <main className="planner-shell plnr-page min-h-screen flex items-center justify-center p-6" data-planner-theme={theme}>
-      <div className="max-w-sm w-full text-center space-y-4">
-        <h1 className="text-lg font-semibold">{t(lang, 'loginTitle')}</h1>
-        <p className="text-sm plnr-text-2">{t(lang, 'loginBody')}</p>
-        {error && <div className="text-sm text-red-400">{error}</div>}
+      {/* На телефоне кнопка первая, QR ниже: свой же экран телефон не отсканирует. Шире 640 px порядок прежний. */}
+      <div className="max-w-sm w-full text-center flex flex-col gap-4">
+        <h1 className="text-lg font-semibold max-sm:-order-3">{t(lang, 'loginTitle')}</h1>
+        <p className="text-sm plnr-text-2 max-sm:pt-4">{t(lang, 'loginBody')}</p>
+        {error && <div role="alert" className="text-sm text-red-400 max-sm:-order-2">{t(lang, error)}</div>}
         {login?.qrDataUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- data: URL, next/image тут не помогает
           <img src={login.qrDataUrl} alt={t(lang, 'qrAlt')} className="mx-auto rounded-xl bg-white p-3" />
         ) : (
           <div className="text-sm plnr-text-3">{t(lang, 'qrPreparing')}</div>
         )}
-        {cabinetToken && (
-          <div className="space-y-2 pt-2">
-            <p className="text-xs plnr-text-3">{t(lang, 'cabinetLoginHint')}</p>
-            <button
-              type="button"
-              onClick={() => void loginViaCabinet()}
-              className="plnr-accent w-full min-h-11 rounded-lg px-4 py-2.5 text-sm font-medium"
-            >
-              {t(lang, 'cabinetLogin')}
-            </button>
-          </div>
-        )}
+        <div className="space-y-2 sm:pt-2 max-sm:-order-1">
+          {cabinetToken && <p className="text-xs plnr-text-3">{t(lang, 'cabinetLoginHint')}</p>}
+          <button
+            type="button"
+            onClick={() => void loginViaCabinet()}
+            className="plnr-accent w-full min-h-11 rounded-lg px-4 py-2.5 text-sm font-medium"
+          >
+            {t(lang, 'cabinetLogin')}
+          </button>
+        </div>
       </div>
     </main>
   )

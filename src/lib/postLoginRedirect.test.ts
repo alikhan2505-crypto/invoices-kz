@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  POST_LOGIN_REDIRECT_KEY, consumePostLoginRedirect, postLoginRedirectFromSearch, setPostLoginRedirect,
+  POST_LOGIN_REDIRECT_KEY, consumePostLoginRedirect, normalizePostLoginRedirect, postLoginRedirectFromSearch, setPostLoginRedirect,
 } from './postLoginRedirect'
 import { STORED_INTENT_TTL_MS } from './storedIntent'
 
@@ -27,6 +27,17 @@ describe('postLoginRedirectFromSearch', () => {
     expect(postLoginRedirectFromSearch('?next=//evil.com')).toBeNull()
     expect(postLoginRedirectFromSearch('?next=/admin')).toBeNull()
     expect(postLoginRedirectFromSearch('')).toBeNull()
+  })
+  it('планировщик салона: только /planner/<адрес салона>, ничего сверх (№ 58)', () => {
+    expect(postLoginRedirectFromSearch('?next=%2Fplanner%2Fsalon-krasavitsy-dinary')).toBe('/planner/salon-krasavitsy-dinary')
+    for (const next of [
+      '/planner', '/planner/', '/planner/a', '/planner/-salon', '/planner/salon-', '/planner/Salon', '/planner/' + 'a'.repeat(33),
+      '/planner/salon/', '/planner/salon/x', '/planner/../admin', '/planner/..%2Fadmin', '/planner/salon?x=1', '/planner/salon#x', '/planner/salon\n',
+      '//planner/salon', '//evil.kz/planner/salon', 'https://evil.kz/planner/salon', '/\\evil.kz', '/planner//evil.kz', '/planner/\\evil.kz', '/planner/evil.kz', ' /planner/salon', '/x/planner/salon',
+    ]) {
+      expect(postLoginRedirectFromSearch(`?next=${encodeURIComponent(next)}`), next).toBeNull()
+      expect(normalizePostLoginRedirect(next), next).toBeNull()
+    }
   })
 })
 

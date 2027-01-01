@@ -1,3 +1,4 @@
+import { SALON_SLUG_RE } from './salonSelfServe/slug'
 import { isFreshIntent, parseIntentJson } from './storedIntent'
 
 // Generalizes the pending-upgrade mechanism (see src/lib/pendingUpgrade.ts)
@@ -33,10 +34,19 @@ export const POST_LOGIN_REDIRECT_KEY = 'invoices.postLoginRedirect'
 // '/salon' (17.12.2026): самостоятельный салон; новый человек по ссылке /salon после входа возвращается туда же.
 export const ALLOWED_POST_LOGIN_REDIRECTS = ['/kaspi-api/docs', '/kaspi-api', '/upgrade', '/kaspi-shop', '/kaspi-shop/overview', '/ai-agent', '/ai-agent/overview', '/admin/site-generator', '/cfo/overview', '/profile/bin-watch', '/dashboard', '/create', '/crm/desk', '/salon'] as const
 
-export type PostLoginRedirectPath = typeof ALLOWED_POST_LOGIN_REDIRECTS[number]
+// Единственный адрес не из списка (01.01.2027): планировщик салона, /planner/<адрес салона>. Владелец
+// входит с экрана планировщика и возвращается в него же. Адрес сверяется целиком, хвостов не бывает.
+const PLANNER_PREFIX = '/planner/'
+export type PlannerPath = `/planner/${string}`
+
+export type PostLoginRedirectPath = typeof ALLOWED_POST_LOGIN_REDIRECTS[number] | PlannerPath
+
+export function isPlannerPath(value: unknown): value is PlannerPath {
+  return typeof value === 'string' && value.startsWith(PLANNER_PREFIX) && SALON_SLUG_RE.test(value.slice(PLANNER_PREFIX.length))
+}
 
 function isAllowedPath(value: unknown): value is PostLoginRedirectPath {
-  return typeof value === 'string' && (ALLOWED_POST_LOGIN_REDIRECTS as readonly string[]).includes(value)
+  return isPlannerPath(value) || (typeof value === 'string' && (ALLOWED_POST_LOGIN_REDIRECTS as readonly string[]).includes(value))
 }
 
 export function setPostLoginRedirect(path: PostLoginRedirectPath, now: number = Date.now()) {
