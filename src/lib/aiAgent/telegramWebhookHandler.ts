@@ -24,6 +24,7 @@ import { sendTelegramBotMessage, sendTelegramBotPhoto, TELEGRAM_CAPTION_MAX, sen
 import { DIALOG_HISTORY_COLUMNS, resolveDialogHistory, type DialogHistory } from './dialogHistory'
 import { UNSUPPORTED_MEDIA_REPLY_TEXT } from '@/lib/aiAgent/mediaLimits'
 import { parseFlowDefinition, isTerminalStep, firstStep, findFlowTriggerMatch, resolveFlowButtonClick, type FlowStep } from './flow'
+import { INVOICE_SOON } from './bookingTexts'
 import { insertFlowStepRow } from './flowEngine'
 import { agentCanReply, agentReplyState, storesInboundOnly } from './planGate'
 import { handleInboundWithoutReply } from './lapsedInbound'
@@ -489,7 +490,7 @@ async function maybeExecuteInvoiceStep(
       autoSend: auto,
     })
     if (!created.sent) {
-      await say('Счёт готовится — как только владелец подтвердит, ссылка на оплату придёт сюда.')
+      await say(INVOICE_SOON)
     }
   } catch (err: any) {
     console.error('ai-agent telegram webhook: invoice step failed:', err?.message || err)

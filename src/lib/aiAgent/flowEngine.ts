@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseFlowDefinition, firstStep, isTerminalStep, resolveFlowButtonClick, type FlowStep } from './flow'
+import { INVOICE_SOON } from './bookingTexts'
 import { sendIntoConversation } from './channelSend'
 import { createDraft } from './invoiceSend'
 import { validateDraftInput, canAutoSend } from './invoiceDrafts'
@@ -85,7 +86,7 @@ export async function maybeExecuteInvoiceStep(
       autoSend: auto,
     })
     if (!created.sent) {
-      await sendIntoConversation(supabase, conversation, 'Счёт готовится — как только владелец подтвердит, ссылка на оплату придёт сюда.')
+      await sendIntoConversation(supabase, conversation, INVOICE_SOON)
     }
   } catch (err: any) {
     console.error('ai-agent flow engine: invoice step failed:', err?.message || err)

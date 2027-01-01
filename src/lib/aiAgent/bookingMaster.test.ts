@@ -105,7 +105,7 @@ describe('заявка агента: услугу делает один маст
     toMaster(await book('Запишите к Татьяне на маникюр 15 января в 15:00', { master_name }), 'Татьяна')
     expect(drafts()[0].notes).toContain('Запишите к Татьяне')
     expect(await confirmBookingDraft(db, drafts()[0].id)).toMatchObject({ ok: true })
-    expect(h.sent[0]).toContain('(Татьяна)')
+    expect(h.sent[0]).toContain('Ваш мастер Татьяна будет вас ждать.')
   })
   it('модель передала мастером имя самой клиентки: это не выбор', async () => {
     toStaff(await book(ASK, { master_name: 'Алия' }))
@@ -152,7 +152,11 @@ describe('заявка агента: услугу делают нескольк�
     const from = db.from
     db.from = (t: string) => {
       const q = from(t)
-      if (t === 'salon_bookings') q.neq = () => ({ gte: () => ({ lt: async () => ({ data: null, error: { message: 'db down' } }) }) })
+      if (t === 'salon_bookings') {
+        const down: any = { then: (ok: any) => Promise.resolve({ data: null, error: { message: 'db down' } }).then(ok) }
+        for (const m of ['gte', 'lt', 'lte', 'order', 'limit']) down[m] = () => down
+        q.neq = () => down
+      }
       return q
     }
     toStaff(await book(ASK))
@@ -623,7 +627,7 @@ describe('подтверждение заявки', () => {
     expect(bookings()[0]).toMatchObject({ master_name: 'Валера', service_name: 'Женская стрижка', duration_minutes: 60, source: 'ai_draft' })
     expect(drafts()[0]).toMatchObject({ master_name: 'Валера', status: 'confirmed', booking_id: bookings()[0].id })
     expect(h.sent).toHaveLength(1)
-    expect(h.sent[0]).toContain('Женская стрижка (Валера)')
+    expect(h.sent[0]).toContain('Ваш мастер Валера будет вас ждать.')
   })
   it.each([null, 'только не к Татьяне'])('старая заявка на услугу одного мастера (заметка %s): и его выбирает сотрудник', async (notes) => {
     seed({ service_name: 'Маникюр', notes })
@@ -719,7 +723,7 @@ describe('подтверждение заявки', () => {
     expect(await confirmBookingDraft(db, 'd1', { masterName: 'Валера' })).toMatchObject({ ok: true, bookingId: 'b1' })
     expect(bookings()).toHaveLength(1)
     expect(drafts()[0].master_name).toBe('Татьяна')
-    expect(h.sent[0]).toContain('(Татьяна)')
+    expect(h.sent[0]).toContain('Ваш мастер Татьяна будет вас ждать.')
   })
   it('запись уже создана без мастера до этой правки: повтор мастера не требует', async () => {
     db.tables.salon_bookings = [booked(null, '15:00', { id: 'b1', source: 'ai_draft' })]
@@ -734,7 +738,7 @@ describe('подтверждение заявки', () => {
     expect(bookings()).toHaveLength(1)
     expect(bookings()[0].master_name).toBe(master)
     expect(drafts()[0]).toMatchObject({ booking_id: 'b1', master_name: master, status: 'confirmed' })
-    expect(h.sent[0]).toContain(`(${master})`)
+    expect(h.sent[0]).toContain(`Ваш мастер ${master} будет вас ждать.`)
   })
   it('на запись ссылается другая заявка: чужую не привязываем, мастер тот, кого подтвердил сотрудник', async () => {
     setSalon(TWO)
@@ -744,7 +748,7 @@ describe('подтверждение заявки', () => {
     expect(await confirmBookingDraft(db, 'd2')).toMatchObject({ ok: true })
     expect(bookings().map((b: any) => b.master_name)).toEqual(['Татьяна', 'Динара'])
     expect(drafts()[1].master_name).toBe('Динара')
-    expect(h.sent[1]).toContain('(Динара)')
+    expect(h.sent[1]).toContain('Ваш мастер Динара будет вас ждать.')
   })
   it.each([['отменена', { status: 'cancelled' }], ['дочки', { client_name: 'Дана' }], ['ручная', { source: 'manual' }], ['другого диалога', { conversation_id: 'c2' }]])('похожая запись, но %s: создаётся своя', async (_n, extra) => {
     setSalon(TWO)
@@ -765,7 +769,7 @@ describe('подтверждение заявки', () => {
     expect(await confirmBookingDraft(db, 'd1')).toMatchObject({ ok: true })
     expect(bookings()).toHaveLength(1)
     expect(bookings()[0].master_name).toBe('Динара')
-    expect(h.sent[0]).toContain('(Динара)')
+    expect(h.sent[0]).toContain('Ваш мастер Динара будет вас ждать.')
   })
   it('пока сотрудник подтверждал со своим выбором, клиент сменил мастера: draft_changed, заявка не изменена', async () => {
     setSalon(TWO)

@@ -86,6 +86,7 @@ export async function updateSalon(db: SupabaseClient, userId: string, salon: Sal
     masters: salon.masters,
     masterCategories: salon.masterCategories,
     workingHours: salon.workingHours,
+    ...(salon.breakMinutes === undefined ? {} : { breakMinutes: salon.breakMinutes }),
   }
   const { data, error } = await db
     .from('salon_sites')

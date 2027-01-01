@@ -314,7 +314,7 @@ export async function runBookingDialog(o: {
   const hasRow = created.length > 0 || (failed.length === 0 && !turn.open && activeRows(facts).length > 0)
   // Одна строка, и ответ о ней уже говорит: повторять то же словами кода незачем.
   const told = (kept: string) => created.length < 2 && failed.length === 0 && tellsTruth(kept, context(kept)) && tellsLeft(kept) && !(asksState(turn, facts, isNew) && hidesState(kept, facts))
-  const busy = failed.some(f => f.outcome.reason === 'busy' || f.outcome.reason === 'past')
+  const busy = failed.some(f => f.outcome.reason === 'busy' || f.outcome.reason === 'closed' || f.outcome.reason === 'past')
   reply = settle({
     reply, claims, vague: isVague(reply), honest, lang, words, turn, change, failed: failed.length > 0, context: o.context,
     said: change ? said : said.slice(-1), enough: kept => (change ? admitsNoChange(kept) : hasRow ? told(kept) : asksForDetails(kept) || (busy && refusesWithOffer(kept))),

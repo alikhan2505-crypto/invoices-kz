@@ -75,7 +75,7 @@ describe('buildSalonBlock busy slots', () => {
 describe('buildSalonBlock service prices', () => {
   const block = async (services: unknown) => {
     const site = { select: () => site, eq: () => site, maybeSingle: async () => ({ data: { salon: { name: 'Тест', services, masters: [] } } }) }
-    const bookings = { select: () => bookings, eq: () => bookings, gte: () => bookings, lte: () => bookings, order: () => bookings, limit: async () => ({ data: [] }) }
+    const bookings = { select: () => bookings, eq: () => bookings, neq: () => bookings, gte: () => bookings, lte: () => bookings, order: () => bookings, limit: async () => ({ data: [] }) }
     const db = { from: (t: string) => (t === 'salon_sites' ? site : bookings) }
     const info = await loadAgentSalonInfo(db as unknown as SupabaseClient, 's1')
     return buildSalonBlock(info!)
@@ -90,7 +90,7 @@ describe('buildSalonBlock service prices', () => {
       { name: 'Макияж', price: '0', duration: '' },
     ])
     expect(text).toContain('Услуги: Маникюр, Стрижка, Укладка, Брови, Макияж.')
-    expect(text).toContain('Цены и длительность услуг: Маникюр: 6000 ₸, 60 мин; Стрижка: от 5 000 ₸, 90 мин; Укладка: 7000 ₸; Брови: 30 мин.')
+    expect(text).toContain('Цены и длительность услуг: Маникюр: 6 000 ₸, 1 час; Стрижка: от 5 000 ₸, 90 мин; Укладка: 7 000 ₸; Брови: 30 минут.')
     expect(text).toContain('не выдумывай')
     // Старые цены в описании и правило каталога Kaspi «ТОЛЬКО эти цены» не должны перебивать.
     expect(text).toContain('Если в описании указаны другие цены или длительность услуг, верны эти.')

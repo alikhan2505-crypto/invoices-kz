@@ -1,4 +1,5 @@
 import { almatyHm } from '@/lib/planner/bookingConflict'
+import { askContacts, dayEn, dayRu, requestSent, weekdayOf } from './bookingTexts'
 import { quotable, type DialogExchange, type SaidLine, type UnansweredEntry } from './dialogHistory'
 import { activeRows, ADMITS, ADVISES, asksForDetails, type BookingFact, type BookingFacts } from './bookingClaims'
 import { clientTexts, mentionsService, type BookingField, type DialogLine, type DialogWords } from './bookingGrounding'
@@ -14,7 +15,9 @@ import type { BookingToolInput } from './bookingDrafts'
 export type BookingToolOutcome =
   | { created: true; outcome: 'created'; draftId: string | null; fact: BookingFact; message: string }
   | {
-    created: false; outcome: 'not_created'; missing?: BookingField[]; error?: string; reason?: 'busy' | 'past' | 'invalid' | 'internal'; message: string
+    created: false; outcome: 'not_created'; missing?: BookingField[]; error?: string; reason?: 'busy' | 'closed' | 'past' | 'invalid' | 'internal'; message: string
+    // Ближайшее свободное время этого дня, посчитано кодом.
+    free?: string[]
     // День и время, как их понял агент: клиенту осталось подтвердить.
     confirm?: string
   }
@@ -25,11 +28,6 @@ export interface BookingTool {
 }
 
 const WEEKDAY = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота']
-const MONTH = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
-const MONTH_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const local = (startsAt: string) => new Date(new Date(startsAt).getTime() + 5 * 3_600_000)
-const dayEn = (startsAt: string) => `${MONTH_EN[local(startsAt).getUTCMonth()]} ${local(startsAt).getUTCDate()}`
-const dayRu = (startsAt: string) => `${local(startsAt).getUTCDate()} ${MONTH[local(startsAt).getUTCMonth()]}`
 
 // ── что видит модель ──
 
@@ -38,14 +36,14 @@ const FIELD_RU: Record<BookingField, string> = {
 }
 
 const STATE_RU: Record<BookingFact['state'], string> = {
-  pending: 'заявка создана и ждёт подтверждения владельца, запись ещё НЕ подтверждена',
-  confirmed: 'запись подтверждена владельцем',
-  rejected: 'заявка отклонена владельцем, записи нет',
-  cancelled: 'запись отменена владельцем, записи нет',
+  pending: 'заявка отправлена в салон и ждёт подтверждения, запись ещё НЕ подтверждена. Клиент об этом уже знает: сам не повторяй, имя и телефон для неё не спрашивай',
+  confirmed: 'запись подтверждена салоном',
+  rejected: 'заявка отклонена салоном, записи нет',
+  cancelled: 'запись отменена салоном, записи нет',
 }
 
 const describeRow = (r: BookingFact) =>
-  `${quotable(r.service)}, ${dayRu(r.startsAt)} (${WEEKDAY[local(r.startsAt).getUTCDay()]}), ${almatyHm(r.startsAt)}${r.master ? `, мастер ${quotable(r.master)}` : ''}${r.customerName ? `, на имя ${quotable(r.customerName)}` : ''}${new Date(r.startsAt).getTime() < Date.now() ? ' (это время уже прошло)' : ''}`
+  `${quotable(r.service)}, ${dayRu(r.startsAt)} (${WEEKDAY[weekdayOf(r.startsAt)]}), ${almatyHm(r.startsAt)}${r.master ? `, мастер ${quotable(r.master)}` : ''}${r.customerName ? `, на имя ${quotable(r.customerName)}` : ''}${new Date(r.startsAt).getTime() < Date.now() ? ' (это время уже прошло)' : ''}`
 
 // canBook: false там, где инструмента нет («Другой вариант», салон не загрузился).
 export function bookingFactsBlock(facts: BookingFacts, canBook = true): string {
@@ -54,31 +52,67 @@ export function bookingFactsBlock(facts: BookingFacts, canBook = true): string {
   if (facts.rows.length === 0) {
     return `${head} Заявок и записей из этого чата нет. Если выше клиенту уже сказали, что заявка создана или передана, это была ошибка: извинись${canBook ? ' и оформи её сейчас через инструмент' : ''}. Если клиент записывался другим способом, здесь этого не видно, посоветуй уточнить в салоне.`
   }
-  return `${head} Заявки и записи из этого чата:\n${facts.rows.map(r => `- ${describeRow(r)}: ${r.moved ? 'владелец изменил время, ' : ''}${STATE_RU[r.state]}.`).join('\n')}\nДругих нет.${canBook ? ' Для ещё одной записи нужен новый вызов инструмента.' : ''}`
+  return `${head} Заявки и записи из этого чата:\n${facts.rows.map(r => `- ${describeRow(r)}: ${r.moved ? 'салон изменил время, ' : ''}${STATE_RU[r.state]}.`).join('\n')}\nДругих нет.${canBook ? ' Для ещё одной записи нужен новый вызов инструмента.' : ''}`
 }
 
-export const BOOKING_TOOL_LINE = `\n\nЕсли клиент назвал конкретную услугу и удобные дату и время, вызови инструмент create_booking_draft сразу с тем, что уже известно: не выспрашивай имя и телефон по одному перед вызовом, инструмент сам вернёт, чего не хватает. Передавай только то, что клиент сам написал или с чем согласился; чего он не называл, не заполняй. Когда недостающее пришло следующим сообщением, вызови инструмент ещё раз со всеми данными. Заявка появляется ТОЛЬКО от вызова инструмента с результатом created: true, твои слова её не создают и владелец их не увидит. created: true: скажи, что заявка передана владельцу и он её подтвердит, но не пиши, что клиент уже «записан» или запись подтверждена. created: false: заявки НЕТ, не говори, что она создана, оформлена, принята или передана и что владелец её подтвердит или свяжется; по полю missing спроси недостающее, по полю error объясни причину и предложи другой вариант. Перенести или отменить запись ты не можешь, инструмента для этого нет: не говори, что перенёс, отменил или передашь такую просьбу, а честно скажи об этом и посоветуй связаться с салоном напрямую (назови телефон салона, если он есть в описании выше), но не обещай, что салон перенесёт на это время: свободно ли оно, скажет сам салон. Если в одном сообщении просят несколько записей (разные люди или услуги), вызови инструмент для каждой. Имя из начала этого задания принадлежит тебе, а не владельцу салона: владельца по имени не называй.`
+export const BOOKING_TOOL_LINE = `
+
+ЗАПИСЬ В САЛОН.
+Когда клиент назвал услугу и день со временем, сразу вызови инструмент create_booking_draft с тем, что уже известно, ещё до ответа: он проверит, свободно ли время, и скажет, чего не хватает. Назвал услугу и день без времени («есть место завтра?»): тоже вызови, он вернёт свободное время этого дня. Передавай только то, что клиент сам написал или с чем согласился; чего он не называл, не заполняй. Когда недостающее пришло, вызови инструмент ещё раз со всеми данными. Если в одном сообщении просят несколько записей (разные люди или услуги), вызови инструмент для каждой.
+День бери из разговора: «до этой записи», «пораньше», «а после?» значит тот же день, о котором шла речь, раньше или позже занятого времени. Другой день не предлагай, пока на этом есть свободное время.
+Свободное время считает система с учётом длительности услуги и перерыва. Называй свободным только то, что дал инструмент или список «Свободное время» выше; сам время не придумывай. Предлагай два варианта, самые близкие к просьбе клиента, и не говори, что время занято, если в списке оно свободно. Место до подтверждения не закреплено, не обещай этого.
+Имя и телефон проси одним сообщением и только то, чего не хватает, даже если выше сказано спрашивать по одному.
+created: true: заявка отправлена в салон. Скажи это один раз и коротко, по образцу из ответа инструмента; не пиши «вы записаны», «ждём вас», «до встречи», мастера сам не называй. created: false: заявки НЕТ, не говори, что она создана, принята или отправлена и что салон её подтвердит; сделай то, что написано в message. Заявка появляется только от вызова инструмента, твои слова её не создают.
+Перенести или отменить запись ты не можешь, инструмента для этого нет: не говори, что перенёс, отменил или передашь такую просьбу, а честно скажи об этом и посоветуй связаться с салоном напрямую (назови телефон салона, если он есть в описании выше), но не обещай, что салон перенесёт на это время: свободно ли оно, скажет сам салон.
+ТОН. Пиши как приветливый администратор: простыми короткими фразами, в конце один вопрос. Отвечай ровно на то, о чём спросили. Отказывая, не начинай с «Отлично» или «Конечно»: «К сожалению, в 18:00 уже занято». Не пиши канцеляритом («есть занятость», «заявка передана», «осуществить», «для подтверждения») и не повторяй одно и то же дважды. Кто будет решать заявку, называй только словом «салон». Мастера упоминай, если клиент спросил о нём или просил именно его. Имя из начала этого задания твоё: это ты, а не кто-то другой в салоне.`
 
 export const NO_BOOKING_HERE_LINE = '\n\nЗаписать клиента отсюда ты не можешь: не говори, что записал его, создал или передал заявку.'
 
-export const createdMessage = (fact: BookingFact) =>
-  `Заявка СОЗДАНА и передана владельцу на подтверждение: ${describeRow(fact)}. Запись ещё не подтверждена.`
+const quote = (sample: string) => `«${sample}»`
 
-export function missingMessage(missing: BookingField[], services: string[], confirm?: string): string {
+/** Заявка создана. repeat: такая уже ждала, инструмент вызван снова («87…» следом за именем). */
+export function createdMessage(fact: BookingFact, o: { channel?: string | null; price?: string; repeat?: boolean } = {}): string {
+  const head = `Заявка ${o.repeat ? 'уже отправлена в салон, её данные обновлены' : 'СОЗДАНА и отправлена в салон'}: ${describeRow(fact)}. Запись ещё не подтверждена.`
+  if (o.repeat) return `${head} Клиент о ней уже знает: заново её не пересказывай, контакты не спрашивай. Поблагодари одной фразой и ответь на его новое сообщение.`
+  return `${head} Ответь клиенту коротко, по образцу: ${quote(requestSent({ name: fact.customerName ?? '', service: fact.service, startsAt: fact.startsAt, price: o.price, channel: o.channel }))} Имя и телефон больше не спрашивай.`
+}
+
+// Что показала проверка времени: free это «сегодня в 18:00», если время свободно, day: свободное время дня.
+export interface SlotNote { free?: string; day?: { when: string; text: string | null }; service?: string; price?: string; time?: string; person?: boolean }
+
+const NEED: Partial<Record<BookingField, string>> = { customer_name: 'имя', customer_phone: 'номер телефона' }
+
+export function missingMessage(missing: BookingField[], services: string[], confirm?: string, slot: SlotNote = {}): string {
   const hints: string[] = []
   if (confirm) {
     const rest = missing.length ? ` Ещё не хватает: ${missing.map(f => FIELD_RU[f]).join(', ')}.` : ''
-    return `Заявка НЕ создана. День или время клиент написал так, что проверить их нельзя: переспроси с готовым вариантом («${dayRu(confirm)} в ${almatyHm(confirm)}, верно?») и дождись согласия.${rest} Не говори, что заявка создана или передана.`
+    return `Заявка НЕ создана. День или время клиент написал так, что проверить их нельзя: переспроси с готовым вариантом («${dayRu(confirm)} в ${almatyHm(confirm)}, верно?») и дождись согласия.${rest} Не говори, что заявка создана или отправлена.`
+  }
+  const contacts = missing.filter(f => NEED[f])
+  const other = missing.filter(f => !NEED[f])
+  if (slot.free) hints.push(` Время проверено: ${slot.free} сейчас свободно. Скажи это клиенту, но не обещай, что место за ним закреплено.`)
+  if (slot.day) {
+    hints.push(slot.day.text === null
+      ? ` Свободное время на ${slot.day.when} неизвестно: часы работы салона не указаны. Сам время не предлагай, спроси, какое время удобно.`
+      : ` Свободное время, ${slot.day.when} (начало записи): ${slot.day.text}. Предложи клиенту два самых подходящих варианта отсюда и спроси, какой удобнее.`)
   }
   if (missing.includes('service_name') && services.length) hints.push(` Назови услугу точно как в списке (${services.join(', ')}).`)
-  if (missing.includes('requested_date') || missing.includes('requested_time')) hints.push(' Предлагая день и время, назови их цифрами (например, 30 декабря в 15:00) и дождись согласия.')
-  return `Заявка НЕ создана. Клиент ещё не назвал: ${missing.map(f => FIELD_RU[f]).join(', ')}. Спроси это.${hints.join('')} Не говори, что заявка создана или передана.`
+  if (other.length > 0 && !slot.day && (missing.includes('requested_date') || missing.includes('requested_time'))) hints.push(' Предлагая день и время, назови их цифрами (например, 30 декабря в 15:00) и дождись согласия.')
+  // Услугу и время ещё не выбрали: контакты рано. Иначе остались только они.
+  if (other.length > 0 && contacts.length > 0) hints.push(' Имя и телефон спросишь потом, одним сообщением.')
+  if (other.length === 0 && contacts.length > 0) {
+    const fields = list(contacts.map(f => NEED[f]!), 'и')
+    const need = slot.person ? fields : contacts.includes('customer_name') ? `ваше ${fields}` : `ваш ${fields}`
+    hints.push(` Спроси ${contacts.length > 1 ? 'имя и телефон одним сообщением' : 'только это'}, по образцу: ${quote(askContacts({ free: slot.free ?? null, service: slot.service, price: slot.price, time: slot.time, need }))}${slot.price ? ' Цену и длительность не повторяй, если клиент их уже знает.' : ''}`)
+    if (!contacts.includes('customer_phone')) hints.push(' Телефон клиента уже есть, его не спрашивай.')
+  }
+  return `Заявка НЕ создана. Клиент ещё не назвал: ${(other.length > 0 ? other : missing).map(f => FIELD_RU[f]).join(', ')}.${hints.join('')} Не говори, что заявка создана или отправлена.`
 }
 
 /** Клиент просит другое время для своей же записи: инструмент не исполняется. */
-export const MOVE_MESSAGE = 'Заявка НЕ создана. У этого клиента уже есть запись, а перенести её ты не можешь: вторая заявка вместо первой только запутает владельца. Скажи это и посоветуй связаться с салоном напрямую, назови телефон салона, если знаешь.'
+export const MOVE_MESSAGE = 'Заявка НЕ создана. У этого клиента уже есть запись, а перенести её ты не можешь: вторая заявка вместо первой только запутает салон. Скажи это и посоветуй связаться с салоном напрямую, назови телефон салона, если знаешь.'
 
-export const failedMessage = (error: string) => `Заявка НЕ создана. ${error} Не говори, что она создана или передана.`
+export const failedMessage = (error: string) => `Заявка НЕ создана. ${error} Не говори, что она создана или отправлена.`
 
 // Вызов инструмента, после которого заявки нет, и что в нём передавала модель.
 export interface FailedCall { input: BookingToolInput; outcome: Extract<BookingToolOutcome, { created: false }> }
@@ -92,8 +126,8 @@ export function correctionPrompt(facts: BookingFacts, falseTexts: string[], fail
     facts.loaded && !rows && failures.length === 0 ? 'В этом чате нет ни заявки, ни записи этого клиента. Проверен только этот чат: он мог записаться по телефону или на сайте. Говори «в этом чате записи не вижу», а не «записи нет». Если в ответе был совет связаться с салоном и его телефон, сохрани их.' : '',
   ].filter(Boolean).join('\n')
   const wrong = falseTexts.length ? `в нём неправда: ${falseTexts.map(t => `«${quotable(t)}»`).join('; ')}`
-    : turn.change ? 'из него не видно, что ты не можешь перенести или отменить запись.' : turn.left ? 'из него не видно, что вторая запись ещё не оформлена.' : turn.own ? 'из него не видно, есть ли запись и подтвердил ли её владелец.' : 'из него не видно, что заявка ещё не оформлена.'
-  return `Проверка перед отправкой: ответ клиенту НЕ ушёл, ${wrong}\n${state}${turn.change ? '\nПеренести или отменить запись ты не можешь и передать такую просьбу тоже: посоветуй связаться с салоном напрямую.' : ''}\nПерепиши ответ целиком на языке клиента и в том же формате (URGENT, REPLY и остальное). Оставь полезное, убери неправду, ничего не обещай за владельца, если заявки нет, и спроси недостающее. Об этой проверке не упоминай.`
+    : turn.change ? 'из него не видно, что ты не можешь перенести или отменить запись.' : turn.left ? 'из него не видно, что вторая запись ещё не оформлена.' : turn.own ? 'из него не видно, есть ли запись и подтвердил ли её салон.' : 'из него не видно, что заявка ещё не оформлена.'
+  return `Проверка перед отправкой: ответ клиенту НЕ ушёл, ${wrong}\n${state}${turn.change ? '\nПеренести или отменить запись ты не можешь и передать такую просьбу тоже: посоветуй связаться с салоном напрямую.' : ''}\nПерепиши ответ целиком на языке клиента и в том же формате (URGENT, REPLY и остальное). Оставь полезное, убери неправду, ничего не обещай за салон, если заявки нет, и спроси недостающее. Об этой проверке не упоминай.`
 }
 
 // ── разговор ──
@@ -161,9 +195,13 @@ function failureText(lang: FallbackLang, f: FailedCall, known: Known): string {
   if (missing.length) {
     return notReady(lang, missing, known.facts.services.find(s => s === f.input.service_name) ?? known.open?.services[0], activeRows(known.facts).length > 0)
   }
+  const { free = [] } = f.outcome
+  const other = free.length > 0 ? (ru ? `Ближайшее свободное время: ${free.join(' или ')}. Какое удобнее?` : `The nearest free time is ${free.join(' or ')}. Which one suits you?`)
+    : ru ? 'Какое другое время вам подойдёт?' : 'What other time works for you?'
   // Отказ модель уже сказала сама.
-  if (reason === 'busy' && known.refused) return ru ? 'Какое другое время вам подойдёт?' : 'What other time works for you?'
-  if (reason === 'busy') return ru ? 'К сожалению, это время занято. Какое другое время вам подойдёт?' : 'Unfortunately, this time is taken. What other time works for you?'
+  if (reason === 'busy' && known.refused) return other
+  if (reason === 'busy') return `${ru ? 'К сожалению, это время уже занято.' : 'Unfortunately, this time is taken.'} ${other}`
+  if (reason === 'closed') return `${ru ? 'К сожалению, в это время салон не работает.' : 'Unfortunately, the salon is closed at that time.'} ${other}`
   if (reason === 'past') return ru ? 'Это время уже прошло. На какой день и время вам удобно?' : 'That time has already passed. What day and time work for you?'
   return ru ? 'Оформить заявку сейчас не получилось. Напишите, пожалуйста, ещё раз через пару минут.' : "I couldn't submit your request just now. Please write again in a couple of minutes."
 }
@@ -172,8 +210,8 @@ function rowText(lang: FallbackLang, r: BookingFact): string {
   const ru = lang === 'ru'
   const when = ru ? `${dayRu(r.startsAt)} в ${almatyHm(r.startsAt)}` : `${dayEn(r.startsAt)} at ${almatyHm(r.startsAt)}`
   if (r.state === 'confirmed') return ru ? `Запись подтверждена: ${r.service}, ${when}.` : `Your booking is confirmed: ${r.service}, ${when}.`
-  return ru ? `Ваша заявка передана владельцу: ${r.service}, ${when}. Запись станет действительной, когда он её подтвердит.`
-    : `Your request has been sent to the owner: ${r.service}, ${when}. The booking is valid once the owner confirms it.`
+  return ru ? `Ваша заявка отправлена в салон: ${r.service}, ${when}. Это ещё не запись: салон подтвердит время.`
+    : `Your request has been sent to the salon: ${r.service}, ${when}. It is not a booking yet: the salon will confirm the time.`
 }
 
 const clock = (t: TimeMention) => `${String(t.hours.find(h => h >= 9 && h <= 21) ?? t.hours[0]).padStart(2, '0')}:${String(Math.max(0, t.minute ?? 0)).padStart(2, '0')}`
@@ -257,8 +295,8 @@ const NEGATIVE = foldRe(/(?<!\p{L})(?:нет|не|жоқ|емес|no|not|\p{L}+n
 const ROW_WORD = foldRe(/запис|заявк|брон|жазыл|жазба|өтін|book|appointment|request|reserv|schedul/u)
 /** «Я записана?», а строки нет: ответ прямо это говорит. */
 export const deniesRow = (reply: string) => splitSentences(plain(reply)).some(s => NEGATIVE.test(s.text) && ROW_WORD.test(s.text))
-const PENDING = foldRe(/(?<!\p{L})(?:(?:жд(?:ет|ем|у|ать)|ожида\p{L}*|дожд\p{L}*)\s+(?:\p{L}+\s+)?(?:подтвержд|решени|ответ|владел)\p{L}*|(?:подтвержд|ответ)\p{L}*\s+(?:\p{L}+\s+){0,4}нет|(?:заяв|запис)\p{L}*.*(?:ждет|ожидает)|подтвердит|подтвердят|не\s+подтвер\p{L}*|(?:передан|передал|отправлен|отправил)\p{L}*|на\s+(?:подтверждени|рассмотрени)\p{L}|рассм\p{L}*|pending|await\p{L}*|waiting|sent|not\s+(?:yet\s+)?(?:been\s+)?confirmed|(?:has|is)n't\s+(?:been\s+)?confirmed|(?:will|to)\s+confirm|confirms|күт\p{L}*|раста(?:йды|луын|уын|май|лған\s+жоқ|са)\p{L}*|жібер\p{L}*|жеткіз\p{L}*|қарал\p{L}*)(?!\p{L})/u)
-/** То же, а заявка ждёт владельца: «Да!» клиент поймёт как подтверждение. */
+const PENDING = foldRe(/(?<!\p{L})(?:(?:жд(?:ет|ем|у|ать)|ожида\p{L}*|дожд\p{L}*)\s+(?:\p{L}+\s+)?(?:подтвержд|решени|ответ|владел|салон)\p{L}*|(?:подтвержд|ответ)\p{L}*\s+(?:\p{L}+\s+){0,4}нет|(?:заяв|запис)\p{L}*.*(?:ждет|ожидает)|подтвердит|подтвердят|не\s+подтвер\p{L}*|(?:передан|передал|отправлен|отправил)\p{L}*|на\s+(?:подтверждени|рассмотрени)\p{L}|рассм\p{L}*|pending|await\p{L}*|waiting|sent|not\s+(?:yet\s+)?(?:been\s+)?confirmed|(?:has|is)n't\s+(?:been\s+)?confirmed|(?:will|to)\s+confirm|confirms|күт\p{L}*|раста(?:йды|луын|уын|май|лған\s+жоқ|са)\p{L}*|жібер\p{L}*|жеткіз\p{L}*|қарал\p{L}*)(?!\p{L})/u)
+/** То же, а заявка ждёт салон: «Да!» клиент поймёт как подтверждение. */
 export const tellsPending = (reply: string) => PENDING.test(plain(reply))
 const REFUSAL = foldRe(/сожалени|занят|прошло|свободн|өкінішке|бос\s+емес|unfortunately|taken|busy|passed/u)
 export const saysRefusal = (text: string) => REFUSAL.test(plain(text))

@@ -27,6 +27,8 @@ export type SalonData = {
   masters?: string[]
   masterCategories?: SalonMasterCategory[]
   workingHours?: string
+  // Перерыв между клиентами мастера, минут (0–120). Нет: 15 (aiAgent/freeSlots.ts).
+  breakMinutes?: number
   styleNotes?: string
   // Настоящие цитаты клиентов, вставленные владельцем вручную (например,
   // скопированные с 2ГИС/Google-карт) -- единственный способ дать модели

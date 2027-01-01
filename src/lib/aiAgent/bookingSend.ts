@@ -2,16 +2,21 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendIntoConversation } from './channelSend'
 import { validateBookingInput, normalizeBookingToolInput, resolveAgainstList, type BookingToolInput } from './bookingDrafts'
 import { clientTexts, groundBookingInput, lastSaidPhone, mastersIn, saidName, type BookingField, type DialogWords } from './bookingGrounding'
-import { createdMessage, failedMessage, missingMessage, type BookingTool, type BookingToolOutcome } from './bookingReply'
+import { createdMessage, failedMessage, missingMessage, type BookingTool, type BookingToolOutcome, type SlotNote } from './bookingReply'
+import { busySample, confirmedText, dayWord, isConfirmation, whenWord } from './bookingTexts'
+import { almatyDay, plain } from './bookingTime'
 import type { BookingFact, BookingFacts } from './bookingClaims'
 import { createNotification } from '@/lib/notifications'
 import { notifyOwnerTelegram } from '@/lib/notificationPrefsServer'
 import { escapeHtml } from '@/lib/htmlEscape'
 import { DEFAULT_BOOKING_MINUTES, masterBusyMessage, minutesForService, type MasterConflict, type ServiceMinutes } from '@/lib/planner/bookingConflict'
-import { loadMasterConflict, loadMasterConflicts } from '@/lib/planner/bookingConflictDb'
+import { loadMasterConflict } from '@/lib/planner/bookingConflictDb'
 import type { SalonRoster } from '@/lib/planner/bookingForm'
-import { approvalMaster, busyError, chooseMaster, clientWords, doersOf, keepOffer, withWords, wordsOf, type ApprovalMaster } from './bookingMaster'
-import { loadAgentSalonInfo } from './salonContext'
+import { approvalMaster, busyReason, chooseMaster, clientWords, doersOf, keepOffer, withoutContacts, withWords, wordsOf, type ApprovalMaster } from './bookingMaster'
+import { blocks, breakMinutesOf, dayText, freeStarts, hmOf, insideHours, midnight, nearby, openOn, parseWorkingHours, pickTwo, type BusyTime, type DayQuery } from './freeSlots'
+import { loadDayBusy } from './freeSlotsDb'
+import { loadAgentSalonInfo, type SalonInfo } from './salonContext'
+import { serviceKey } from '@/lib/salonCrm/price'
 
 // The create_booking_draft executor a salon-linked agent passes to
 // generateAiReply's bookingTool param -- one shared implementation,
@@ -31,12 +36,44 @@ export function buildBookingToolExecutor(
   supabase: SupabaseClient,
   agent: { id: string },
   conversationId: string,
-  salonInfo: SalonRoster & { siteId: string; serviceMinutes?: ServiceMinutes },
+  salonInfo: SalonRoster & { siteId: string; serviceMinutes?: ServiceMinutes } & Pick<Partial<SalonInfo>, 'hoursText' | 'breakMinutes' | 'costs'>,
   // Имя, которое вместе с сообщением передала система клиента (внешний API).
   known?: { name?: string },
 ): BookingTool {
-  const notCreated = (error: string, reason: 'busy' | 'past' | 'invalid') =>
-    ({ created: false as const, outcome: 'not_created' as const, error, reason, message: failedMessage(error) })
+  const notCreated = (error: string, reason: 'busy' | 'closed' | 'past' | 'invalid', free?: string[]) =>
+    ({ created: false as const, outcome: 'not_created' as const, error, reason, ...(free?.length ? { free } : {}), message: failedMessage(error) })
+  const serviceMinutes = salonInfo.serviceMinutes || {}
+  const hours = parseWorkingHours(salonInfo.hoursText)
+  // День салона для этих мастеров. null: мастера услуги неизвестны или база не ответила.
+  const dayOf = async (service: string, day: string, masters: string[]): Promise<DayQuery | null> => {
+    const busy: BusyTime[] | null = masters.length > 0 ? await loadDayBusy(supabase, salonInfo.siteId, day, serviceMinutes) : null
+    return busy && {
+      day, masters, busy, hours, now: Date.now(), breakMin: salonInfo.breakMinutes ?? breakMinutesOf(undefined),
+      minutes: minutesForService(service, serviceMinutes) ?? DEFAULT_BOOKING_MINUTES,
+    }
+  }
+  /** Отказ по времени или null. Считает код: модель получает готовые варианты этого же дня. */
+  const refusal = (q: DayQuery, service: string, startsAt: string, asked: boolean) => {
+    const at = new Date(startsAt).getTime()
+    const minute = (at - midnight(q.day)) / 60_000
+    const inside = insideHours(hours, q.day, minute, q.minutes)
+    const busy = new Map(q.masters.flatMap(m => { const b = blocks(q, m, at, q.minutes); return b ? [[m, b] as const] : [] }))
+    // Другие исполнители нужны, только чтобы предложить их на это же время.
+    const all = new Map(doersOf(salonInfo, service).flatMap(m => { const b = blocks(q, m, at, q.minutes); return b ? [[m, b] as const] : [] }))
+    const reason = inside ? busyReason(salonInfo, service, q.masters, new Map([...all, ...busy]), asked) : null
+    if (inside && !reason) return null
+    const near = nearby(q, minute)
+    const free = pickTwo(near).map(hmOf)
+    const open = openOn(hours, q.day)
+    const openText = open ? `${hmOf(open.from)}–${hmOf(open.to)}` : undefined
+    const overlaps = [...busy.values()].some(b => b.from < at + q.minutes * 60_000 && at < b.to)
+    const sample = busySample({ when: whenWord(startsAt), free, why: !inside ? 'closed' : overlaps ? 'busy' : 'tight', open: openText })
+    const more = [...near.before, ...near.after].map(hmOf).filter(t => !free.includes(t))
+    const rest = free.length === 0 ? (freeStarts(q).length === 0 && hours ? ' В этот день свободного времени больше нет, предложи другой день.' : ' Спроси, какое другое время удобно, сам время не называй.')
+      : `${more.length ? ` Ещё свободно: ${more.sort().join(', ')}.` : ''} Других времён не называй.`
+    const why = reason ?? `Салон в этот день ${openText ? `работает ${openText}, услуга должна закончиться до закрытия` : 'закрыт'}.`
+    return notCreated(`${why} Имя и телефон пока не спрашивай. Ответь по образцу: «${sample}»${rest}`, inside ? 'busy' : 'closed', free)
+  }
   return {
     loadFacts: () => loadBookingFacts(supabase, conversationId, salonInfo.services, salonInfo.masters),
     execute: async (raw: BookingToolInput, words: DialogWords): Promise<BookingToolOutcome> => {
@@ -48,7 +85,10 @@ export function buildBookingToolExecutor(
         .select('collected_name, collected_phone, channel, external_thread_id')
         .eq('id', conversationId)
         .single()
-      const { input, missing: unsaid, confirm, forOther, lastMaster } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since, knownName: conv?.collected_name || known?.name })
+      // Клиент уже записывался из этого чата на одно и то же имя: второй раз имя не спрашиваем.
+      const names = new Map(facts.rows.filter(r => r.customerName?.trim()).map(r => [plain(r.customerName!).trim(), r.customerName!.trim()]))
+      const knownName = conv?.collected_name || known?.name || (names.size === 1 ? [...names.values()][0] : undefined)
+      const { input, missing: unsaid, confirm, forOther, lastMaster } = groundBookingInput(raw, words, salonInfo.services, Date.now(), { masters: salonInfo.masters, since, knownName })
       // WhatsApp's external_thread_id IS the customer's own number (see
       // whatsappWebhookHandler.ts: external_thread_id: params.from, the
       // wa_id every inbound message carries) -- live gap found 18.09.2026:
@@ -60,50 +100,67 @@ export function buildBookingToolExecutor(
       // already reach the customer on. Explicit/previously-collected values
       // still win -- this is only the last resort.
       const whatsappPhone = conv?.channel === 'whatsapp' && conv?.external_thread_id ? `+${conv.external_thread_id}` : undefined
-      const norm = normalizeBookingToolInput(input, { name: forOther ? null : conv?.collected_name || known?.name, phone: saidPhone || conv?.collected_phone || whatsappPhone })
+      const norm = normalizeBookingToolInput(input, { name: forOther ? null : knownName, phone: saidPhone || conv?.collected_phone || whatsappPhone })
       // Ошибка в дате важнее нехватки контактов: просить телефон для прошедшего времени незачем.
       const validated = validateBookingInput(input)
-      if (unsaid.length === 0 && !confirm && !validated.ok) return notCreated(`${validated.error}.`, validated.past ? 'past' : 'invalid')
       const missing: BookingField[] = [...unsaid]
       if (!norm.customerName) missing.push('customer_name')
       if (!norm.customerPhone) missing.push('customer_phone')
-      if (confirm) {
-        const asked = validateBookingInput({ ...input, service_name: input.service_name ?? '-', requested_date: raw.requested_date, requested_time: raw.requested_time })
-        if (!asked.ok) return notCreated(`${asked.error}.`, asked.past ? 'past' : 'invalid')
-        return { created: false, outcome: 'not_created', missing, confirm: asked.startsAt, message: missingMessage(missing, salonInfo.services, asked.startsAt) }
-      }
-      if (missing.length > 0 || !validated.ok) return { created: false, outcome: 'not_created', missing, message: missingMessage(missing, salonInfo.services) }
-
-      const serviceName = resolveAgainstList(validated.serviceName, salonInfo.services)
-
-      // Владелец эту запись уже подтвердил, а инструмент вызван снова («спасибо», «всё верно?»): второй
-      // заявки не нужно. Ещё не решённую заявку узнаёт createBookingDraft.
-      const startsAt = validated.startsAt
-      const same = facts.rows.filter(f => new Date(f.startsAt).getTime() === new Date(startsAt).getTime()
-        && f.service.toLowerCase() === serviceName.toLowerCase() && (f.customerName ?? '').trim().toLowerCase() === norm.customerName.toLowerCase())
-      const existing = same.find(f => f.state === 'confirmed')
-      if (existing) return { created: true, outcome: 'created', draftId: null, fact: existing, message: 'Такая запись уже есть и подтверждена владельцем, новая заявка не нужна.' }
-
-      const waiting = same.find(f => f.state === 'pending')
+      const asked = confirm ? validateBookingInput({ ...input, service_name: input.service_name ?? '-', requested_date: raw.requested_date, requested_time: raw.requested_time }) : null
+      const named = typeof input.service_name === 'string' ? resolveAgainstList(input.service_name.trim(), salonInfo.services) : ''
       const saidSince = (from: number) => words.lines.filter((l, i) => l.from === 'client' && (i === words.lines.length - 1 || l.at === undefined || l.at > from)).map(l => l.text)
       const said = saidSince(Date.now() - TALK_MS)
+      const masterName = typeof input.master_name === 'string' && input.master_name.trim() ? input.master_name.trim().slice(0, 100) : undefined
+      const wish = { name: masterName, last: lastMaster, words: said }
+
+      const wrong = asked ? (asked.ok ? null : asked) : unsaid.length === 0 && !validated.ok ? validated : null
+      if (wrong) {
+        // Время прошло, а день ещё идёт: сразу говорим, что свободно дальше.
+        const today = almatyDay(Date.now())
+        const q = named && wrong.past && (input.requested_date ?? raw.requested_date) === today ? await dayOf(named, today, chooseMaster(salonInfo, named, wish).check) : null
+        const left = q && dayText(q)
+        return notCreated(`${wrong.error}.${left ? ` Сегодня ещё свободно: ${left}. Предложи два варианта отсюда.` : ''}`, wrong.past ? 'past' : 'invalid')
+      }
+      const startsAt = asked?.ok ? asked.startsAt : validated.ok ? validated.startsAt : null
+
+      // Салон эту запись уже подтвердил, а инструмент вызван снова («спасибо», «всё верно?»): второй
+      // заявки не нужно. Ещё не решённую заявку узнаёт createBookingDraft.
+      const same = !startsAt ? [] : facts.rows.filter(f => new Date(f.startsAt).getTime() === new Date(startsAt).getTime()
+        && f.service.toLowerCase() === named.toLowerCase() && (!norm.customerName && !forOther ? true : (f.customerName ?? '').trim().toLowerCase() === norm.customerName.toLowerCase()))
+      const existing = same.find(f => f.state === 'confirmed')
+      if (existing) return { created: true, outcome: 'created', draftId: null, fact: existing, message: 'Такая запись уже есть, и салон её подтвердил: новая заявка не нужна.' }
+      const waiting = same.find(f => f.state === 'pending')
       const later = waiting ? saidSince(new Date(waiting.createdAt ?? 0).getTime()) : []
-      const choice = chooseMaster(salonInfo, serviceName, { name: validated.masterName, last: lastMaster, words: said },
+      const choice = chooseMaster(salonInfo, named, wish,
         waiting && { master: waiting.master, named: salonInfo.masters.some(m => m !== waiting.master && saidName(m, later) !== '') })
 
-      // Делать услугу в это время некому (находка основателя 28.12): черновик не создаём, модель получает
-      // ошибку с занятым интервалом и предлагает клиенту другое время. Ждущие заявки время не занимают:
+      // Время проверяется раньше, чем имя и телефон (№ 70): просить контакты для занятого времени незачем.
+      // Делать услугу некому (находка основателя 28.12): черновик не создаём. Ждущие заявки время не занимают:
       // до подтверждения это не запись, поэтому две на одно время возможны, а подтвердится одна.
-      const serviceMinutes = salonInfo.serviceMinutes || {}
-      const busy = await loadMasterConflicts(supabase, salonInfo.siteId, choice.check.length > 0 ? [...new Set([...choice.check, ...doersOf(salonInfo, serviceName)])] : [], {
-        startsAt: validated.startsAt,
-        minutes: minutesForService(serviceName, serviceMinutes) ?? DEFAULT_BOOKING_MINUTES,
-      }, serviceMinutes)
-      const taken = busyError(salonInfo, serviceName, choice.check, busy)
-      if (taken) return notCreated(taken, 'busy')
+      const requested = typeof input.requested_date === 'string' ? input.requested_date.trim() : ''
+      const day = startsAt ? almatyDay(new Date(startsAt).getTime()) : /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested >= almatyDay(Date.now()) ? requested : null
+      const q = named && day ? await dayOf(named, day, choice.check) : null
+      const refused = q && startsAt ? refusal(q, named, startsAt, choice.master !== null) : null
+      if (refused) return refused
+
+      const cost = salonInfo.costs?.[serviceKey(named)]
+      if (asked?.ok) return { created: false, outcome: 'not_created', missing, confirm: asked.startsAt, message: missingMessage(missing, salonInfo.services, asked.startsAt) }
+      if (missing.length > 0 || !validated.ok) {
+        const note: SlotNote = {
+          service: named || undefined, ...cost, person: forOther,
+          ...(q && startsAt ? { free: whenWord(startsAt) } : {}),
+          ...(q && !startsAt && day ? { day: { when: dayWord(`${day}T12:00:00+05:00`), text: dayText(q) } } : {}),
+        }
+        return { created: false, outcome: 'not_created', missing, message: missingMessage(missing, salonInfo.services, undefined, note) }
+      }
+      const serviceName = named
       const { master } = choice
       const hint = lastMaster ?? mastersIn(validated.masterName ?? '', salonInfo.masters)[0]
-      const offered = !master && hint && words.lines.some(l => l.from === 'agent' && mastersIn(l.text, salonInfo.masters).includes(hint)) ? hint : null
+      const offered = !master && hint && words.lines.some(l => l.from === 'agent' && !isConfirmation(l.text) && mastersIn(l.text, salonInfo.masters).includes(hint)) ? hint : null
+
+      // Сотруднику нужны слова об этой заявке: разговор до последней решённой и строки с одним именем или
+      // телефоном, которые и так есть в карточке, убираем. Выбор мастера (chooseMaster) читает всё, как прежде.
+      const talk = withoutContacts(saidSince(Math.max(Date.now() - TALK_MS, facts.settledAt ?? 0)), norm.customerName, norm.customerPhone, salonInfo.masters)
 
       const draftId = await createBookingDraft(supabase, {
         agentId: agent.id,
@@ -111,7 +168,7 @@ export function buildBookingToolExecutor(
         siteId: salonInfo.siteId,
         serviceName,
         masterName: master,
-        words: salonInfo.masters.length > 0 ? clientWords(said, salonInfo.masters, offered) : null,
+        words: salonInfo.masters.length > 0 ? clientWords(talk, salonInfo.masters, offered) : null,
         startsAt: validated.startsAt,
         customerName: norm.customerName,
         customerPhone: norm.customerPhone,
@@ -119,7 +176,7 @@ export function buildBookingToolExecutor(
         notes: norm.notes,
       })
       const fact: BookingFact = { service: serviceName, master, startsAt: validated.startsAt, customerName: norm.customerName, state: 'pending', createdAt: new Date().toISOString() }
-      const message = createdMessage(fact) + (!master && salonInfo.masters.length > 0 ? ' Мастера выберет салон при подтверждении, сам его не называй.' : '')
+      const message = createdMessage(fact, { channel: conv?.channel, price: cost?.price, repeat: !!waiting }) + (!master && salonInfo.masters.length > 0 ? ' Мастера выберет салон при подтверждении, сам его не называй.' : '')
       return { created: true, outcome: 'created', draftId, fact, message }
     },
   }
@@ -164,7 +221,8 @@ export async function loadBookingFacts(supabase: SupabaseClient, conversationId:
         state: d.status === 'confirmed' ? 'confirmed' : d.status === 'rejected' ? 'rejected' : 'pending', createdAt: d.created_at,
       })
     }
-    return { rows: rows.filter(r => new Date(r.startsAt).getTime() > Date.now() - FACTS_PAST_MS), services, masters, loaded: true }
+    const settled = rows.filter(r => r.state !== 'pending' && r.createdAt).map(r => new Date(r.createdAt!).getTime())
+    return { ...(settled.length ? { settledAt: Math.max(...settled) } : {}), rows: rows.filter(r => new Date(r.startsAt).getTime() > Date.now() - FACTS_PAST_MS), services, masters, loaded: true }
   } catch (err) {
     console.error('ai-agent booking facts: load failed for conversation', conversationId, ':', err instanceof Error ? err.message : err)
     return { rows: [], services, masters, loaded: false }
@@ -415,12 +473,13 @@ export async function confirmBookingDraft(
 
     const { data: conversation } = await supabase
       .from('ai_agent_conversations')
-      .select('id, channel, external_thread_id, agent_id')
+      .select('id, channel, external_thread_id, agent_id, collected_name')
       .eq('id', draft.conversation_id)
       .maybeSingle()
     if (conversation) {
-      const when = new Date(draft.starts_at).toLocaleString('ru-KZ', { timeZone: 'Asia/Almaty', dateStyle: 'long', timeStyle: 'short' })
-      const text = `Вы записаны: ${draft.service_name}${draft.master_name ? ` (${draft.master_name})` : ''}, ${when}. Ждём вас!`
+      // Записали дочку: к маме её именем не обращаемся.
+      const [own, booked] = [conversation.collected_name, draft.customer_name].map(n => plain(n ?? '').match(/\p{L}+/gu)?.[0] ?? '')
+      const text = confirmedText({ name: draft.customer_name, service: draft.service_name, master: draft.master_name, startsAt: draft.starts_at, other: !!own && !!booked && own !== booked })
       const sendError = await sendIntoConversation(supabase, conversation, text)
       if (sendError) console.error('confirmBookingDraft: customer notify failed (non-fatal):', sendError)
     }

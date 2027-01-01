@@ -1,7 +1,7 @@
 'use client'
 import type { Lang } from '@/components/LanguageProvider'
 import { SALON_SELF_SERVE_TEXT } from '@/lib/i18n/salonSelfServe'
-import { LIMITS, SERVICE_PRESETS, type SalonPresetKey, type WizardInput, type WizardService } from '@/lib/salonSelfServe/wizard'
+import { emptyWizard, LIMITS, SERVICE_PRESETS, type SalonPresetKey, type WizardInput, type WizardService } from '@/lib/salonSelfServe/wizard'
 import { plannerPhoneInput, salonPhoneDisplay } from '@/lib/planner/bookingForm'
 
 // Поля салона для мастера (по шагу на секцию) и для правки (все секции сразу).
@@ -170,10 +170,18 @@ export default function SalonForm({
             <button type="button" className={ghostBtnCls}
               onClick={() => set({ masters: [...value.masters, { name: '', services: [] }] })}>{t.addMaster}</button>
           )}
-          <div>
-            <label htmlFor="salon-hours" className={labelCls}>{t.fieldHours}</label>
-            <input id="salon-hours" className={salonInputCls} value={value.workingHours} maxLength={LIMITS.hours} placeholder={t.hoursPlaceholder}
-              onChange={(e) => set({ workingHours: e.target.value })} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="salon-hours" className={labelCls}>{t.fieldHours}</label>
+              <input id="salon-hours" className={salonInputCls} value={value.workingHours} maxLength={LIMITS.hours} placeholder={t.hoursPlaceholder}
+                onChange={(e) => set({ workingHours: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="salon-break" className={labelCls}>{t.fieldBreak}</label>
+              {/* В черновике, сохранённом до появления поля, значения нет. */}
+              <input id="salon-break" className={`${salonInputCls} tabular-nums`} value={value.breakMinutes ?? emptyWizard().breakMinutes} inputMode="numeric" autoComplete="off" maxLength={3}
+                onChange={(e) => { const n = e.target.value.replace(/\D/g, ''); set({ breakMinutes: Number(n) > LIMITS.breakMinutes ? String(LIMITS.breakMinutes) : n }) }} />
+            </div>
           </div>
         </div>
       )}

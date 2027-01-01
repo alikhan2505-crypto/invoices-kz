@@ -199,10 +199,10 @@ describe('факт из базы виден модели каждый ход', (
   })
 
   it.each([
-    ['pending_approval', /ждёт подтверждения владельца/],
-    ['error', /ждёт подтверждения владельца/],
-    ['confirmed', /подтверждена владельцем/],
-    ['rejected', /отклонена владельцем/],
+    ['pending_approval', /ждёт подтверждения/],
+    ['error', /ждёт подтверждения/],
+    ['confirmed', /подтверждена салоном/],
+    ['rejected', /отклонена салоном/],
   ])('%s', async (status, re) => {
     seedDraft({ status })
     await site('Что с моей записью?')
@@ -224,7 +224,7 @@ describe('факт из базы виден модели каждый ход', (
     h.model = () => 'Вы записаны на маникюр завтра в 15:00.'
     await site('Я записана?')
     expect(lastOut()).not.toContain('Вы записаны')
-    expect(lastOut()).toMatch(/заявка передана владельцу/i)
+    expect(lastOut()).toMatch(/заявка отправлена в салон/i)
     expect(drafts()).toHaveLength(1)
   })
 
@@ -359,7 +359,7 @@ describe('клиент не остаётся в тишине и не слыши�
     h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : { stop_reason: 'end_turn', content: [] })
     await site(text)
     expect(drafts()).toHaveLength(1)
-    expect(lastOut()).toMatch(/заявка передана владельцу/i)
+    expect(lastOut()).toMatch(/заявка отправлена в салон/i)
     expect(h.debits).toHaveLength(1)
   })
 
@@ -367,7 +367,7 @@ describe('клиент не остаётся в тишине и не слыши�
     h.model = (c) => { if (c.messages.length > 1) throw new Error('overloaded'); return { tool: FULL } }
     await site(text)
     expect(drafts()).toHaveLength(1)
-    expect(lastOut()).toMatch(/заявка передана владельцу/i)
+    expect(lastOut()).toMatch(/заявка отправлена в салон/i)
   })
 
   it('база не приняла заявку: обещания нет', async () => {
@@ -596,7 +596,7 @@ describe('ревью: в диалоге уже есть строка', () => {
     await site('Запишите Алию и Дану на маникюр завтра в 15:00, 87773555177')
     expect(drafts()).toHaveLength(1)
     expect(lastOut()).not.toMatch(/Дану переданы/)
-    expect(lastOut()).toMatch(/передана владельцу: Маникюр/)
+    expect(lastOut()).toMatch(/отправлена в салон: Маникюр/)
   })
   it('«давайте лучше в 17:00»: это перенос, обещать его нельзя', async () => {
     h.model = () => 'Хорошо, передала владельцу, он подтвердит.'
@@ -609,7 +609,7 @@ describe('ревью: в диалоге уже есть строка', () => {
     h.model = (c) => { if (c.messages.length > 1) throw new Error('overloaded'); return { tool: FULL } }
     await site('Всё верно? Маникюр завтра в 15:00, Алия, 87773555177')
     expect(drafts()).toHaveLength(1)
-    expect(lastOut().match(/передана владельцу/g)).toHaveLength(1)
+    expect(lastOut().match(/отправлена в салон/g)).toHaveLength(1)
   })
   it('клиент уточнил номер: заявка та же, номер новый', async () => {
     const wa = CHANNELS[2][1]
@@ -641,7 +641,7 @@ describe('ревью: две записи одним сообщением, со�
     const queue = tools()
     h.model = () => { const next = queue.shift(); if (!next) throw new Error('overloaded'); return next }
     await site(TWO)
-    expect(lastOut()).toMatch(/передана владельцу: Маникюр/)
+    expect(lastOut()).toMatch(/отправлена в салон: Маникюр/)
     expect(lastOut()).toMatch(/Педикюр.*ещё не оформлена/)
   })
   it('первая не создана, вторая создана: «обе переданы» не уходит', async () => {
@@ -892,7 +892,7 @@ describe('строка есть, а к правде приписана ложь'
   it('осталась фраза без слов о заявке: клиент всё равно узнаёт правду', async () => {
     h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'Вы записаны на 15:00! Приходите без опозданий.')
     await site(`${ASK_1}. ${ASK_2}`)
-    expect(lastOut()).toMatch(/Ваша заявка передана владельцу/)
+    expect(lastOut()).toMatch(/Ваша заявка отправлена в салон/)
   })
 })
 
@@ -1046,7 +1046,7 @@ describe('«Я записана?»: ответ называет настояще
     seedChat(); seedDraft()
     h.model = () => vague
     await site('Я записана?')
-    expect(lastOut()).toMatch(/Ваша заявка передана владельцу: Маникюр.*когда он её подтвердит/)
+    expect(lastOut()).toMatch(/Ваша заявка отправлена в салон: Маникюр.*ещё не запись/)
     expect(lastOut()).not.toMatch(/^Да/)
   })
   it.each(['Ваша заявка ждёт подтверждения владельца.', 'Алия, ваша заявка передана владельцу и ждёт подтверждения. Когда он её подтвердит, вы будете записаны. Обычно это происходит быстро.', 'Пока нет: владелец ещё не подтвердил запись.', 'Өтініміңіз салон иесінде, растауын күтіп тұр.'])('заявка ждёт, «%s»: дословно', async (truth) => {
@@ -1088,7 +1088,7 @@ describe('мастер', () => {
     expect(drafts()).toHaveLength(1)
     expect(drafts()[0]).toMatchObject({ master_name: null, notes: expect.stringMatching(/^Клиент писал: «/) })
     expect(lastOut()).not.toContain('Динар')
-    expect(lastOut()).toMatch(/передана владельцу/)
+    expect(lastOut()).toMatch(/отправлена в салон/)
   })
   it('клиент согласился на единственного предложенного: мастера выбирает сотрудник, предложение видно в заметке', async () => {
     h.model = (c) => (c.prompt.includes('87773555177') ? (c.messages.length === 1 ? { tool: { ...FULL, master_name: 'Динара' } } : 'Заявка к Динаре передана владельцу.') : 'Могу записать к Динаре. Как вас зовут и какой номер телефона?')
@@ -1096,7 +1096,7 @@ describe('мастер', () => {
     await site(`Хорошо, ${ASK_2}`)
     expect(drafts()[0]).toMatchObject({ master_name: null, notes: expect.stringMatching(/^Агент предлагал: Динара; Клиент писал: «/) })
     expect(lastOut()).not.toContain('Динар')
-    expect(lastOut()).toMatch(/передана владельцу/)
+    expect(lastOut()).toMatch(/отправлена в салон/)
   })
   it('клиент назвал мастера, модель его не передала: мастер в заявке, занятость проверена', async () => {
     h.model = (c) => (c.messages.length === 1 ? { tool: FULL } : 'К сожалению, Лариса занята. Подойдёт 16:00?')

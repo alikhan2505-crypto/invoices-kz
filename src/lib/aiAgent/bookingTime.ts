@@ -73,7 +73,8 @@ const WEEKDAYS: string[] = [
   'суббот\\p{L}*|сб|сенбі\\p{L}*|sat(?:urday)?',
 ]
 const AFTER_TOMORROW = 'послезавтр[ао]|бүрсігүн\\p{L}*|арғы\\s+күн\\p{L}*|(?:the\\s+)?day\\s+after\\s+tomorrow'
-const TODAY = 'сегодня\\p{L}*|сейчас|бүгін\\p{L}*|қазір|today|tonight|now'
+// Опечатки из живой переписки: «сегодян», «сегоня», «сёдня».
+const TODAY = 'сегодня\\p{L}*|сегод(?:ян|на|я|н)|сегоня|с[еи]дня|сейчас|бүгін\\p{L}*|қазір|today|tonight|now'
 const TOMORROW = 'за[вф]тр[ао]|за[вф]трашн\\p{L}*|ертең\\p{L}*|tomm?orr?ow|tmrw|tmr'
 
 const MONTH_RES = MONTHS.map((m, i) => ({

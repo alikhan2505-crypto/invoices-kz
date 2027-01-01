@@ -1,5 +1,6 @@
 import type { BookingToolInput } from './bookingDrafts'
 import { asksDay, dayNumbers, foldRe, hintsDay, hintsTime, mentionedDays, mentionedTimes, phonesIn, plain, timeMatches, type TimeMention } from './bookingTime'
+import { isConfirmation } from './bookingTexts'
 import { splitSentences } from './sentences'
 
 // Что из переданного моделью действительно прозвучало в диалоге. Принудительный вызов инструмента
@@ -213,7 +214,7 @@ function offered<T>(text: string, read: (sentence: string) => T[], same: (a: T, 
 /** Строки агента, на которые клиент следом ответил согласием или данными. */
 function accepted(w: DialogWords): DialogLine[] {
   return w.lines.filter((l, i) => {
-    if (l.from !== 'agent') return false
+    if (l.from !== 'agent' || isConfirmation(l.text)) return false
     const answer = w.lines.slice(i + 1).find(n => n.from === 'client')
     return !!answer && !refuses(answer.text) && !(asksBack(answer.text) && phonesIn(answer.text).length === 0)
   })
@@ -286,6 +287,8 @@ function chosenMasters(w: DialogWords, masters: string[], own: string, time: str
   for (const l of w.lines) {
     if (l.from === 'agent') {
       former = null
+      // «Ваш мастер Татьяна будет вас ждать»: запись уже есть, новой просьбы в этом нет.
+      if (isConfirmation(l.text)) { asked = []; continue }
       const parts = splitSentences(l.text).map(s => ({ question: s.text.includes('?'), free: plain(s.text).split(CLAUSE).filter(p => !NOT_FREE.test(p)).map(p => ({ p, who: offers(p, masterMentions(s.text, masters).some(m => !m.to && !isOwn(m.name))) })).filter(p => p.who.length > 0) })).filter(s => s.free.length > 0)
       const free = parts.flatMap(s => s.free)
       const all = [...new Set(free.flatMap(p => p.who))]

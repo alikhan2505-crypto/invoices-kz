@@ -12,7 +12,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/planner/bookingConflictDb', () => ({
   loadMasterConflict: async (...args: unknown[]) => { h.conflictCalls.push(args); return h.conflict },
-  loadMasterConflicts: async (...args: unknown[]) => { h.conflictCalls.push(args); return new Map(h.conflict ? [['Лариса', h.conflict]] : []) },
+}))
+vi.mock('./freeSlotsDb', () => ({
+  loadDayBusy: async () => (h.conflict ? [{ master: h.conflict.masterName, from: Date.parse(h.conflict.startsAt as string), to: Date.parse(h.conflict.endsAt as string) }] : []),
 }))
 vi.mock('./salonContext', () => ({ loadAgentSalonInfo: async () => ({ services: ['Маникюр'], masters: ['Лариса'], masterCategories: [], serviceMinutes: { 'маникюр': 90 } }) }))
 vi.mock('./channelSend', () => ({ sendIntoConversation: async () => null }))
@@ -77,7 +79,6 @@ describe('create_booking_draft: мастер занят', () => {
     expect((out as { error?: string }).error).toContain('15:00–16:30')
     expect((out as { error?: string }).error).not.toContain('Салтанат')
     expect(h.inserts.filter((i) => i.table === 'ai_agent_booking_drafts')).toHaveLength(0)
-    expect(h.conflictCalls[0].slice(2, 4)).toMatchObject([['Лариса'], { startsAt: kz('16:00'), minutes: 90 }])
   })
 
   it('время свободно: черновик создаётся как раньше', async () => {

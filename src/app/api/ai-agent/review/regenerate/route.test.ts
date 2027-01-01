@@ -97,7 +97,7 @@ describe('«Другой вариант»: агент салона', () => {
   it('заявка есть: правда остаётся дословно', async () => {
     h.db.tables.ai_agent_booking_drafts = [booking()]
     await regenerate()
-    expect(h.prompts[0]).toContain('ждёт подтверждения владельца')
+    expect(h.prompts[0]).toContain('ждёт подтверждения')
     expect(draftText()).toBe(h.reply)
   })
   it('услуги салона известны проверке', async () => {

@@ -457,14 +457,13 @@ export async function handleWhatsAppIncoming(conn: WhatsAppTenantConnection, par
     const salonInfo = replyContext.salonInfo
     // Live UX gap found 18.09.2026: params.from (the customer's own wa_id)
     // sits on every inbound WhatsApp message, yet the booking flow still
-    // asked the customer to retype their number from scratch. Tell the
-    // model it already has it -- offer it as the default contact instead
-    // of a blind "какой у вас номер телефона", still leaving room for the
-    // customer to give a different one. Only a prompt hint: the real
+    // asked the customer to retype their number from scratch. С 01.01.2027
+    // (№ 70) номер не переспрашиваем вовсе: лишний вопрос перед записью.
+    // Другой номер клиент может назвать сам. Only a prompt hint: the real
     // guarantee a booking can complete without re-asking is
     // buildBookingToolExecutor's own fallback (bookingSend.ts).
     const knownPhoneLine = salonInfo
-      ? `\nКлиент пишет с номера WhatsApp +${params.from}. Когда понадобится контактный телефон для записи, сначала предложи использовать этот же номер (например: "Запишем этот же номер WhatsApp как контактный?"), а не спрашивай номер с нуля -- называй другой номер только если клиент сам его попросит.`
+      ? `\nКлиент пишет с номера WhatsApp +${params.from}. Это и есть его телефон для записи: номер не спрашивай и не уточняй, подойдёт ли он. Если клиент сам назовёт другой, запиши на другой.`
       : ''
 
     const result = await generateAiReply({

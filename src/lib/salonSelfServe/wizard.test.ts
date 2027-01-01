@@ -64,6 +64,26 @@ describe('parseWizardInput', () => {
   })
 })
 
+describe('перерыв между клиентами', () => {
+  const brk = (breakMinutes: unknown) => parseWizardInput({ ...base, breakMinutes })
+  it('целое 0–120 сохраняется числом, пустое поле значит 15', () => {
+    for (const [typed, saved] of [['20', 20], [' 0 ', 0], ['120', 120], ['', 15]] as const) expect(brk(typed)).toMatchObject({ ok: true, salon: { breakMinutes: saved } })
+  })
+  it('старая страница поле не прислала: ключа нет, сохранённое не затирается', () => {
+    const r = parseWizardInput(base)
+    expect(r.ok && 'breakMinutes' in r.salon).toBe(false)
+  })
+  it('больше 120, дробь, минус, текст: bad_field', () => {
+    for (const bad of ['121', '7.5', '-5', 'пять', 10, null]) expect(brk(bad)).toEqual({ ok: false, error: 'bad_field' })
+  })
+  it('в форме у старого салона и нового 15, у настроенного своё', () => {
+    const salon = { name: 'С', city: '', address: '', phone: '', services: [] }
+    expect(wizardFromSalon(salon).breakMinutes).toBe('15')
+    expect(wizardFromSalon({ ...salon, breakMinutes: 0 }).breakMinutes).toBe('0')
+    expect(emptyWizard().breakMinutes).toBe('15')
+  })
+})
+
 describe('buildMasterCategories', () => {
   it('drops services nobody does', () => {
     expect(buildMasterCategories([{ name: 'A', price: '1' }, { name: 'B', price: '1' }], [{ name: 'M', services: ['A'] }]))
@@ -83,6 +103,7 @@ describe('wizardFromSalon', () => {
       services: [{ name: 'Маникюр', price: '8000', duration: '90' }, { name: 'Стрижка', price: '15000', duration: '' }],
       masters: [{ name: 'Айгерим', services: ['Маникюр'] }, { name: 'Нурлан', services: ['Стрижка'] }],
       workingHours: 'Пн–Сб 10:00–20:00',
+      breakMinutes: '15',
     })
   })
 })
