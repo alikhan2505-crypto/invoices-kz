@@ -133,8 +133,9 @@ select {
    auto-zooms the page on focus for any input below 16px, and removing
    viewport's maximumScale (to restore pinch-zoom for accessibility)
    re-enabled that behavior site-wide. Scoped to mobile so desktop's
-   deliberate text-sm sizing is untouched. */
-@media (max-width: 640px) {
+   deliberate text-sm sizing is untouched. Touch-first screens count as
+   mobile at any width: tablets, and a phone asking for the desktop site. */
+@media (max-width: 640px), (pointer: coarse) {
   input,
   textarea,
   select {

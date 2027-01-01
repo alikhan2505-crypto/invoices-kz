@@ -47,6 +47,13 @@ const OTP_LENGTH = 8
 // Кривая та же, что у остальных экранов (PageHeader, ProGate).
 const EASE = [0.16, 1, 0.3, 1] as const
 
+// Вошли: дальше полной загрузкой, а не переходом внутри приложения. Если Safari на iPhone увеличил
+// страницу на поле ввода, внутренний переход это увеличение сохраняет (№ 68, 01.01.2027).
+function leaveLogin(path: string) {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  window.location.replace(path)
+}
+
 // The signed-in user's enabled_products (for homeFor) and tour state (a
 // newcomer goes to the dashboard tour first) -- see postLoginDestination.ts.
 async function loadOwnProfile(userId?: string) {
@@ -208,7 +215,7 @@ export default function Login() {
       // postLoginRedirect -> homeFor), shared with /auth/callback: see
       // src/lib/postLoginDestination.ts. It consumes the stored
       // postLoginRedirect exactly once, whichever branch wins.
-      router.replace(await resolvePostLoginDestination(() => loadOwnProfile()))
+      leaveLogin(await resolvePostLoginDestination(() => loadOwnProfile()))
     } catch (e: any) {
       if (e?.name !== 'NotAllowedError') alert(t.errorPrefix(e?.message || String(e)))
     } finally {
@@ -370,13 +377,13 @@ export default function Login() {
       // существующему письмо со ссылкой, код из него как 'email'. Не знаем заранее, какое пришло: пробуем оба.
       let { error } = await supabase.auth.verifyOtp({ email: email.trim(), token, type: 'email' })
       if (error) ({ error } = await supabase.auth.verifyOtp({ email: email.trim(), token, type: 'signup' }))
-      if (error) { setCodeError(true); return }
+      if (error) { setCodeError(true); setCodeBusy(false); return }
       // Сессия уже сохранена в этом браузере. Всё остальное (реферал, слежение за БИН, куда направить
       // новичка) делает /auth/callback, как после ссылки из письма.
-      router.replace('/auth/callback')
+      // Кнопка остаётся занятой, пока страница уходит: код одноразовый.
+      leaveLogin('/auth/callback')
     } catch {
       setCodeError(true)
-    } finally {
       setCodeBusy(false)
     }
   }

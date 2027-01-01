@@ -8,6 +8,7 @@ import HandoffBanner from '@/components/HandoffBanner'
 import NavAurora from '@/components/NavAurora'
 import { Analytics } from '@vercel/analytics/next'
 import AnalyticsRouteSync from '@/components/AnalyticsRouteSync'
+import IosViewport from '@/components/IosViewport'
 import RecordingNotice from '@/components/RecordingNotice'
 import StructuredData from '@/components/StructuredData'
 import { LANG_BOOT_SCRIPT, LANG_HOLD_CSS } from '@/lib/langResolve'
@@ -107,6 +108,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Analytics />
             {/* PostHog (04.11.2026): сообщает, что новая страница на экране. */}
             <AnalyticsRouteSync />
+            {/* iPhone: поле в фокусе не увеличивает страницу (№ 68, 01.01.2027). */}
+            <IosViewport />
           </ThemeProvider>
         </LanguageProvider>
       </body>
