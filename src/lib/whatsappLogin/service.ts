@@ -95,9 +95,11 @@ export async function ensureUserForWaId(db: SupabaseClient, admin: AdminApi, waI
   let userId = created.data.user?.id ?? null
   if (!userId) {
     // Сбой между созданием пользователя и записью номера в прошлый раз: пользователь есть, привязки нет.
-    // Профиль создан триггером и пока хранит тот же служебный адрес.
-    const { data } = await db.from('profiles').select('id').eq('email', email).maybeSingle()
-    userId = (data as { id?: string } | null)?.id ?? null
+    // Ищем в auth.users, а не в profiles.email: почту в профиле человек меняет сам, и чужой аккаунт со
+    // служебным адресом этого номера получил бы его привязку (01.01.2027).
+    const { data, error } = await db.rpc('auth_user_id_by_email', { p_email: email })
+    if (error) throw new Error(`whatsapp login: user lookup failed: ${error.message}`)
+    userId = (data as string | null) ?? null
     if (!userId) throw new Error(`whatsapp login: createUser failed: ${created.error?.message ?? 'unknown'}`)
   }
 

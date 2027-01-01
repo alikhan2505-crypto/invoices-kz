@@ -8,7 +8,11 @@ const WA = '77770000406'
 const REDIRECT = 'https://invoices.kz/auth/callback'
 
 function setup() {
-  const { client, tables } = makeLoginDb()
+  // Как auth_user_id_by_email в базе: ищет в auth.users, а не в профилях.
+  const rpcs = {
+    auth_user_id_by_email: ({ p_email }: { p_email: string }): string | null => fake.users.find((u) => u.email === p_email.toLowerCase())?.id ?? null,
+  }
+  const { client, tables } = makeLoginDb({}, rpcs)
   const fake = makeFakeAdmin(tables)
   return { db: client, tables, ...fake }
 }
@@ -72,7 +76,7 @@ describe('ensureUserForWaId', () => {
     expect(users).toHaveLength(1)
   })
 
-  it('сбой между созданием пользователя и привязкой: следующая попытка находит его по профилю', async () => {
+  it('сбой между созданием пользователя и привязкой: следующая попытка находит его в auth.users', async () => {
     const { db, tables, admin, users } = setup()
     const orphan = await admin.createUser({ email: placeholderEmailFor(WA), user_metadata: {} })
     expect(tables.whatsapp_identities ?? []).toHaveLength(0)
@@ -80,6 +84,35 @@ describe('ensureUserForWaId', () => {
     expect(id).toBe(orphan.data.user!.id)
     expect(users).toHaveLength(1)
     expect(tables.whatsapp_identities).toHaveLength(1)
+  })
+
+  // Почту в профиле человек меняет сам: служебный адрес чужого номера там ничего не доказывает (01.01.2027).
+  const foreignProfile = { id: 'stranger', email: placeholderEmailFor(WA), phone: null }
+
+  it('чужой профиль со служебным адресом номера не получает привязку: сбой createUser остаётся сбоем', async () => {
+    const { db, tables, admin } = setup()
+    tables.profiles = [{ ...foreignProfile }]
+    const failing = { ...admin, createUser: async () => ({ data: { user: null }, error: { message: 'timeout' } }) }
+    await expect(ensureUserForWaId(db, failing, WA, {})).rejects.toThrow('createUser failed: timeout')
+    expect(tables.whatsapp_identities ?? []).toHaveLength(0)
+    expect(tables.profiles).toEqual([foreignProfile])
+  })
+
+  it('есть и чужой профиль с этим адресом, и свой недосозданный аккаунт: берётся свой', async () => {
+    const { db, tables, admin } = setup()
+    tables.profiles = [{ ...foreignProfile }]
+    const own = await admin.createUser({ email: placeholderEmailFor(WA), user_metadata: {} })
+    expect(await ensureUserForWaId(db, admin, WA, {})).toBe(own.data.user!.id)
+    expect(tables.whatsapp_identities).toEqual([expect.objectContaining({ wa_id: WA, user_id: own.data.user!.id })])
+    expect(tables.profiles[0]).toEqual(foreignProfile)
+  })
+
+  it('поиск по auth.users не ответил: вход не удался, привязки нет', async () => {
+    const { db, tables, admin } = setup()
+    await admin.createUser({ email: placeholderEmailFor(WA), user_metadata: {} })
+    const broken = { ...db, rpc: async () => ({ data: null, error: { message: 'boom' } }) } as unknown as typeof db
+    await expect(ensureUserForWaId(broken, admin, WA, {})).rejects.toThrow('boom')
+    expect(tables.whatsapp_identities ?? []).toHaveLength(0)
   })
 })
 
